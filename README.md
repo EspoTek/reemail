@@ -8,9 +8,10 @@ One rule: **do not show the user information unless it is directly relevant to t
 they are doing right now.**
 
 - A sidebar that disappears, for switching between accounts.
-- Mail sorted into buckets (each mail account has its own), shown as large squares; inside a
-  bucket, a calm list sorted by action date, where nothing opens until you choose it, and kick
-  sends one to the bottom.
+- Mail sorted into buckets (each mail account has its own), shown as large squares, each in a
+  quiet colour of its own that the whole window takes while an email goes into it, and dragged
+  into any order; inside a bucket, a calm list sorted by action date, where nothing opens until
+  you choose it, and kick sends one to the bottom.
 - Optional action dates, and a todo list you can turn an email into while sorting.
 - "Waiting on email from X": when it arrives, it is front and centre.
 - Reply, reply all, forward and new email, with attachments and address suggestions; search

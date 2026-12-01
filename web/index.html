@@ -12,9 +12,11 @@
   /*
    * INK: Mono, on an e-reader.
    *
-   * Two inks: paper and ink, and one mid grey for secondary text. No hue anywhere.
-   * No motion: there is not one transition or animation in this file, so a screen change is a
-   * page turn. That also means prefers-reduced-motion is satisfied without a media query.
+   * Two inks: paper and ink, and one mid grey for secondary text. The one colour is each bucket's
+   * own quiet hue: its paper is tinted with it, and so is the whole window while an email is going
+   * into it. Mail never brings colour in (see the grey filter below).
+   * No motion, with one exception: while a bucket is dragged to a new place the others slide aside
+   * to make room, unless prefers-reduced-motion asks for none. Everything else is a page turn.
    * Nothing scrolls: text that does not fit becomes more pages, and so does a long list.
    */
   :root {
@@ -29,15 +31,19 @@
     --ps: 17px;                   /* the space between two paragraphs */
     --bar: 47px;                  /* the top line and the legend; set with the text size, in whole pixels */
     --measure: 36rem;
+    --tint-l: .905;               /* a bucket's paper: oklch(var(--tint-l) var(--tint-c) <its hue>). Every hue fits */
+    --tint-c: .045;               /* in sRGB at these, and grey text keeps 5:1 on it */
     color-scheme: light;
   }
   /* Until the script has read the saved choice, night follows the OS. */
   @media (prefers-color-scheme: dark) {
-    :root:not([data-night]) { --paper: var(--b); --ink: var(--a); --grey: #a6a6a6; color-scheme: dark; }
+    :root:not([data-night]) { --paper: var(--b); --ink: var(--a); --grey: #a6a6a6; --tint-l: .28; color-scheme: dark; }
   }
-  :root[data-night="1"] { --paper: var(--b); --ink: var(--a); --grey: #a6a6a6; color-scheme: dark; }
+  :root[data-night="1"] { --paper: var(--b); --ink: var(--a); --grey: #a6a6a6; --tint-l: .28; color-scheme: dark; }
 
-  *, *::before, *::after { box-sizing: border-box; transition: none !important; animation: none !important; }
+  *, *::before, *::after { box-sizing: border-box; }
+  /* A bucket being dragged is left out: Sortable slides the others aside with inline transitions. */
+  *:not([data-drag-bucket]), *::before, *::after { transition: none !important; animation: none !important; }
   [hidden] { display: none !important; }
   html { height: 100%; font-size: 18px; }
   body {
@@ -58,8 +64,11 @@
   ::placeholder { color: var(--grey); opacity: 1; }
   u { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .2em; }
   p { margin: 0; }
-  /* Mail brings its own colour (emoji, mostly). On this page it is printed in ink like everything else. */
-  #top, #app, #legend, #side, .help { filter: grayscale(1); }
+  /* Mail brings its own colour (emoji, mostly). On this page it is printed in ink like everything else. In #app the
+     bucket colours are let through: what is greyed is everything that is neither a bucket's hued paper nor holds one,
+     so the text on a bucket (its name could hold an emoji) is greyed inside it. */
+  #top, #legend, #side, .help { filter: grayscale(1); }
+  :is(#app, .hued, #app :has(.hued)) > :not(.hued):not(:has(.hued)) { filter: grayscale(1); }
   .lbl { font: 400 .72rem/1.5 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--grey); }
 
   /* ── the quiet corner: which account ── */
@@ -103,12 +112,17 @@
   .sq:hover { outline: 1px solid var(--ink); outline-offset: 0; }
   .sq:focus-visible { outline: 3px solid var(--ink); outline-offset: 0; }
   .sq.gone { visibility: hidden; }
-  /* Dragging a bucket to a new place (home and the buckets screen): the one being moved is outlined dashed, the place it
-     would take solid. Nothing moves until it is dropped. */
+  /* A bucket's colour: style="--h: <hue>" from the server (after .sq, whose paper it replaces). The window takes it
+     while an email is going into that bucket. */
+  .hued, body.tinted { background-color: oklch(var(--tint-l) var(--tint-c) var(--h)); }
+  body.tinted #legend { background-color: transparent; }   /* the window shows through the legend too (its own paper would be greyed) */
+  /* Dragging a bucket to a new place (home and the buckets screen, with Sortable): the bucket follows the pointer, the
+     others slide aside, and the place it will land is an empty dashed outline. */
   [data-drag-bucket] { touch-action: none; -webkit-user-select: none; user-select: none; }
   body.dragging-bucket, body.dragging-bucket * { cursor: grabbing !important; }
-  .drag-src { outline: 2px dashed var(--ink) !important; outline-offset: -.45rem !important; }
-  .drop-here { outline: 4px solid var(--ink) !important; outline-offset: 0 !important; }
+  .drag-gap { background: none !important; border: 1px dashed var(--ink) !important; outline: none !important; }
+  .drag-gap > * { visibility: hidden; }
+  .drag-float { outline: 2px solid var(--ink) !important; outline-offset: 0 !important; opacity: 1 !important; }
   /* a short square (a small window, large text, many buckets) drops its note and keeps its name */
   @container (max-height: 6.4rem) { .sq .note { display: none; } .sqs .sq .plate { height: auto; } }
 
@@ -245,8 +259,7 @@
   .lr .b .sw, .lr .loc .sw { flex: none; display: flex; width: 1.4rem; height: .85rem; border: 1px solid var(--ink); }
   .lr .b .sw .tex, .lr .loc .sw .tex { -webkit-mask-position: 5px 4px; mask-position: 5px 4px; }   /* so a wide tile (the grid) still shows a line inside */
   .lr .b .bn, .lr .loc .bn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .lr.on .b .sw, .lr.on .loc .sw { border-color: var(--paper); }
-  .lr.on .b .tex, .lr.on .loc .tex { background-color: var(--paper); }
+  .lr.on .b .sw, .lr.on .loc .sw { border-color: var(--paper); }   /* on the inked row the swatch stays as it is, a small tile */
   .lr .d b { font-weight: 700; color: var(--ink); }
   .lr .w { text-align: right; }
   .lst.tdl .lr .d { text-align: right; }
@@ -458,7 +471,6 @@
   .bkr .la { display: none; }
   .bkr.on { background: var(--ink); color: var(--paper); }
   .bkr.on .sw { border-color: var(--paper); }
-  .bkr.on .tex { background-color: var(--paper); }
   .bkr.on .bac, .bkr.on .bs { color: var(--paper); }
   .bkr.on .la { display: inline-flex; margin-left: 1.5ch; }
   .bkr .la button { font: 400 .74rem/1 var(--mono); padding: .3rem .7ch; margin: -.3rem 0; }
@@ -557,6 +569,7 @@
 <input type="date" id="date" tabindex="-1" aria-hidden="true">
 <input type="file" id="att-pick" multiple tabindex="-1" aria-hidden="true" hidden>
 
+<script src="vendor/sortablejs/Sortable.min.js"></script>
 <script src="re.js"></script>
 <script>
 (function () {
@@ -822,6 +835,10 @@
     });
     return map;
   }
+  // A bucket's colour: the hue the server picked for it. A bucket made a moment ago has none until the server answers
+  // (hue null), and shows plain paper until then.
+  function hueClass(b) { return b.hue === null ? '' : ' hued'; }
+  function hueStyle(b) { return b.hue === null ? '' : ' style="--h:' + b.hue + '"'; }
   function nameHtml(b, hk) {
     var h = hk && hk[b.id];
     if (!h || h.key === null) return esc(b.name);
@@ -927,9 +944,9 @@
   }
 
   // ───────── pieces ─────────
-  /** A bucket as a square: its name on a label, its texture underneath. o: { act, cls, count, note, drag } */
+  /** A bucket as a square: its name on a label, its texture underneath, on its own hue. o: { act, cls, count, note, drag } */
   function sqHtml(b, texIdx, hk, o) {
-    return '<button class="sq' + (o.cls ? ' ' + o.cls : '') + '" data-act="' + o.act + '" data-arg="' + esc(b.id) + '"' + (o.drag ? dragAttrs(b) : '') + '>' +
+    return '<button class="sq' + hueClass(b) + (o.cls ? ' ' + o.cls : '') + '"' + hueStyle(b) + ' data-act="' + o.act + '" data-arg="' + esc(b.id) + '"' + (o.drag ? dragAttrs(b) : '') + '>' +
       '<span class="plate"><span class="nm">' + nameHtml(b, hk) + '</span>' +
       (o.count ? '<span class="ct">' + o.count + '</span>' : '') +
       (o.note ? '<span class="note">' + o.note + '</span>' : '') + '</span>' +
@@ -1118,7 +1135,7 @@
       V.homePage = lay.page;
       HP = { page: lay.page, total: lay.total };
       html = '<section class="home" style="' + lay.style + '"><p class="say">' + say + '</p><p class="go">' + go + '</p>' +
-        '<div class="sqs">' + squares.slice(lay.start, lay.end).join('') + '</div>' +
+        '<div class="sqs" data-sort-buckets>' + squares.slice(lay.start, lay.end).join('') + '</div>' +
         (lay.total > 1 ? '<div class="folio"><button class="tn" data-act="home-prev"' + (lay.page === 0 ? ' disabled' : '') + '>back</button>' +
           '<span class="pn">' + (lay.page + 1) + ' / ' + lay.total + '</span>' +
           '<button class="tn" data-act="home-next"' + (lay.page >= lay.total - 1 ? ' disabled' : '') + '>next</button></div>' : '');
@@ -1161,7 +1178,7 @@
     if (due) title = '<h2>What is due</h2>';
     else {
       var b = RE.bucket(V.bucketId);
-      title = '<span class="strip" aria-hidden="true"><span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></span>' +
+      title = '<span class="strip' + hueClass(b) + '"' + hueStyle(b) + ' aria-hidden="true"><span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></span>' +
         '<h2>' + esc(b.name) + '</h2>';
     }
     return '<section class="lst' + (due ? ' due' : '') + '"><header class="lh">' +
@@ -1187,7 +1204,7 @@
   function bucketTag(bucketId) {
     var b = RE.bucketOrNull(bucketId);
     if (!b) return '<span class="b"><span class="bn">filed</span></span>';
-    return '<span class="b" title="' + esc(b.name) + '"><span class="sw" aria-hidden="true"><span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></span>' +
+    return '<span class="b" title="' + esc(b.name) + '"><span class="sw' + hueClass(b) + '"' + hueStyle(b) + ' aria-hidden="true"><span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></span>' +
       '<span class="bn">' + esc(low(b.name)) + '</span></span>';
   }
 
@@ -1386,7 +1403,7 @@
     if (t.status === 'bucket') {
       var b = RE.bucketOrNull(t.bucketId);
       if (b) {
-        return '<span class="loc" title="' + esc(b.name) + '"><span class="sw" aria-hidden="true"><span class="tex x' +
+        return '<span class="loc" title="' + esc(b.name) + '"><span class="sw' + hueClass(b) + '"' + hueStyle(b) + ' aria-hidden="true"><span class="tex x' +
           (RE.bucketIndex(b.id) % TEX.length) + '"></span></span><span class="bn">' + esc(low(b.name)) + '</span></span>';
       }
       return '<span class="loc">filed</span>';
@@ -1424,7 +1441,7 @@
     var hk = hotkeys(bs);
     var multiAll = RE.scope() === 'all' && RE.accounts().length > 1;
     var page = Math.floor(V.bkt.sel / BUCKETS_PER_PAGE), pages = Math.ceil(bs.length / BUCKETS_PER_PAGE);
-    return '<section class="deck"><h2 class="ttl">Buckets</h2><div class="accts">' +
+    return '<section class="deck"><h2 class="ttl">Buckets</h2><div class="accts" data-sort-buckets>' +
       bs.slice(page * BUCKETS_PER_PAGE, (page + 1) * BUCKETS_PER_PAGE).map(function (b, i) {
         var idx = page * BUCKETS_PER_PAGE + i;
         var sibs = RE.buckets(b.accountId || 'all');
@@ -1436,7 +1453,7 @@
           '<button data-act="bkt-rename" data-arg="' + esc(b.id) + '">rename</button>' +
           '<button data-act="bkt-del" data-arg="' + esc(b.id) + '">delete</button></span>';
         return '<div class="bkr' + (idx === V.bkt.sel ? ' on' : '') + '" data-act="bkt-row" data-arg="' + idx + '"' + dragAttrs(b) + '>' +
-          '<span class="sw" aria-hidden="true"><span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></span>' +
+          '<span class="sw' + hueClass(b) + '"' + hueStyle(b) + ' aria-hidden="true"><span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></span>' +
           '<span class="bnm">' + nameHtml(b, hk) + (multiAll ? '<span class="bac">' + esc(low(accountShort(b.accountId))) + '</span>' : '') + '</span>' +
           '<span class="bs">' + esc(countText) + actsHtml + '</span></div>';
       }).join('') + '</div>' +
@@ -1450,7 +1467,7 @@
     var b = RE.bucketOrNull(V.form.id);
     if (!b) { V.name = 'buckets'; V.form = null; return views.buckets(); }
     return '<section class="form"><p class="say">Rename bucket</p>' +
-      '<label class="sq"><span class="plate"><span class="nm"><input id="nb" maxlength="' + NAME_MAX + '" autocomplete="off" spellcheck="false" placeholder="Name it" aria-label="Bucket name"></span></span>' +
+      '<label class="sq' + hueClass(b) + '"' + hueStyle(b) + '><span class="plate"><span class="nm"><input id="nb" maxlength="' + NAME_MAX + '" autocomplete="off" spellcheck="false" placeholder="Name it" aria-label="Bucket name"></span></span>' +
       '<span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></label>' +
       '<p class="tip">' + esc(V.form.msg || 'Give this bucket a new name, and press enter to save it.') + '</p></section>';
   };
@@ -1578,7 +1595,7 @@
     return '<section class="form"><p class="say">A new bucket.</p>' + pickAcct +
       '<label class="sq"><span class="plate"><span class="nm"><input id="nb" maxlength="' + NAME_MAX + '" autocomplete="off" spellcheck="false" placeholder="Name it" aria-label="Bucket name"></span></span>' +
       '<span class="tex x' + (n % TEX.length) + '"></span></label>' +
-      '<p class="tip">' + esc(f.msg || 'This is its texture, which helps you tell it from the others.') + '</p></section>';
+      '<p class="tip">' + esc(f.msg || 'Its texture, and the colour of its own it gets once it is made, help you tell it from the others.') + '</p></section>';
   };
 
   function arrivalHtml(a) {
@@ -1736,7 +1753,7 @@
     var secs = [
       ['anywhere', [['a', 'accounts'], ['n', 'night or day'], ['+  -', 'text size, four steps'], [MOD + '+z', 'undo the last thing'], [redoKey, 'redo'], ['esc', 'back'], ['?', 'this page']]],
       ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view the email as sent (HTML)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details']]],
-      ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets'], ['drag', 'drag a bucket onto another to move it there']]],
+      ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets'], ['drag', 'drag a bucket to a new place, and the others make room']]],
       ['sorting', [[letters, 'file it there, then:'], ['enter', 'no date'], ['1 2 3 4', 'today, tomorrow, later'], ['p', 'pick any date'],
         ['r', 'reply straight away'], ['f', 'forward'], ['t', 'make a to-do from this email'], ['x', 'done, nothing to do'], ['s', 'skip for now'], [DEL, 'bin'], ['b', 'new bucket']]],
       ['a bucket: the list', [['↓ ↑  j k', 'choose'], ['space  ←', 'next page, previous page'], ['enter', 'open it'],
@@ -1746,7 +1763,7 @@
       ['writing mail', [[MOD + '+enter', 'send'], [ALT + '+c', 'show Cc'], [ALT + '+a', 'reply all (when replying)'], [ALT + '+e', 'edit recipients (when replying)'], [ALT + '+f', 'attach a file'], ['esc', 'back (the draft is kept)']]],
       ['search', [['enter', 'search, or open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
       ['to-dos', [['t', 'add a to-do'], ['x', 'tick off'], ['e', 'edit text'], ['d', 'set or clear date'], ['enter', 'open linked email, or edit'], [DEL, 'delete'], ['esc', 'home']]],
-      ['buckets', [['↓ ↑  j k', 'choose'], ['enter', 'open bucket'], ['r', 'rename'], ['u  d', 'move up or down'], ['drag', 'drag a bucket onto another to move it there'], [DEL, 'delete'], ['b', 'new bucket'], ['esc', 'home']]],
+      ['buckets', [['↓ ↑  j k', 'choose'], ['enter', 'open bucket'], ['r', 'rename'], ['u  d', 'move up or down'], ['drag', 'drag a bucket to a new place, and the others make room'], [DEL, 'delete'], ['b', 'new bucket'], ['esc', 'home']]],
       ['waiting', [['w', 'wait on someone'], ['j  k', 'move'], [DEL, 'stop waiting']]],
       ['it is here', [['space', 'read it'], ['r', 'reply'], ['f', 'forward'], ['enter', 'sort it'], ['esc', 'got it']]],
       ['the accounts panel', [['0 1 2', 'switch account'], ['/', 'search old mail'], ['m', 'manage accounts'], ['q', 'sign out']]],
@@ -2668,6 +2685,8 @@
   }
 
   function render() {
+    // Redrawing would pull the page out from under a bucket being dragged. It waits: every drag ends with a render.
+    if (dragging) return;
     snap();
     var a = arrival();
     if (a) {
@@ -2680,8 +2699,18 @@
     if (V.name === 'sort') V.qIds = ids(queue());
     renderSide();
     if (V.help !== !!layer.firstChild) layer.innerHTML = V.help ? helpHtml() : '';
+    tintWindow(a);
     measure();
     restoreFields();
+    setupSorting();
+  }
+  /** While an email is going into a bucket (its date is being asked), the window takes that bucket's colour. */
+  function tintWindow(a) {
+    var b = !a && V.name === 'sort' && V.step === 'due' && V.pending ? RE.bucketOrNull(V.pending) : null;
+    var on = b !== null && b.hue !== null;
+    document.body.classList.toggle('tinted', on);
+    if (on) document.body.style.setProperty('--h', b.hue);
+    else document.body.style.removeProperty('--h');
   }
 
   // ───────── notices, links and places for undo/redo ─────────
@@ -2858,6 +2887,10 @@
         if (bi !== -1) V.bkt.sel = bi;
       }
       return;
+    }
+    if (p && p.screen === 'home') {   // a bucket dragged to a new place on home
+      if (p.accountId && p.accountId !== 'all' && accountById(p.accountId)) ensureAccountVisible(p.accountId);
+      goHomeState(); return;
     }
     if (p && p.screen === 'todos') {
       V.name = 'todos'; V.step = 'act'; V.todo = { id: p.todoId || null, idx: 0, worked: false }; return;
@@ -3653,79 +3686,85 @@
     if (nextIdx !== -1) V.bkt.sel = nextIdx;
   }
   // ───────── dragging buckets into a new order ─────────
-  // A bucket dropped onto another of the same account's takes that one's place, and the ones between shift along: the
-  // same step as moving it with u and d, so undo takes it back. Mouse, pen and touch alike (pointer events).
+  // Home's squares and the buckets screen's rows are Sortable lists (web/vendor/sortablejs). A bucket dragged to a new
+  // place goes there among its own account's buckets, the others sliding aside as it goes: the same step as moving it
+  // with u and d, so undo takes it back. Mouse, pen and touch alike. Escape puts everything back.
 
   /** What makes a bucket draggable: its id and its account (it can only move among its own account's buckets). */
   function dragAttrs(b) { return ' data-drag-bucket="' + esc(b.id) + '" data-account="' + esc(b.accountId) + '"'; }
 
-  var DRAG = null;            // { id, accountId, x, y, on, target } from pointerdown until the pointer is let go
+  var sortables = [];          // the Sortable instances on screen now; made again after every render
+  var dragging = null;         // { cancelled } while a bucket is being dragged
   var dragEndedAt = -Infinity; // the click that ends a drag (it comes straight after) is not a click on the bucket
+  var REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  function dropBucketOn(id, targetId) {
-    var b = RE.bucketOrNull(id), t = RE.bucketOrNull(targetId);
-    if (!b || !t || b.accountId !== t.accountId) return;
-    var to = ids(RE.buckets(b.accountId)).indexOf(t.id);
-    if (to === -1) return;
+  /** Where the dragged bucket now sits in its account's order, from its neighbours of the same account on screen. */
+  function droppedAt(el) {
+    var id = el.dataset.dragBucket, aid = el.dataset.account;
+    var mates = [].filter.call(el.parentNode.querySelectorAll('[data-drag-bucket]'), function (x) {
+      return x.dataset.account === aid && !x.classList.contains('drag-float');
+    });
+    var i = mates.indexOf(el);
+    var order = ids(RE.buckets(aid)).filter(function (x) { return x !== id; });
+    if (i > 0) return order.indexOf(mates[i - 1].dataset.dragBucket) + 1;
+    if (i < mates.length - 1) return order.indexOf(mates[i + 1].dataset.dragBucket);
+    return ids(RE.buckets(aid)).indexOf(id);   // the account's only bucket on this page: it stays where it was
+  }
+  function dropBucket(el) {
+    var b = RE.bucket(el.dataset.dragBucket);
+    var to = droppedAt(el);
+    if (to === ids(RE.buckets(b.accountId)).indexOf(b.id)) { render(); return; }   // back where it started
     RE.at(V.name === 'buckets' ? { screen: 'buckets', accountId: RE.scope(), bucketId: b.id } : { screen: 'home', accountId: RE.scope() });
     RE.moveBucket(b.id, to);
     if (V.name === 'buckets') {
       var nextIdx = ids(RE.buckets()).indexOf(b.id);
       if (nextIdx !== -1) V.bkt.sel = nextIdx;
     }
+    render();
   }
-  /** Marks the bucket being dragged and the place it would go; run again after every move, since a render may redraw them. */
-  function markDrag() {
-    app.querySelectorAll('[data-drag-bucket]').forEach(function (el) {
-      el.classList.toggle('drag-src', DRAG !== null && DRAG.on && el.dataset.dragBucket === DRAG.id);
-      el.classList.toggle('drop-here', DRAG !== null && DRAG.on && el.dataset.dragBucket === DRAG.target);
+  /** After a render: a Sortable on each list of buckets now on the page (the old ones went with the old page). */
+  function setupSorting() {
+    sortables.forEach(function (x) { x.destroy(); });
+    sortables = [].map.call(app.querySelectorAll('[data-sort-buckets]'), function (list) {
+      return Sortable.create(list, {
+        draggable: '[data-drag-bucket]',
+        filter: '.la',              // a row's own buttons (rename, delete...) are for clicking
+        preventOnFilter: false,
+        forceFallback: true,        // the same drag in every browser, and buttons can be dragged in all of them
+        fallbackTolerance: 6,       // a small wobble while clicking is still a click
+        animation: REDUCED_MOTION.matches ? 0 : 160,
+        ghostClass: 'drag-gap',
+        dragClass: 'drag-float',
+        // Only among its own account's buckets (all accounts can be on screen at once), never past the to-do square.
+        onMove: function (evt) { return evt.related.dataset.account === evt.dragged.dataset.account; },
+        onStart: function () { dragging = { cancelled: false }; document.body.classList.add('dragging-bucket'); },
+        onEnd: function (evt) {
+          var d = dragging;
+          dragging = null;
+          document.body.classList.remove('dragging-bucket');
+          dragEndedAt = performance.now();
+          if (d.cancelled) render();   // the page drawn again from the state puts every bucket back
+          else dropBucket(evt.item);
+        }
+      });
     });
   }
-  function endDrag(drop) {
-    var d = DRAG;
-    if (d === null) return;
-    DRAG = null;
-    document.body.classList.remove('dragging-bucket');
-    markDrag();
-    if (!d.on) return;
-    dragEndedAt = performance.now();
-    if (drop && d.target !== null) dropBucketOn(d.id, d.target);
-  }
-  document.addEventListener('pointerdown', function (e) {
-    if (e.button !== 0 || !e.isPrimary || !e.target.closest) return;
-    var el = e.target.closest('[data-drag-bucket]');
-    var btn = e.target.closest('button');
-    // A row's own buttons (rename, delete...) are for clicking.
-    if (!el || (btn && btn !== el)) return;
-    DRAG = { id: el.dataset.dragBucket, accountId: el.dataset.account, x: e.clientX, y: e.clientY, on: false, target: null };
-  });
-  document.addEventListener('pointermove', function (e) {
-    if (DRAG === null) return;
-    if (!DRAG.on) {
-      // A small wobble while clicking is still a click.
-      if (Math.abs(e.clientX - DRAG.x) + Math.abs(e.clientY - DRAG.y) < 8) return;
-      DRAG.on = true;
-      document.body.classList.add('dragging-bucket');
-    }
-    var under = document.elementFromPoint(e.clientX, e.clientY);
-    var t = under && under.closest ? under.closest('[data-drag-bucket]') : null;
-    DRAG.target = t && t.dataset.dragBucket !== DRAG.id && t.dataset.account === DRAG.accountId ? t.dataset.dragBucket : null;
-    markDrag();
-  });
-  document.addEventListener('pointerup', function () { endDrag(true); });
-  document.addEventListener('pointercancel', function () { endDrag(false); });
+  // Sortable lets the click through after a drag that moved something, and that click would open the bucket.
   document.addEventListener('click', function (e) {
     if (performance.now() - dragEndedAt > 300) return;
     dragEndedAt = -Infinity;
     e.stopPropagation();
     e.preventDefault();
   }, true);
-  // Escape lets go without moving anything, and does nothing else.
+  // Escape lets go without moving anything, and does nothing else. Sortable ends a drag on pointercancel (or
+  // touchcancel where it does not use pointer events).
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || DRAG === null || !DRAG.on) return;
+    if (e.key !== 'Escape' || dragging === null) return;
     e.stopPropagation();
     e.preventDefault();
-    endDrag(false);
+    dragging.cancelled = true;
+    document.dispatchEvent(new Event('pointercancel'));
+    if (dragging !== null) document.dispatchEvent(new Event('touchcancel'));
   }, true);
 
   function askDelBucket(bucketId) { V.delb = { id: bucketId }; V.name = 'delbucket'; render(); }

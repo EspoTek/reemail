@@ -379,7 +379,7 @@
   RE.at = function (place) { nextPlace = place; };
 
   function bucketOf(b) {
-    return { id: b.id, accountId: b.accountId || null, name: b.name, position: typeof b.position === 'number' ? b.position : 0 };
+    return { id: b.id, accountId: b.accountId || null, name: b.name, position: typeof b.position === 'number' ? b.position : 0, hue: b.hue };
   }
   function accountOf(a) {
     return {
@@ -728,7 +728,7 @@
   }
   function bucketView(b, scopeFilter) {
     var today = RE.today();
-    var out = { id: b.id, accountId: b.accountId, name: b.name, position: b.position, count: 0, dueToday: 0, overdue: 0, nextDue: null };
+    var out = { id: b.id, accountId: b.accountId, name: b.name, position: b.position, hue: b.hue, count: 0, dueToday: 0, overdue: 0, nextDue: null };
     S.threads.forEach(function (t) {
       if (t.status !== 'bucket' || t.bucketId !== b.id) return;
       if (scopeFilter && !inScope(t)) return;
@@ -1281,7 +1281,8 @@
     if (!name) throw new Error('reemail: a bucket needs a name');
     var aid = accountId || (S.activeAccountId !== 'all' ? S.activeAccountId : (S.accounts[0] ? S.accounts[0].id : null));
     var siblings = S.buckets.filter(function (x) { return x.accountId === aid; });
-    var b = { id: newId(), accountId: aid, name: name, position: siblings.length };
+    // Its hue is the server's to pick (from every bucket's, in every account): null until the answer comes back.
+    var b = { id: newId(), accountId: aid, name: name, position: siblings.length, hue: null };
     act('New bucket: ' + name, [{ type: 'addBucket', id: b.id, accountId: aid, name: name }], function () {
       if (!S.buckets.some(function (x) { return x.id === b.id; })) S.buckets.push(Object.assign({}, b));
     }, function (p) { if (!p.bucketId) p.bucketId = b.id; if (aid && !p.accountId) p.accountId = aid; });
