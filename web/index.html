@@ -241,6 +241,8 @@
   .lt { grid-column: 1 / -3; display: flex; align-items: baseline; gap: .75rem; min-width: 0; }
   .lst.tdl .lt { grid-column: 1 / -2; }
   .lt h2 { margin: 0; min-width: 0; font-size: 1.6rem; line-height: 1.2; font-weight: 700; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lt h2 .rn { all: inherit; display: inline; cursor: text; }
+  .lt h2 .rn:hover, .lt h2 .rn:focus-visible { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
   .lt .n { flex: none; font-size: 1.6rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
   /* the bucket's own pattern, so you can tell where you are */
   .strip { flex: none; align-self: center; display: flex; width: 2.8rem; height: 1.35rem; margin-right: .1rem; border: 1px solid var(--ink); }
@@ -1209,7 +1211,7 @@
     else {
       var b = RE.bucket(V.bucketId);
       title = '<span class="strip' + hueClass(b) + '"' + hueStyle(b) + ' aria-hidden="true"><span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></span>' +
-        '<h2>' + esc(b.name) + '</h2>';
+        '<h2><button class="rn" data-act="l-rename" title="Rename this bucket">' + esc(b.name) + '</button></h2>';
     }
     return '<section class="lst' + (due ? ' due' : '') + '"><header class="lh">' +
       '<div class="lt">' + title + '<span class="n">' + listThreads().length + '</span></div>' +
@@ -1495,7 +1497,7 @@
 
   views.renamebucket = function () {
     var b = RE.bucketOrNull(V.form.id);
-    if (!b) { V.name = 'buckets'; V.form = null; return views.buckets(); }
+    if (!b) { V.name = V.form.from; V.form = null; return views[V.name](); }
     return '<section class="form"><p class="say">Rename bucket</p>' +
       '<label class="sq' + hueClass(b) + '"' + hueStyle(b) + '><span class="plate"><span class="nm"><input id="nb" maxlength="' + NAME_MAX + '" autocomplete="off" spellcheck="false" placeholder="Name it" aria-label="Bucket name"></span></span>' +
       '<span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></label>' +
@@ -1788,7 +1790,7 @@
         ['r', 'reply straight away'], ['f', 'forward'], ['t', 'make a to-do from this email'], ['x', 'done, nothing to do'], ['s', 'skip for now'], [DEL, 'bin'], ['b', 'new bucket']]],
       ['a bucket: the list', [['↓ ↑  j k', 'choose'], ['space  ←', 'next page, previous page'], ['enter', 'open it'],
         ['r', 'reply'], ['f', 'forward'], ['t', 'make a to-do'], ['x', 'done'], ['d', 'date'], ['m', 'move, then a letter'], [KICK, 'kick to the bottom of the list'], [DEL, 'bin'],
-        ['o', 'sort: action date, newest, oldest'], ['esc', 'home']]],
+        ['o', 'sort: action date, newest, oldest'], ['e', 'rename the bucket (or click its name)'], ['esc', 'home']]],
       ['an open email', [['r f t x d m ' + KICK + ' ' + DEL, 'as in the list'], ['v', 'view as sent'], ['j  k', 'next email, previous email'], ['esc', 'back to the list']]],
       ['writing mail', [[MOD + '+enter', 'send'], [ALT + '+c', 'show Cc'], [ALT + '+a', 'reply all (when replying)'], [ALT + '+e', 'edit recipients (when replying)'], [ALT + '+f', 'attach a file'], ['esc', 'back (the draft is kept)']]],
       ['search', [['enter', 'search, or open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
@@ -2162,6 +2164,7 @@
       t = highlighted();
       if (!t) {
         add('esc', 'home', goHome, { keys: ['Escape', 'Enter'] });
+        if (V.src === 'bucket') add('e', 'rename bucket', renameThisBucket, { hide: true });
         add('a', '', function () { toggleSide(true); }, { hide: true });
         common(true, false);
       } else if (V.step === 'due') {
@@ -2171,6 +2174,7 @@
       } else if (V.step === 'move') {
         moveItems(t);
       } else {
+        if (V.src === 'bucket') add('e', 'rename bucket', renameThisBucket, { hide: true });
         list = listThreads();
         add('enter', 'open', function () { openRow(t.id); });
         sep();
@@ -2284,7 +2288,7 @@
         var pos = ids(sibs).indexOf(curB.id);
         var bPages = Math.ceil(bs.length / BUCKETS_PER_PAGE), bPage = Math.floor(V.bkt.sel / BUCKETS_PER_PAGE);
         add('enter', 'open', function () { openList('bucket', curB.id); });
-        add('r', 'rename', function () { startRenameBucket(curB.id); });
+        add('r', 'rename', function () { startRenameBucket(curB.id, 'buckets'); });
         add('u', 'move up', function () { moveBucketBy(-1); }, { keys: ['u', '['], hide: pos <= 0, pri: 2 });
         add('d', 'move down', function () { moveBucketBy(1); }, { keys: ['d', ']'], hide: pos >= sibs.length - 1, pri: 2 });
         add(DEL, 'delete', function () { askDelBucket(curB.id); });
@@ -3748,24 +3752,26 @@
     if (page < 0 || page * BUCKETS_PER_PAGE >= n) return;
     V.bkt.sel = page * BUCKETS_PER_PAGE; render();
   }
-  function startRenameBucket(bucketId) {
+  /** from: the screen to go back to, 'buckets' or 'list' (inside that bucket). */
+  function startRenameBucket(bucketId, from) {
     var b = RE.bucket(bucketId);
-    V.form = { id: b.id, name: b.name, sel: [0, b.name.length], msg: '', from: 'buckets' };
+    V.form = { id: b.id, name: b.name, sel: [0, b.name.length], msg: '', from: from };
     V.name = 'renamebucket';
     render();
   }
+  function renameThisBucket() { startRenameBucket(V.bucketId, 'list'); }
   function saveRenameBucket() {
     var f = V.form, name = $('nb').value.trim();
     if (!name) return;
     var b = RE.bucketOrNull(f.id);
-    if (!b) { V.name = 'buckets'; V.form = null; render(); return; }
-    if (low(name) === low(b.name)) { V.name = 'buckets'; V.form = null; render(); return; }
+    if (!b) { V.name = f.from; V.form = null; render(); return; }
+    if (low(name) === low(b.name)) { V.name = f.from; V.form = null; render(); return; }
     if (RE.buckets(b.accountId || 'all').some(function (x) { return x.id !== b.id && low(x.name) === low(name); })) {
       f.msg = 'There is already a bucket called ' + name + '.';
       render(); return;
     }
-    RE.at({ screen: 'buckets', accountId: RE.scope(), bucketId: b.id });
-    V.name = 'buckets'; V.form = null;
+    V.name = f.from; V.form = null;
+    RE.at(f.from === 'list' ? currentPlace() : { screen: 'buckets', accountId: RE.scope(), bucketId: b.id });
     RE.renameBucket(b.id, name);
   }
   function moveBucketBy(delta, explicitId) {
@@ -4410,7 +4416,8 @@
     },
     'bkt-up': function (id) { moveBucketBy(-1, id); },
     'bkt-down': function (id) { moveBucketBy(1, id); },
-    'bkt-rename': startRenameBucket,
+    'bkt-rename': function (id) { startRenameBucket(id, 'buckets'); },
+    'l-rename': renameThisBucket,
     'bkt-del': askDelBucket,
     'bkt-prev': function () { bktTurn(-1); },
     'bkt-next': function () { bktTurn(1); },
