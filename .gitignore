@@ -1,0 +1,17 @@
+# Real mail imported from the local Mailspring database. Never commit.
+mockups/shared/seed.local.js
+
+node_modules/
+.DS_Store
+.venv/
+__pycache__/
+
+# A local reemail server's data: real mail, account passwords (encrypted) and its secret key. Never commit.
+.dev/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Build output
+dist/
+desktop/out/

@@ -1,0 +1,13 @@
+{
+  "name": "reemail",
+  "private": true,
+  "description": "An email client for ADHD brains: a self-hosted server, a web app and desktop apps.",
+  "workspaces": ["server", "desktop"],
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "dev": "npm run dev --workspace server",
+    "build": "npm run build --workspace server",
+    "test": "npm test --workspace server",
+    "typecheck": "npm run typecheck --workspace server"
+  }
+}
