@@ -1,0 +1,1664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>reemail · Plain</title>
+<script>
+  // Light or dark follows the system setting (see the prefers-color-scheme rules below).
+  // For testing, ?theme=dark or ?theme=light in the address forces one.
+  (function () {
+    var forced = new URLSearchParams(location.search).get('theme');
+    if (forced === 'dark' || forced === 'light') document.documentElement.dataset.theme = forced;
+  })();
+</script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --bar-h: 48px;
+    --side-w: 264px;
+    --card-h: clamp(232px, calc(100vh - 420px), 440px);
+
+    /* light */
+    --bg: #f1f1f4;
+    --bar: #f7f7f9;
+    --card: #ffffff;
+    --ink: #1d1d1f;
+    --soft: #63636a;
+    --faint: #8e8e93;
+    --line: rgba(0, 0, 0, .1);
+    --hair: rgba(0, 0, 0, .07);
+    --accent: #007aff;
+    --accent-ink: #0064d2;
+    --ring: rgba(0, 122, 255, .5);
+    --control: #ffffff;
+    --control-hover: #f6f6f8;
+    --control-press: #e9e9ec;
+    --control-shadow: 0 0 0 1px rgba(0, 0, 0, .08), 0 1px 1.5px rgba(0, 0, 0, .1);
+    --primary-shadow: 0 0 0 1px rgba(0, 80, 200, .25), 0 1px 2px rgba(0, 60, 160, .3);
+    --card-shadow: 0 0 0 1px rgba(0, 0, 0, .05), 0 2px 5px rgba(0, 0, 0, .03), 0 22px 44px -22px rgba(0, 0, 0, .2);
+    --tile-shadow: 0 0 0 1px rgba(0, 0, 0, .05), 0 1px 2px rgba(0, 0, 0, .04);
+    --sheet: rgba(247, 247, 249, .96);
+    --sheet-shadow: 0 0 0 1px rgba(0, 0, 0, .1), 0 24px 60px -12px rgba(0, 0, 0, .35);
+    --side: rgba(233, 233, 238, .74);
+    --row: rgba(0, 0, 0, .08);
+    --row-hover: rgba(0, 0, 0, .045);
+    --zebra: rgba(0, 0, 0, .024);
+    --scrim: rgba(0, 0, 0, .13);
+    --field: #ffffff;
+    --lights: #d2d2d7;
+    --late: #b3352b;
+    --late-bg: rgba(255, 59, 48, .1);
+    --warm: #8f5200;
+    --warm-bg: rgba(255, 159, 10, .17);
+    --sq: 52% 95.5%;       /* a bucket square: saturation and lightness, the hue is the bucket's */
+    --sq-hover: 56% 92.5%;
+    --sq-edge: 40% 88%;
+    --dot: 62% 54%;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1c1c1e;
+      --bar: #262628;
+      --card: #2b2b2e;
+      --ink: #f2f2f4;
+      --soft: #a6a6ad;
+      --faint: #7f7f86;
+      --line: rgba(255, 255, 255, .12);
+      --hair: rgba(255, 255, 255, .08);
+      --accent: #0a84ff;
+      --accent-ink: #5aaeff;
+      --ring: rgba(10, 132, 255, .6);
+      --control: #47474b;
+      --control-hover: #505055;
+      --control-press: #5a5a5f;
+      --control-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 0 0 1px rgba(0, 0, 0, .32), 0 1px 2px rgba(0, 0, 0, .25);
+      --primary-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 0 0 1px rgba(0, 0, 0, .3), 0 1px 2px rgba(0, 0, 0, .3);
+      --card-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .45), 0 24px 48px -22px rgba(0, 0, 0, .8);
+      --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 0 0 1px rgba(0, 0, 0, .35);
+      --sheet: rgba(44, 44, 47, .96);
+      --sheet-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .55), 0 28px 64px -12px rgba(0, 0, 0, .8);
+      --side: rgba(36, 36, 39, .76);
+      --row: rgba(255, 255, 255, .11);
+      --row-hover: rgba(255, 255, 255, .06);
+      --zebra: rgba(255, 255, 255, .028);
+      --scrim: rgba(0, 0, 0, .38);
+      --field: #1f1f22;
+      --lights: #4a4a4f;
+      --late: #ff9289;
+      --late-bg: rgba(255, 69, 58, .16);
+      --warm: #ffc56e;
+      --warm-bg: rgba(255, 159, 10, .17);
+      --sq: 20% 19.5%;
+      --sq-hover: 22% 23%;
+      --sq-edge: 18% 27%;
+      --dot: 58% 62%;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1c1c1e;
+    --bar: #262628;
+    --card: #2b2b2e;
+    --ink: #f2f2f4;
+    --soft: #a6a6ad;
+    --faint: #7f7f86;
+    --line: rgba(255, 255, 255, .12);
+    --hair: rgba(255, 255, 255, .08);
+    --accent: #0a84ff;
+    --accent-ink: #5aaeff;
+    --ring: rgba(10, 132, 255, .6);
+    --control: #47474b;
+    --control-hover: #505055;
+    --control-press: #5a5a5f;
+    --control-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 0 0 1px rgba(0, 0, 0, .32), 0 1px 2px rgba(0, 0, 0, .25);
+    --primary-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 0 0 1px rgba(0, 0, 0, .3), 0 1px 2px rgba(0, 0, 0, .3);
+    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .45), 0 24px 48px -22px rgba(0, 0, 0, .8);
+    --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 0 0 1px rgba(0, 0, 0, .35);
+    --sheet: rgba(44, 44, 47, .96);
+    --sheet-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .55), 0 28px 64px -12px rgba(0, 0, 0, .8);
+    --side: rgba(36, 36, 39, .76);
+    --row: rgba(255, 255, 255, .11);
+    --row-hover: rgba(255, 255, 255, .06);
+    --zebra: rgba(255, 255, 255, .028);
+    --scrim: rgba(0, 0, 0, .38);
+    --field: #1f1f22;
+    --lights: #4a4a4f;
+    --late: #ff9289;
+    --late-bg: rgba(255, 69, 58, .16);
+    --warm: #ffc56e;
+    --warm-bg: rgba(255, 159, 10, .17);
+    --sq: 20% 19.5%;
+    --sq-hover: 22% 23%;
+    --sq-edge: 18% 27%;
+    --dot: 58% 62%;
+  }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  :root[data-theme="light"] { color-scheme: light; }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { height: 100%; -webkit-text-size-adjust: 100%; }
+  body {
+    height: 100%; margin: 0; overflow: hidden;
+    display: grid; grid-template-rows: var(--bar-h) minmax(0, 1fr);
+    background: var(--bg); color: var(--ink);
+    font: 400 15px/1.45 var(--sans); -webkit-font-smoothing: antialiased;
+    cursor: default;
+  }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: default; text-align: inherit; }
+  button:focus-visible, .field:focus-visible, textarea:focus-visible { outline: 3px solid var(--ring); outline-offset: 1px; }
+  .ic { flex: none; display: block; }
+  kbd { font: 500 11.5px/1 var(--sans); color: var(--faint); letter-spacing: .01em; white-space: nowrap; }
+
+  /* ── push buttons ── */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 9px; flex: none;
+    height: 32px; padding: 0 14px; border-radius: 7px; white-space: nowrap;
+    font: 500 14px/1 var(--sans); background: var(--control); box-shadow: var(--control-shadow);
+    transition: background .12s;
+  }
+  .btn:hover { background: var(--control-hover); }
+  .btn:active { background: var(--control-press); }
+  .btn.large { height: 40px; padding: 0 18px; border-radius: 9px; font-size: 15px; }
+  .btn.primary { background: var(--accent); color: #fff; box-shadow: var(--primary-shadow); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.primary:active { filter: brightness(.92); }
+  .btn.primary kbd { color: rgba(255, 255, 255, .78); }
+  .btn.plain { background: none; box-shadow: none; color: var(--soft); }
+  .btn.plain:hover { background: var(--row-hover); color: var(--ink); }
+  .btn.plain:active { background: var(--row); }
+  .btn[disabled] { opacity: .45; pointer-events: none; }
+
+  /* ── the title bar: where you are, and nothing else ── */
+  #bar {
+    position: relative; z-index: 40; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center; gap: 12px; padding: 0 12px 0 20px; user-select: none; -webkit-user-select: none;
+  }
+  #bar::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; background: var(--bar);
+    border-bottom: 1px solid var(--line); transition: left .26s var(--ease);
+  }
+  body.side-open #bar::before { left: var(--side-w); }   /* the open sidebar runs the full height of the window */
+  .lead { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .trail { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+  .lights { display: flex; gap: 8px; margin-right: 14px; flex: none; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: var(--lights); }
+  .tb {
+    display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border-radius: 6px; min-width: 0;
+    font: 500 13px/1 var(--sans); color: var(--soft); white-space: nowrap; transition: opacity .18s;
+  }
+  .tb:hover { background: var(--row-hover); color: var(--ink); }
+  .tb:active { background: var(--row); }
+  .tb .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
+  .tb.acct { flex: 0 1 auto; }
+  .tb.back { flex: none; }
+  body.side-open .tb.acct .lbl, body.side-open .tb.acct kbd { display: none; }
+  body.side-open .tb.back { opacity: 0; pointer-events: none; }
+  .title { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; font: 600 13.5px/1.3 var(--sans); }
+  .title .st { font-weight: 400; color: var(--soft); margin-left: 8px; }
+  .title .dot { display: inline-block; width: 9px; height: 9px; margin-right: 7px; }
+  .did { font-size: 12.5px; color: var(--soft); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: fade .3s both; }
+
+  #app { min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; align-items: center; padding: 0 24px; }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes drop { from { transform: translateY(-104%); } to { transform: none; } }
+  main.enter { animation: rise .3s var(--ease) both; }
+  .flow.swap .card { animation: rise .26s var(--ease) both; }
+
+  /* ── large type, used once per screen ── */
+  .say { font: 700 28px/1.16 var(--sans); letter-spacing: -.022em; overflow-wrap: anywhere; }
+  .sub { margin-top: 8px; font-size: 15px; color: var(--soft); }
+  .eyebrow { font: 600 13px/1.2 var(--sans); color: var(--accent-ink); margin-bottom: 6px; }
+
+  /* ── home ── */
+  .home { margin: auto; flex: none; width: 100%; max-width: 596px; padding: 32px 0 44px; text-align: center; }
+  .home.wide { max-width: 760px; }
+  .home > .btn { margin-top: 22px; }
+  .grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 14px; margin-top: 40px; }
+  .sq {
+    position: relative; aspect-ratio: 1; min-width: 0; border-radius: 16px; padding: 15px 16px 14px; text-align: left;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: hsl(var(--h) var(--sq)); box-shadow: inset 0 0 0 1px hsl(var(--h) var(--sq-edge));
+    transition: background .14s, transform .18s var(--ease);
+  }
+  .sq:hover { background: hsl(var(--h) var(--sq-hover)); }
+  .sq:active { transform: scale(.985); }
+  .sq .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .nm { display: flex; align-items: baseline; gap: 8px; min-width: 0; font: 600 17px/1.25 var(--sans); letter-spacing: -.01em; }
+  .nm .tx { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: hsl(var(--h) var(--dot)); }
+  .nm .dot { transform: translateY(-1px); }
+  .sq .top kbd { margin-top: 4px; }
+  .sq .bot { display: flex; flex-direction: column; gap: 5px; }
+  .sq .n { font: 300 40px/1 var(--sans); letter-spacing: -.03em; }
+  .sq .none { font-size: 13px; color: var(--faint); }
+  .sq .note { font: 500 12.5px/1.2 var(--sans); color: var(--soft); }
+  .sq .note.late { color: var(--late); }
+  .sq.empty .nm { color: var(--soft); }
+  .sq.add {
+    background: none; box-shadow: none; border: 1.5px dashed var(--line); color: var(--soft);
+    align-items: center; justify-content: center; flex-direction: row; gap: 9px; font: 500 14px/1 var(--sans);
+  }
+  .sq.add:hover { background: var(--row-hover); color: var(--ink); }
+
+  /* ── one email at a time ── */
+  /* The top gap is fixed: a sheet covers the head of the card and stops where the email's text begins. */
+  .flow { flex: none; width: 100%; max-width: 720px; height: 100%; display: flex; flex-direction: column; padding: 48px 0 22px; }
+  .ahead { flex: none; padding: 0 4px 18px; }
+  .card {
+    flex: none; height: var(--card-h); min-height: 0; display: flex; flex-direction: column;
+    background: var(--card); border-radius: 14px; box-shadow: var(--card-shadow);
+  }
+  .card.open { flex: 0 1 auto; height: auto; min-height: var(--card-h); }
+  .chead { flex: none; padding: 22px 28px 0; }
+  .l1 { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+  .l1 .name { font: 600 13.5px/1.3 var(--sans); color: var(--soft); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .l1 .acct { flex: none; font: 400 13px/1.3 var(--sans); color: var(--faint); white-space: nowrap; }
+  .l1 .sp { flex: 1; }
+  .l1 .when { flex: none; font: 400 12.5px/1.3 var(--sans); color: var(--faint); white-space: nowrap; }
+  .tag { flex: none; font: 500 11.5px/1 var(--sans); color: var(--soft); background: var(--row); border-radius: 999px; padding: 4px 9px; white-space: nowrap; }
+  .subj {
+    margin-top: 4px; font: 700 22px/1.25 var(--sans); letter-spacing: -.016em; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .card.open .subj { display: block; }
+  .due { display: inline-block; margin-top: 10px; font: 500 12px/1 var(--sans); padding: 5px 10px; border-radius: 999px; background: var(--row); color: var(--soft); }
+  .due.today, .due.soon { background: var(--warm-bg); color: var(--warm); }
+  .due.late { background: var(--late-bg); color: var(--late); }
+  .cbody {
+    flex: 1 1 auto; min-height: 0; overflow: hidden; margin-top: 14px; padding: 0 28px;
+    font-size: 16px; line-height: 1.55; user-select: text; -webkit-user-select: text; cursor: auto;
+  }
+  .cbody.over { -webkit-mask-image: linear-gradient(#000 calc(100% - 52px), transparent); mask-image: linear-gradient(#000 calc(100% - 52px), transparent); }
+  .card.open .cbody { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .cbody p { margin: 0 0 .8em; overflow-wrap: anywhere; }
+  .earlier { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--hair); }
+  .earlier h3, .meta dt { font: 600 12px/1.3 var(--sans); color: var(--faint); }
+  .msg { margin-top: 12px; }
+  .msg .by { font: 600 13px/1.3 var(--sans); color: var(--soft); margin-bottom: 4px; }
+  .msg .by span { font-weight: 400; color: var(--faint); margin-left: 8px; }
+  .msg .mb { font-size: 15px; color: var(--soft); }
+  .meta {
+    margin-top: 18px; padding: 14px 0 6px; border-top: 1px solid var(--hair);
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 16px; font-size: 13px; line-height: 1.4; color: var(--soft);
+  }
+  .meta dd { overflow-wrap: anywhere; }
+  .cfoot { flex: none; display: flex; align-items: center; padding: 6px 18px 12px; border-top: 1px solid transparent; }
+  .card.scrolls .cfoot { border-top-color: var(--hair); padding-top: 8px; }
+  .link { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; font: 500 13px/1 var(--sans); color: var(--accent-ink); }
+  .link:hover { background: var(--row-hover); }
+  .link .ic { transition: transform .16s var(--ease); }
+  .link[aria-expanded="true"] .ic { transform: rotate(90deg); }
+  .link kbd { margin-left: 4px; }
+
+  .below { flex: none; padding-top: 16px; }
+  .ask { font: 400 13px/1.3 var(--sans); color: var(--soft); text-align: center; margin-bottom: 11px; }
+  .pick { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 10px; }
+  .pick .sq { aspect-ratio: auto; height: 92px; border-radius: 13px; padding: 12px 13px 11px; }
+  .pick.two .sq { height: 66px; }
+  .pick .sq .nm { font-size: 15.5px; }
+  .pick .sq kbd { align-self: flex-end; }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-top: 16px; }
+  .acts.big { margin-top: 4px; }
+  .acts .gap { width: 8px; }
+
+  /* ── a bucket: a list view, the way a Mac shows one ── */
+  /* The title bar names the bucket and counts it; the column headers sort; only the rows scroll. */
+  /* The bottom gap keeps the table clear of the help button and the demo dot in the corners. */
+  .list { flex: none; width: 100%; max-width: 1040px; height: 100%; display: flex; flex-direction: column; padding: 28px 0 56px; }
+  .table {
+    --grid: 26px minmax(0, 210px) minmax(0, 1fr) 128px 96px;
+    flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+    background: var(--card); border-radius: 12px; box-shadow: var(--tile-shadow);
+  }
+  /* What is due mixes buckets, so it has a Bucket column. */
+  .table.mixed { --grid: 26px minmax(0, 190px) minmax(0, 1fr) 124px 128px 96px; }
+  .thead, .lrow { display: grid; grid-template-columns: var(--grid); align-items: center; }
+  .thead { flex: none; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line); font: 400 12px/1 var(--sans); color: var(--faint); user-select: none; -webkit-user-select: none; }
+  .thead > * { position: relative; height: 100%; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 0 10px; white-space: nowrap; }
+  .thead > :first-child { padding: 0; }
+  .thead > :nth-child(n+3)::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
+  .sorter:hover { background: var(--row-hover); color: var(--soft); }
+  .sorter:active { background: var(--row); }
+  .sorter.on { color: var(--ink); font-weight: 600; }
+  .sorter .ic { color: var(--soft); }
+  .rows {
+    position: relative; flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 4px 0 6px; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  }
+  .grp { padding: 13px 16px 5px 46px; font: 600 12px/1.2 var(--sans); color: var(--faint); user-select: none; -webkit-user-select: none; }
+  .grp:first-child { padding-top: 8px; }
+  .lrow { height: 46px; margin: 0 6px; padding: 0 4px; border-radius: 7px; user-select: none; -webkit-user-select: none; }
+  .lrow.alt { background: var(--zebra); }
+  .lrow:hover { background: var(--row-hover); }
+  .lrow > * { min-width: 0; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lrow .c-dot { padding: 0; display: flex; justify-content: center; }
+  .c-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .lrow .c-from { font: 500 14px/1.3 var(--sans); }
+  .lrow .c-subj { display: flex; align-items: center; gap: 12px; font: 400 14px/1.3 var(--sans); }
+  .c-subj .tx, .c-bkt .tx { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .lrow .c-bkt { display: flex; align-items: center; gap: 7px; font: 400 12.5px/1.3 var(--sans); color: var(--soft); }
+  .c-bkt .dot { width: 7px; height: 7px; }
+  .lrow .c-due, .lrow .c-rcv { font: 400 13px/1.3 var(--sans); color: var(--soft); font-variant-numeric: tabular-nums; }
+  .lrow .c-due.today { color: var(--ink); }
+  .lrow .c-due.late { color: var(--late); }
+  .lrow.sel { background: var(--accent); color: #fff; }
+  .lrow.sel > *, .lrow.sel .c-due.today, .lrow.sel .c-due.late { color: #fff; }
+  .lrow.sel .c-dot i, .lrow.sel .c-bkt .dot { background: #fff; }
+  /* The chosen row's own buttons, so the mouse never needs a double-click. */
+  .ra { flex: none; display: flex; gap: 5px; }
+  .rb {
+    display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 6px; white-space: nowrap;
+    font: 500 12.5px/1 var(--sans); color: #fff; background: rgba(255, 255, 255, .18); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .32);
+  }
+  .rb:hover { background: rgba(255, 255, 255, .28); }
+  .rb:active { background: rgba(255, 255, 255, .1); }
+
+  /* ── writing a reply ── */
+  .card.compose { height: auto; flex: 0 1 460px; min-height: 280px; }
+  .quote {
+    flex: none; margin: 12px 28px 0; padding-left: 12px; border-left: 2px solid var(--line); font-size: 14px; line-height: 1.45; color: var(--faint);
+    overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  #draft {
+    flex: 1 1 auto; min-height: 90px; width: 100%; margin-top: 14px; padding: 0 28px; resize: none; border: 0; outline: 0; background: none;
+    font: 400 16px/1.55 var(--sans); color: var(--ink); caret-color: var(--accent);
+  }
+  #draft::placeholder, .field::placeholder { color: var(--faint); opacity: 1; }
+  .cfoot.send { gap: 8px; padding: 10px 22px 18px; }
+  .cfoot.send .kept { margin-left: auto; font-size: 12.5px; color: var(--faint); }
+
+  /* ── the end of a flow, and the choice after sending ── */
+  .end { margin: auto; flex: none; width: 100%; max-width: 660px; padding: 32px 0 64px; text-align: center; }
+  .end > .btn { margin-top: 24px; }
+  .check { width: 44px; height: 44px; margin: 0 auto 16px; color: var(--accent); display: block; }
+  .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 30px; }
+
+  /* ── a choice: used in sheets and after sending ── */
+  .opt {
+    position: relative; min-width: 0; min-height: 62px; border-radius: 10px; padding: 10px 12px 9px; text-align: left;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+    background: var(--control); box-shadow: var(--control-shadow); transition: background .12s;
+  }
+  .opt:hover { background: var(--control-hover); }
+  .opt:active { background: var(--control-press); }
+  .opt .l { font: 600 14px/1.2 var(--sans); overflow-wrap: anywhere; }
+  .opt .r { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px; }
+  .opt .s { font-size: 12px; line-height: 1.25; color: var(--soft); }
+  .opt.primary { background: var(--accent); color: #fff; box-shadow: var(--primary-shadow); }
+  .opt.primary:hover { filter: brightness(1.06); }
+  .opt.primary .s, .opt.primary kbd { color: rgba(255, 255, 255, .8); }
+  .opt.big { min-height: 116px; border-radius: 13px; padding: 15px 16px 13px; }
+  .opt.big .l { font-size: 16px; letter-spacing: -.01em; }
+  .opt.big .s { font-size: 12.5px; }
+  .opt.b .l { display: flex; align-items: baseline; gap: 8px; }
+  .opt[disabled] { opacity: .5; pointer-events: none; }
+
+  /* ── a page of at most three large cards (waiting on, snoozed) ── */
+  .page { margin: auto; flex: none; width: 100%; max-width: 840px; padding: 32px 0 52px; text-align: center; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 262px)); justify-content: center; gap: 14px; margin-top: 30px; text-align: left; }
+  .pcard { min-width: 0; min-height: 204px; display: flex; flex-direction: column; background: var(--card); border-radius: 14px; box-shadow: var(--card-shadow); padding: 18px 18px 16px; }
+  .pcard .eb { font: 600 12.5px/1.3 var(--sans); color: var(--accent-ink); margin-bottom: 10px; }
+  .pcard .who { font: 400 13px/1.3 var(--sans); color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pcard .what { margin-top: 3px; font: 600 17px/1.3 var(--sans); letter-spacing: -.01em; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .pcard .about { margin-top: 5px; font-size: 14px; line-height: 1.4; color: var(--soft); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .pcard .since { margin-top: 8px; font-size: 12.5px; color: var(--faint); }
+  .pcard .btn { margin-top: auto; align-self: flex-start; }
+  .pcard .push { flex: 1; min-height: 14px; }
+  .pager { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 18px; font-size: 13px; color: var(--soft); }
+  .pager .btn[disabled] { opacity: .32; }
+  .page > .btn { margin-top: 26px; }
+
+  /* ── the sheet: drops from the title bar for one small question ── */
+  #sheet { position: fixed; inset: var(--bar-h) 0 0 0; z-index: 35; overflow: hidden; pointer-events: none; }
+  #sheet.on { pointer-events: auto; }
+  .scrim { position: absolute; inset: 0; background: var(--scrim); }
+  .scrim.drop { animation: fade .22s ease both; }
+  .sheet {
+    position: relative; margin: 0 auto; width: min(600px, calc(100vw - 28px)); max-height: calc(100% - 20px); overflow-y: auto;
+    padding: 20px 20px 16px; border-radius: 0 0 13px 13px;
+    background: var(--sheet); box-shadow: var(--sheet-shadow);
+    -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
+  }
+  .sheet.drop { animation: drop .28s var(--ease) both; }
+  .sheet.small { width: min(440px, calc(100vw - 28px)); }
+  .sheet.wide { width: min(700px, calc(100vw - 28px)); }
+  /* A question about the email on screen: as wide as its card and no taller than the card's head, so the text stays readable. */
+  .sheet.oncard { width: min(748px, calc(100vw - 20px)); padding: 13px 14px 14px; }
+  .sheet.oncard .opts { margin-top: 10px; }
+  .shead { display: flex; align-items: center; gap: 6px; min-height: 30px; padding-left: 6px; }
+  .shead .sp { flex: 1; }
+  .shead .btn { height: 28px; padding: 0 11px; font-size: 13px; }
+  .sheet h2 { font: 700 16px/1.3 var(--sans); letter-spacing: -.01em; }
+  .sheet .about { margin-top: 3px; font-size: 13px; line-height: 1.4; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet .about.wrap { white-space: normal; }
+  .sheet.oncard .about { padding-left: 6px; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 8px; margin-top: 16px; }
+  .opts.cols { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); }
+  .sfoot { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  .sfoot .sp { flex: 1; }
+  .field {
+    display: block; width: 100%; height: 36px; margin-top: 14px; padding: 0 11px; border: 0; border-radius: 8px;
+    font: 400 15px/1 var(--sans); color: var(--ink); background: var(--field); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .field + .field { margin-top: 8px; }
+  .fmsg { margin-top: 8px; font-size: 12.5px; color: var(--soft); }
+  .keys { columns: 2 250px; column-gap: 32px; margin-top: 14px; }
+  .keys section { break-inside: avoid; margin-bottom: 16px; }
+  .keys h3 { font: 600 12px/1.3 var(--sans); color: var(--faint); margin-bottom: 5px; }
+  .keys dl { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 4px 10px; font-size: 13px; line-height: 1.4; color: var(--soft); }
+  .keys dt { font: 500 12.5px/1.45 var(--sans); color: var(--ink); white-space: nowrap; }
+
+  /* ── the sidebar: not on screen until it is reached for ── */
+  #edge { position: fixed; left: 0; top: var(--bar-h); bottom: 0; width: 8px; z-index: 29; }
+  #side {
+    position: fixed; left: 0; top: 0; bottom: 0; width: var(--side-w); z-index: 30;
+    padding: calc(var(--bar-h) + 4px) 10px 14px; display: flex; flex-direction: column; gap: 1px;
+    background: var(--side); border-right: 1px solid var(--line);
+    -webkit-backdrop-filter: saturate(180%) blur(30px); backdrop-filter: saturate(180%) blur(30px);
+    transform: translateX(-102%); visibility: hidden; transition: transform .26s var(--ease), visibility 0s .26s;
+    user-select: none; -webkit-user-select: none;
+  }
+  #side.open { transform: none; visibility: visible; transition: transform .26s var(--ease); box-shadow: 14px 0 44px -20px rgba(0, 0, 0, .35); }
+  .sec { font: 600 11.5px/1.3 var(--sans); color: var(--faint); padding: 14px 8px 5px; }
+  .row { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 8px; border-radius: 7px; font: 500 13.5px/1 var(--sans); text-align: left; }
+  .row:hover { background: var(--row-hover); }
+  .row.on { background: var(--row); }
+  .row .ic { color: var(--accent-ink); }
+  .row .dot { margin: 0 3px; }
+  .row .l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+  .row .n { flex: none; font: 400 12px/1 var(--sans); color: var(--soft); margin-right: 4px; }
+  .row kbd { flex: none; width: 14px; text-align: right; }
+
+  /* ── the help button, as on any Mac dialog ── */
+  #help {
+    position: fixed; left: 16px; bottom: 16px; z-index: 20; width: 24px; height: 24px; border-radius: 50%;
+    display: grid; place-items: center; font: 600 13px/1 var(--sans); color: var(--soft);
+    background: var(--control); box-shadow: var(--control-shadow);
+  }
+  #help:hover { color: var(--ink); background: var(--control-hover); }
+  #date { position: fixed; left: 50%; top: 190px; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+
+  @media (max-width: 1180px) {
+    .table { --grid: 26px minmax(0, 168px) minmax(0, 1fr) 112px 84px; }
+    .table.mixed { --grid: 26px minmax(0, 150px) minmax(0, 1fr) 104px 112px 84px; }
+  }
+  @media (max-width: 860px) {
+    #bar kbd, .did { display: none; }
+    .tb .lbl { max-width: 110px; }
+  }
+  @media (max-width: 680px) {
+    #app { padding: 0 14px; }
+    .grid { --cols: 2 !important; }
+    .three { grid-template-columns: 1fr; }
+    .opt.big { min-height: 84px; }
+    .pick, .opts.cols { --cols: 3 !important; }
+    .pick .sq { height: 66px; }
+    .chead { padding: 18px 20px 0; } .cbody, #draft { padding: 0 20px; } .quote { margin: 12px 20px 0; }
+    .cfoot.send .kept { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<header id="bar"></header>
+<div id="app"></div>
+<div id="sheet"></div>
+<div id="edge"></div>
+<aside id="side" aria-label="Accounts"></aside>
+<button id="help" data-act="keys" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
+<input type="date" id="date" tabindex="-1" aria-hidden="true">
+
+<script src="../shared/seed.sample.js"></script>
+<script src="../shared/seed.local.js"></script>
+<script src="../shared/core.js"></script>
+<script src="../shared/demo.js"></script>
+<script>
+(function () {
+  'use strict';
+  RE.init({ mockup: 'plain' });
+
+  var esc = RE.esc, fmt = RE.fmt;
+  function $(id) { return document.getElementById(id); }
+  var bar = $('bar'), app = $('app'), sheetEl = $('sheet'), side = $('side'), datePick = $('date');
+
+  var PER_PAGE = 3;        // large cards on a page of waits or snoozed mail
+  var MAX_BUCKETS = 8;     // one row of digits, and two rows of squares at most
+  var NAME_MAX = 18;
+  var NOTE_MS = 6000;      // how long the title bar says what just happened
+  var DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function svg(inner, size) {
+    var s = size || 16;
+    return '<svg class="ic" viewBox="0 0 16 16" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+  }
+  var ICON = {
+    side: svg('<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.5"/><path d="M6.1 3v10"/>'),
+    back: svg('<path d="M9.75 3.25 5 8l4.75 4.75"/>'),
+    more: svg('<path d="M6 3.5 10.5 8 6 12.5"/>', 12),
+    undo: svg('<path d="M5.25 2.75 2.5 5.5l2.75 2.75"/><path d="M2.75 5.5h6.5a3.75 3.75 0 0 1 0 7.5H6.5"/>'),
+    plus: svg('<path d="M8 3.25v9.5M3.25 8h9.5"/>'),
+    all: svg('<rect x="2.25" y="2.5" width="11.5" height="4.25" rx="1.4"/><rect x="2.25" y="9.25" width="11.5" height="4.25" rx="1.4"/>'),
+    wait: svg('<path d="M4.25 2.25h7.5M4.25 13.75h7.5M5 2.25v2.1c0 .7.3 1.36.84 1.8L8 8l2.16-1.85c.53-.44.84-1.1.84-1.8v-2.1M5 13.75v-2.1c0-.7.3-1.36.84-1.8L8 8l2.16 1.85c.53.44.84 1.1.84 1.8v2.1"/>'),
+    snooze: svg('<circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.25 1.6"/>'),
+    up: svg('<path d="M4.5 9.75 8 6.25l3.5 3.5"/>', 11),
+    down: svg('<path d="M4.5 6.25 8 9.75l3.5-3.5"/>', 11),
+    check: '<svg class="check" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<circle cx="22" cy="22" r="20"/><path d="m13.5 22.5 6 6 11-12.5"/></svg>'
+  };
+
+  // The order a list is in: one choice for every bucket, kept between visits.
+  var SORT_KEY = 'reemail:plain:sort';
+  var savedSort = RE.store.get(SORT_KEY);   // null until the order is first changed: action date is the default
+
+  var V = {
+    name: 'home',          // home | sort | list | read | reply | sent | waiting | snoozed
+    walk: null,            // the list on screen, or the one an open email belongs to: { kind: 'bucket', id } | { kind: 'due' }
+    sort: savedSort === null ? 'action' : savedSort,   // one of RE.SORTS
+    sel: null,             // list: the chosen row
+    idx: 0,                // list: where the choice lands when the chosen row leaves the list
+    lscroll: 0,            // list: how far the rows are scrolled
+    reveal: false,         // list: bring the chosen row into view on the next render
+    cur: null,             // the thread on screen in sort or read: it stays put when other mail moves
+    pin: null,             // sort this one first (it came from an arrival, or from undo)
+    skipped: {}, lastSkip: null,
+    did: 0,                // sort: how many were dealt with
+    worked: false,         // list: something here was dealt with
+    qIds: [],              // sort: what was in the pile at the last render (to find what undo put back)
+    lastId: null,          // the thread the last action touched
+    open: false, scroll: 0,
+    threadId: null,        // the thread in reply / sent
+    back: null,            // where a reply returns to
+    ackOnSend: null,       // the wait being answered, when the reply started from its takeover
+    drafts: {}, dsel: null, lastSent: null,
+    page: 0,               // waiting / snoozed
+    sheet: null, sheetFresh: false,
+    side: false, sideHover: false,
+    shown: null, aopen: false, ascroll: 0,   // the arrival takeover
+    note: '', notedAt: -1e9,
+    animate: 'view'        // 'view' | 'card' | false
+  };
+
+  // ───────── small helpers ─────────
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function ids(list) { return list.map(function (x) { return x.id; }); }
+  function isField(el) { return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'); }
+  // Buckets where a date makes no sense are filed in one step. A bucket the user made asks, and Return says "no date".
+  function asksDate(bucketId) { return bucketId !== 'read' && bucketId !== 'keep'; }
+  function lead(t) {
+    var theirs = t.messages.filter(function (m) { return !m.mine; });
+    return theirs.length ? theirs[theirs.length - 1] : t.messages[t.messages.length - 1];
+  }
+  /** What to call a sender in a sentence. RE.fmt.first gives "Aunt" for "Aunt Rosa": a title on its own is not a name. */
+  function callName(name) {
+    var first = fmt.first(name);
+    return /^(aunt|aunty|auntie|uncle|dr|mr|mrs|ms|mx|miss|prof|professor|sir|dame)\.?$/i.test(first) ? name : first;
+  }
+  function person(p) { return p.name && p.name !== p.email ? p.name + ' <' + p.email + '>' : p.email; }
+  function btn(act, label, key, cls, attrs) {
+    return '<button class="btn' + (cls ? ' ' + cls : '') + '" data-act="' + act + '"' + (attrs || '') + '><span>' + esc(label) + '</span>' +
+      (key ? '<kbd>' + esc(key) + '</kbd>' : '') + '</button>';
+  }
+  /** "Due today", "Due Friday"; for something whose day has passed, "Carried over from Monday". */
+  function dueTag(due) {
+    var d = fmt.due(due), text;
+    if (d.tone === 'late') {
+      var p = due.split('-'), day = new Date(+p[0], +p[1] - 1, +p[2]);
+      text = 'Carried over from ' + (d.days === -1 ? 'yesterday' : d.days > -7 ? DAY_NAMES[day.getDay()] : day.getDate() + ' ' + MONTH_NAMES[day.getMonth()]);
+    } else {
+      text = 'Due ' + (d.days >= 2 ? d.label : d.label.toLowerCase());
+    }
+    return '<span class="due ' + d.tone + '">' + esc(text) + '</span>';
+  }
+  /** How long a wait has been going: "Since yesterday", "Since Tue", "For 3 hours". */
+  function sinceText(ms) {
+    var w = fmt.when(ms), m = /^(\d+)([mh])$/.exec(w);
+    if (w === 'now') return 'Since just now';
+    if (m) return 'For ' + fmt.count(+m[1], m[2] === 'm' ? 'minute' : 'hour');
+    return 'Since ' + (w === 'Yesterday' ? 'yesterday' : w);
+  }
+  /** When a snoozed email returns: "Back at 5pm", "Back tomorrow", "Back Friday", "Back on 8 Dec". */
+  function backText(ms) {
+    var w = fmt.wake(ms);
+    if (/(am|pm)$/.test(w)) return 'Back at ' + w;
+    return /^\d/.test(w) ? 'Back on ' + w : 'Back ' + w;
+  }
+
+  // ───────── what is on screen ─────────
+  /** Waited-on mail that should take over now, or null. It never interrupts a reply or a question already being answered. */
+  function arrival() {
+    if (V.name === 'reply' || V.name === 'sent') return null;
+    if (V.sheet && V.shown === null) return null;
+    var list = RE.arrived();
+    return list.length ? list[0] : null;
+  }
+  function queue() {
+    var q = RE.untriaged().filter(function (t) { return !V.skipped[t.id]; });
+    if (V.pin) {
+      var p = q.filter(function (t) { return t.id === V.pin; });
+      if (p.length) q = p.concat(q.filter(function (t) { return t.id !== V.pin; }));
+    }
+    return q;
+  }
+  /** The email being sorted, or null when the pile is finished. */
+  function sortThread() {
+    var q = queue();
+    var hit = q.filter(function (t) { return t.id === V.cur; })[0];
+    if (hit) return hit;
+    V.cur = q.length ? q[0].id : null;
+    return q.length ? q[0] : null;
+  }
+  /** Everything in the list on screen, in the chosen order. */
+  function walkList() { return V.walk.kind === 'due' ? RE.dueWithin(0, V.sort) : RE.inBucket(V.walk.id, V.sort); }
+  /** The chosen row, or null when the list is empty. When the chosen one has gone, the row that took its place. */
+  function listSel() {
+    var list = walkList();
+    if (!list.length) { V.sel = null; return null; }
+    var i = ids(list).indexOf(V.sel);
+    if (i === -1) i = Math.min(V.idx, list.length - 1);
+    V.idx = i; V.sel = list[i].id;
+    return list[i];
+  }
+  /** The open email, or null once it has left the list (then the list comes back). */
+  function readThread() { return walkList().filter(function (t) { return t.id === V.cur; })[0] || null; }
+  /** The email the buttons and keys act on: the one being sorted, the open one, or the chosen row. */
+  function cur() {
+    if (V.name === 'sort') return sortThread();
+    if (V.name === 'read') return readThread();
+    if (V.name === 'list') return listSel();
+    return null;
+  }
+  function pageOf(list) {
+    var pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
+    V.page = Math.max(0, Math.min(V.page, pages - 1));
+    return { items: list.slice(V.page * PER_PAGE, (V.page + 1) * PER_PAGE), pages: pages };
+  }
+  function undoLabel() { return V.lastSkip !== null ? 'Skipped' : RE.undoLabel(); }
+
+  // ───────── pieces ─────────
+  /** One email as a card. o: { open (whole thread and details, scrolls inside), due (show its date) } */
+  function cardHtml(t, o) {
+    var ld = lead(t);
+    var earlier = t.messages.filter(function (m) { return m !== ld; }).reverse();
+    var h = '<article class="card' + (o.open ? ' open' : '') + '">' +
+      '<header class="chead"><div class="l1"><span class="name">' + esc(t.from.name) + '</span>' +
+      (RE.scope() === 'all' ? '<span class="acct">' + esc(RE.accountOf(t).short) + '</span>' : '') + '<span class="sp"></span>' +
+      (t.returnedAt ? '<span class="tag">Back again</span>' : '') +
+      '<span class="when">' + esc(fmt.when(t.date)) + '</span></div>' +
+      '<h2 class="subj">' + esc(t.subject || '(no subject)') + '</h2>' +
+      (o.due && t.due ? dueTag(t.due) : '') + '</header>' +
+      '<div class="cbody" id="cbody">' + RE.bodyHtml(ld.body);
+    if (o.open) {
+      if (earlier.length) {
+        h += '<section class="earlier"><h3>Earlier</h3>' + earlier.map(function (m) {
+          return '<div class="msg"><div class="by">' + esc(m.mine ? 'You' : m.from.name) + '<span>' + esc(fmt.when(m.date)) + '</span></div>' +
+            '<div class="mb">' + RE.bodyHtml(m.body) + '</div></div>';
+        }).join('') + '</section>';
+      }
+      h += '<dl class="meta"><dt>From</dt><dd>' + esc(person(ld.from)) + '</dd>' +
+        (ld.to.length ? '<dt>To</dt><dd>' + esc(ld.to.map(person).join(', ')) + '</dd>' : '') +
+        '<dt>Sent</dt><dd>' + esc(fmt.full(ld.date)) + '</dd>' +
+        (t.attachments.length ? '<dt>Attached</dt><dd>' + esc(t.attachments.join(', ')) + '</dd>' : '') +
+        (RE.scope() === 'all' ? '<dt>Account</dt><dd>' + esc(RE.accountOf(t).email) + '</dd>' : '') + '</dl>';
+    }
+    // The label is filled in by measure(): it depends on whether the text is cut off.
+    return h + '</div><footer class="cfoot"><button class="link" id="more" data-act="toggle-open" data-earlier="' + earlier.length + '" aria-expanded="' + !!o.open + '">' +
+      ICON.more + '<span class="tx">' + (o.open ? 'Show less' : 'Details') + '</span><kbd>space</kbd></button></footer></article>';
+  }
+
+  function pickSquares() {
+    var bs = RE.buckets();
+    var two = bs.length > 6;
+    return '<div class="pick' + (two ? ' two' : '') + '" style="--cols:' + (two ? Math.ceil(bs.length / 2) : bs.length) + '">' + bs.map(function (b, i) {
+      return '<button class="sq" style="--h:' + b.hue + '" data-act="pick-bucket" data-id="' + esc(b.id) + '">' +
+        '<span class="nm"><i class="dot"></i><span class="tx">' + esc(b.name) + '</span></span><kbd>' + (i + 1) + '</kbd></button>';
+    }).join('') + '</div>';
+  }
+
+  function endHtml(say, sub, check) {
+    return '<main class="end">' + (check ? ICON.check : '') + '<h1 class="say">' + esc(say) + '</h1><p class="sub">' + esc(sub) + '</p>' +
+      btn('home', 'Home', '↵', 'large primary') + '</main>';
+  }
+
+  function pagerHtml(pages) {
+    if (pages < 2) return '';
+    return '<div class="pager">' + btn('page-prev', 'Previous', '←', 'plain', V.page === 0 ? ' disabled' : '') +
+      '<span>Page ' + (V.page + 1) + ' of ' + pages + '</span>' +
+      btn('page-next', 'Next', '→', 'plain', V.page >= pages - 1 ? ' disabled' : '') + '</div>';
+  }
+
+  // ───────── views ─────────
+  var views = {};
+
+  views.home = function () {
+    var s = RE.summary(), bs = RE.buckets(), acct = RE.account();
+    var filed = bs.reduce(function (n, b) { return n + b.count; }, 0);
+    if (!s.untriaged && !filed && !s.snoozed && !s.waiting) {
+      // An account with no mail at all: leave the page nearly empty.
+      return '<main class="home"><h1 class="say">No mail here.</h1><p class="sub">' +
+        (acct.id === 'all' ? 'Nothing has arrived in any account yet.' : 'Nothing has arrived in ' + esc(acct.short) + ' yet.') + '</p>' +
+        btn('side', 'Switch account', 'A', 'large') + '</main>';
+    }
+    var say, sub = '', primary = '', due = [];
+    if (s.dueToday) due.push(fmt.words(s.dueToday) + ' due today');
+    if (s.overdue) due.push(fmt.words(s.overdue) + ' carried over');
+    if (due.length) sub = cap(due.join(', ')) + '.';
+    if (s.untriaged) {
+      say = cap(fmt.words(s.untriaged)) + ' new ' + (s.untriaged === 1 ? 'email' : 'emails') + '.';
+      primary = btn('start-sort', 'Sort new mail', '↵', 'large primary');
+    } else if (due.length) {
+      say = 'Nothing new.';
+      primary = btn('start-due', 'See what is due', '↵', 'large primary');
+    } else {
+      say = 'All clear.';
+      sub = 'Nothing new and nothing due.';
+    }
+    var squares = bs.map(function (b, i) {
+      var note = b.overdue ? '<span class="note late">' + b.overdue + ' carried over</span>'
+        : b.dueToday ? '<span class="note">' + b.dueToday + ' due today</span>' : '';
+      return '<button class="sq' + (b.count ? '' : ' empty') + '" style="--h:' + b.hue + '" data-act="open-bucket" data-id="' + esc(b.id) + '">' +
+        '<span class="top"><span class="nm"><i class="dot"></i><span class="tx">' + esc(b.name) + '</span></span><kbd>' + (i + 1) + '</kbd></span>' +
+        '<span class="bot">' + (b.count ? '<span class="n">' + b.count + '</span>' : '<span class="none">Empty</span>') + note + '</span></button>';
+    });
+    if (bs.length < MAX_BUCKETS) squares.push('<button class="sq add" data-act="new-bucket">' + ICON.plus + '<span>New bucket</span><kbd>B</kbd></button>');
+    var cols = squares.length <= 6 ? 3 : 4;
+    return '<main class="home' + (cols === 4 ? ' wide' : '') + '"><h1 class="say">' + esc(say) + '</h1>' +
+      (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + primary +
+      '<div class="grid" style="--cols:' + cols + '">' + squares.join('') + '</div></main>';
+  };
+
+  views.sort = function () {
+    var t = sortThread();
+    if (!t) {
+      var skipped = Object.keys(V.skipped).length;
+      return endHtml(V.did || skipped ? 'All sorted.' : 'Nothing new.',
+        skipped ? 'The ones you skipped are still in new mail.' : 'There is no new mail left.', V.did > 0);
+    }
+    return '<main class="flow">' + cardHtml(t, { open: V.open }) +
+      '<div class="below"><p class="ask">Where does it go?</p>' + pickSquares() +
+      '<div class="acts">' + btn('done', 'Done', 'E') + btn('later', 'Later…', 'L') + btn('bin', 'Bin', '⌫') +
+      '<span class="gap"></span>' + btn('skip', 'Skip', 'S', 'plain') + '</div></div></main>';
+  };
+
+  /** The column headers. Action date and Received are the sort control; the chevron marks the order in use. */
+  function headHtml(due) {
+    var rcv = V.sort !== 'action';
+    return '<div class="thead"><span></span><span>From</span><span>Subject</span>' + (due ? '<span>Bucket</span>' : '') +
+      '<button class="sorter' + (rcv ? '' : ' on') + '" data-act="sort-by" data-by="action" title="Sort by action date, soonest first (O)"' +
+        ' aria-pressed="' + !rcv + '"><span>Action date</span>' + (rcv ? '' : ICON.up) + '</button>' +
+      '<button class="sorter' + (rcv ? ' on' : '') + '" data-act="sort-by" data-by="received" title="' +
+        (V.sort === 'newest' ? 'Newest first. Click for oldest first (O)' : V.sort === 'oldest' ? 'Oldest first. Click for newest first (O)' : 'Sort by when it arrived, newest first (O)') +
+        '" aria-pressed="' + rcv + '"><span>Received</span>' + (V.sort === 'newest' ? ICON.down : V.sort === 'oldest' ? ICON.up : '') + '</button></div>';
+  }
+  /** Small enough to sit inside a row, so its key is in the tooltip rather than on the button. */
+  function rowButton(act, label, key) {
+    return '<button class="rb" data-act="' + act + '" title="' + esc(label.replace(/…$/, '') + ' (' + key + ')') + '">' + esc(label) + '</button>';
+  }
+
+  views.list = function () {
+    var t = listSel(), due = V.walk.kind === 'due';
+    if (!t) {
+      if (due) return V.worked ? endHtml('Nothing else is due.', 'That is everything for today.', true)
+        : endHtml('Nothing is due.', 'Nothing is due today or carried over.', false);
+      var name = RE.bucket(V.walk.id).name;
+      return V.worked ? endHtml(name + ' is clear.', 'Nothing is left in this bucket.', true)
+        : endHtml('Nothing in ' + name + '.', 'Mail you file here will wait for you.', false);
+    }
+    var buckets = {};
+    RE.buckets().forEach(function (b) { buckets[b.id] = b; });
+    var group = null, alt = false;
+    var rows = walkList().map(function (x) {
+      var h = '', g = fmt.group(x, V.sort), on = x.id === t.id, d = x.due ? fmt.due(x.due) : null;
+      // A quiet heading wherever the group changes; the shading starts again under each one.
+      if (g !== group) { group = g; alt = false; h += '<div class="grp" role="presentation">' + esc(g) + '</div>'; }
+      h += '<div class="lrow' + (on ? ' sel' : alt ? ' alt' : '') + '" data-act="sel" data-id="' + esc(x.id) + '" role="option" aria-selected="' + on + '">' +
+        '<span class="c-dot">' + (x.unread ? '<i title="Unread"></i>' : '') + '</span>' +
+        '<span class="c-from">' + esc(x.from.name) + '</span>' +
+        '<span class="c-subj"><span class="tx">' + esc(x.subject || '(no subject)') + '</span>' + (on ? '<span class="ra">' +
+          rowButton('open-sel', 'Open', '↵') + rowButton('done', 'Done', 'E') + rowButton('later', 'Later…', 'L') +
+          rowButton('ask-when', 'Date…', 'D') + rowButton('ask-move', 'Move…', 'M') + '</span>' : '') + '</span>' +
+        (due ? '<span class="c-bkt"><i class="dot" style="--h:' + buckets[x.bucketId].hue + '"></i><span class="tx">' + esc(buckets[x.bucketId].name) + '</span></span>' : '') +
+        '<span class="c-due' + (d ? ' ' + d.tone : '') + '">' + (d ? esc(d.label) : '') + '</span>' +
+        '<span class="c-rcv">' + esc(fmt.when(x.date)) + '</span></div>';
+      alt = !alt;
+      return h;
+    }).join('');
+    return '<main class="list"><div class="table' + (due ? ' mixed' : '') + '">' + headHtml(due) +
+      '<div class="rows" id="rows" role="listbox" aria-label="Emails">' + rows + '</div></div></main>';
+  };
+
+  views.read = function () {
+    var t = readThread();
+    // It left this list some other way (an undo, say): the list comes back, with the row that took its place chosen.
+    if (!t) { V.name = 'list'; V.sel = V.cur; V.animate = 'view'; return views.list(); }
+    var main = t.bucketId === 'reply' ? 'reply' : 'done';   // the blue button: the obvious thing, which Return does
+    return '<main class="flow">' + cardHtml(t, { open: V.open, due: true }) + '<div class="below"><div class="acts big">' +
+      btn('reply', 'Reply', main === 'reply' ? 'R  ↵' : 'R', 'large' + (main === 'reply' ? ' primary' : '')) +
+      btn('done', 'Done', main === 'done' ? 'E  ↵' : 'E', 'large' + (main === 'done' ? ' primary' : '')) +
+      btn('later', 'Later…', 'L', 'large') + btn('ask-when', 'Date…', 'D', 'large') + btn('ask-move', 'Move…', 'M', 'large') +
+      '</div></div></main>';
+  };
+
+  views.reply = function () {
+    var t = RE.thread(V.threadId);
+    var quote = lead(t).body.replace(/\s+/g, ' ').trim().slice(0, 320);
+    return '<main class="flow"><article class="card compose">' +
+      '<header class="chead"><div class="l1"><span class="name">To ' + esc(t.from.name) + '</span></div>' +
+      '<h2 class="subj">' + esc(/^re:/i.test(t.subject) ? t.subject : 'Re: ' + t.subject) + '</h2></header>' +
+      (quote ? '<div class="quote">' + esc(quote) + '</div>' : '') +
+      '<textarea id="draft" placeholder="Write your reply" aria-label="Your reply"></textarea>' +
+      '<footer class="cfoot send">' + btn('send', 'Send', '⌘↵', 'primary', ' id="send"') +
+      '<span class="kept">Going back keeps your draft.</span></footer></article></main>';
+  };
+
+  views.sent = function () {
+    var t = RE.thread(V.threadId), who = callName(t.from.name);
+    function opt(act, label, note, key, primary) {
+      return '<button class="opt big' + (primary ? ' primary' : '') + '" data-act="' + act + '"><span class="l">' + esc(label) + '</span>' +
+        '<span class="r"><span class="s">' + esc(note) + '</span><kbd>' + key + '</kbd></span></button>';
+    }
+    return '<main class="end">' + ICON.check + '<h1 class="say">Sent to ' + esc(who) + '.</h1><p class="sub">What now for this one?</p><div class="three">' +
+      opt('sent-wait', 'Wait for the reply', 'It is put in front of you when it comes', 'W  ↵', true) +
+      opt('sent-done', 'Done', 'Nothing more to do', 'E', false) +
+      opt('sent-keep', t.status === 'bucket' ? 'Keep in ' + RE.bucket(t.bucketId).name : 'Leave in new mail', 'Come back to it later', 'K', false) +
+      '</div></main>';
+  };
+
+  views.waiting = function () {
+    var ws = RE.waiting(), all = RE.scope() === 'all';
+    var add = btn('add-wait', 'Wait on someone…', '↵', 'large primary');
+    if (!ws.length) {
+      return '<main class="page"><h1 class="say">Not waiting on anyone.</h1>' +
+        '<p class="sub">Say who you are waiting on, and their email is put in front of you when it arrives.</p>' + add + '</main>';
+    }
+    var p = pageOf(ws);
+    return '<main class="page"><h1 class="say">Waiting on ' + esc(fmt.words(ws.length)) + (ws.length === 1 ? ' email' : ' emails') + '.</h1>' +
+      '<p class="sub">' + (ws.length === 1 ? 'It is' : 'Each is') + ' put in front of you when it arrives.</p><div class="cards">' + p.items.map(function (w, i) {
+        return '<div class="pcard"><div class="what">' + esc(w.who) + '</div>' +
+          (w.note ? '<div class="about">' + esc(w.note) + '</div>' : '') +
+          '<div class="since">' + esc(sinceText(w.createdAt)) + (all ? ' · ' + esc(RE.accountOf(w).short) : '') + '</div>' +
+          '<span class="push"></span>' + btn('stop-wait', 'Stop waiting', String(i + 1), '', ' data-id="' + esc(w.id) + '"') + '</div>';
+      }).join('') + '</div>' + pagerHtml(p.pages) + add + '</main>';
+  };
+
+  views.snoozed = function () {
+    var list = RE.snoozed(), all = RE.scope() === 'all';
+    if (!list.length) {
+      return '<main class="page"><h1 class="say">Nothing is snoozed.</h1>' +
+        '<p class="sub">Mail you put off with Later waits here, then comes back as new mail.</p>' + btn('home', 'Home', '↵', 'large primary') + '</main>';
+    }
+    var p = pageOf(list);
+    return '<main class="page"><h1 class="say">' + esc(cap(fmt.words(list.length))) + ' snoozed.</h1>' +
+      '<p class="sub">' + (list.length === 1 ? 'It comes' : 'They come') + ' back as new mail when the time is up.</p><div class="cards">' + p.items.map(function (t, i) {
+        return '<div class="pcard"><div class="eb">' + esc(backText(t.wake)) + '</div>' +
+          '<div class="who">' + esc(t.from.name) + (all ? ' · ' + esc(RE.accountOf(t).short) : '') + '</div>' +
+          '<div class="what">' + esc(t.subject || '(no subject)') + '</div><span class="push"></span>' +
+          btn('bring-back', 'Bring back now', String(i + 1), '', ' data-id="' + esc(t.id) + '"') + '</div>';
+      }).join('') + '</div>' + pagerHtml(p.pages) + '</main>';
+  };
+
+  function arrivalHtml(a) {
+    var t = a.thread;
+    var first = t.status === 'inbox' ? btn('arr-sort', 'Sort it', '↵', 'large primary')
+      : t.status === 'bucket' ? btn('arr-sort', 'Open it in ' + RE.bucket(t.bucketId).name, '↵', 'large primary') : '';
+    return '<main class="flow"><div class="ahead"><p class="eyebrow">You were waiting on this</p>' +
+      '<h1 class="say">' + esc(a.wait.who) + ' wrote back.</h1></div>' + cardHtml(t, { open: V.aopen }) +
+      '<div class="below"><div class="acts big">' + first + btn('arr-reply', 'Reply', 'R', 'large') +
+      btn('arr-later', t.status === 'inbox' ? 'Leave it in new mail' : 'Got it', 'esc', 'large') + '</div></div></main>';
+  }
+
+  // ───────── the title bar ─────────
+  function barHtml(a) {
+    var acct = RE.account();
+    var title = 'Home', st = '', back = '', hue = null, t;
+    if (a) {
+      title = 'It arrived';
+      var more = RE.arrived().length - 1;
+      if (more) st = more + ' more after this';
+    } else if (V.name === 'sort') {
+      title = 'New mail';
+      var q = queue();
+      if (q.length) st = q.length === 1 ? 'Last one' : q.length + ' left';
+      back = 'Home';
+    } else if (V.name === 'list' || V.name === 'read') {
+      // The list's name, as a Finder window is titled with its folder. The one count is how much is in it.
+      title = 'Due today';
+      if (V.walk.kind === 'bucket') { var wb = RE.bucket(V.walk.id); title = wb.name; hue = wb.hue; }
+      if (V.name === 'list') {
+        var n = walkList().length;
+        if (n) st = fmt.count(n, 'email');
+        back = 'Home';
+      } else {
+        back = 'Back to list';
+      }
+    } else if (V.name === 'reply') {
+      t = RE.thread(V.threadId);
+      title = 'Reply to ' + callName(t.from.name);
+      back = 'Back';
+    } else if (V.name === 'sent') {
+      title = 'Sent';
+    } else if (V.name === 'waiting') {
+      title = 'Waiting on'; back = 'Home';
+    } else if (V.name === 'snoozed') {
+      title = 'Snoozed'; back = 'Home';
+    }
+    var undo = undoLabel();
+    var fresh = V.note && performance.now() - V.notedAt < NOTE_MS;
+    return '<div class="lead"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      '<button class="tb acct" data-act="side" title="Accounts" aria-label="Accounts, now in ' + esc(acct.short) + '">' + ICON.side +
+        '<span class="lbl">' + esc(acct.short) + '</span><kbd>A</kbd></button>' +
+      (back ? '<button class="tb back" data-act="' + (V.name === 'reply' ? 'cancel-reply' : V.name === 'read' ? 'to-list' : 'home') + '">' + ICON.back + '<span>' + back + '</span><kbd>esc</kbd></button>' : '') +
+      '</div><div class="title">' + (hue === null ? '' : '<i class="dot" style="--h:' + hue + '"></i>') + '<span class="t">' + esc(title) + '</span>' + (st ? '<span class="st">' + esc(st) + '</span>' : '') + '</div>' +
+      '<div class="trail">' + (fresh ? '<span class="did" role="status">' + esc(V.note) + '</span>' : '') +
+      (undo ? '<button class="tb" data-act="undo" title="Undo: ' + esc(undo) + '">' + ICON.undo + '<span>Undo</span><kbd>Z</kbd></button>' : '') + '</div>';
+  }
+
+  // ───────── the sidebar ─────────
+  function sideHtml() {
+    var rows = [RE.allAccount()].concat(RE.accounts()).map(function (x, i) {
+      var n = x.id === 'all' ? 0 : x.counts.untriaged;   // the one number: where is my new mail?
+      return '<button class="row' + (x.active ? ' on' : '') + '" data-act="acct" data-id="' + esc(x.id) + '"' + (x.active ? ' aria-current="true"' : '') + '>' +
+        (x.id === 'all' ? ICON.all : '<i class="dot" style="--h:' + x.hue + '"></i>') +
+        '<span class="l">' + esc(x.short) + '</span>' + (n ? '<span class="n">' + n + ' new</span>' : '') + '<kbd>' + (i + 1) + '</kbd></button>';
+    }).join('');
+    return '<div class="sec">Accounts</div>' + rows + '<div class="sec">On hold</div>' +
+      '<button class="row' + (V.name === 'waiting' ? ' on' : '') + '" data-act="waiting">' + ICON.wait + '<span class="l">Waiting on</span><kbd>W</kbd></button>' +
+      '<button class="row' + (V.name === 'snoozed' ? ' on' : '') + '" data-act="snoozed">' + ICON.snooze + '<span class="l">Snoozed</span><kbd>L</kbd></button>';
+  }
+
+  // ───────── sheets ─────────
+  function sheetHtml() {
+    var s = V.sheet;
+    if (!s) return '';
+    var cls = '', inner, t;
+    function tile(act, attr, label, note, key, primary) {
+      return '<button class="opt' + (primary ? ' primary' : '') + '" data-act="' + act + '" ' + attr + '><span class="l">' + esc(label) + '</span>' +
+        '<span class="r"><span class="s">' + esc(note) + '</span><kbd>' + key + '</kbd></span></button>';
+    }
+    function head(title, pick) {
+      return '<div class="shead"><h2 id="sheet-title">' + esc(title) + '</h2><span class="sp"></span>' + (pick ? btn('pick-date', 'Pick a date…', 'P') : '') +
+        btn('sheet-cancel', 'Cancel', 'esc', 'plain') + '</div>';
+    }
+    /** On a list the question can cover the row it is about, so it names the email. An open email shows its own. */
+    function about(threadId) {
+      return V.name === 'list' ? '<p class="about">' + esc(RE.thread(threadId).subject || '(no subject)') + '</p>' : '';
+    }
+    if (s.kind === 'when') {
+      cls = ' oncard';
+      t = RE.thread(s.threadId);
+      inner = head(s.bucketId ? RE.bucket(s.bucketId).name + '. By when?' : 'By when?', true) + about(s.threadId) + '<div class="opts">' +
+        tile('when-pick', 'data-date=""', 'No date', s.bucketId ? 'Just file it' : t.due ? 'Take it off' : 'Leave it open', '↵', true) +
+        fmt.dueChoices().map(function (c, i) { return tile('when-pick', 'data-date="' + c.date + '"', c.label, c.sub, i + 1, false); }).join('') +
+        '</div>';
+    } else if (s.kind === 'later') {
+      cls = ' oncard';
+      inner = head('Later. When should it come back?', true) + about(s.threadId) + '<div class="opts">' +
+        fmt.snoozeChoices().map(function (c, i) { return tile('later-pick', 'data-at="' + c.at + '"', c.label, c.sub, i + 1, false); }).join('') +
+        '</div>';
+    } else if (s.kind === 'move') {
+      cls = ' oncard';
+      t = RE.thread(s.threadId);
+      var bs = RE.buckets();
+      inner = head('Move it where?', false) + about(s.threadId) + '<div class="opts cols" style="--cols:' + (bs.length > 6 ? Math.ceil(bs.length / 2) : bs.length) + '">' +
+        bs.map(function (b, i) {
+          var here = b.id === t.bucketId;
+          return '<button class="opt b" style="--h:' + b.hue + '" data-act="move-pick" data-id="' + esc(b.id) + '"' + (here ? ' disabled' : '') + '>' +
+            '<span class="l"><i class="dot"></i><span>' + esc(b.name) + '</span></span>' +
+            '<span class="r"><span class="s">' + (here ? 'It is here' : '') + '</span><kbd>' + (i + 1) + '</kbd></span></button>';
+        }).join('') + '</div>';
+    } else if (s.kind === 'bucket') {
+      cls = ' small';
+      inner = '<form data-form="bucket"><h2 id="sheet-title">New bucket</h2><p class="about wrap">Give it a short name. It gets the next number.</p>' +
+        '<input class="field" id="f-name" maxlength="' + NAME_MAX + '" placeholder="Name" autocomplete="off" aria-label="Bucket name">' +
+        (s.msg ? '<p class="fmsg" role="status">' + esc(s.msg) + '</p>' : '') +
+        '<div class="sfoot"><span class="sp"></span>' + btn('sheet-cancel', 'Cancel', 'esc', 'plain', ' type="button"') +
+        '<button class="btn primary" type="submit"><span>Add bucket</span><kbd>↵</kbd></button></div></form>';
+    } else if (s.kind === 'wait') {
+      cls = ' small';
+      inner = '<form data-form="wait"><h2 id="sheet-title">Who are you waiting on?</h2><p class="about wrap">A name, an address or a company.</p>' +
+        '<input class="field" id="f-who" placeholder="Who" autocomplete="off" aria-label="Who you are waiting on">' +
+        '<input class="field" id="f-note" placeholder="About what? You can leave this empty" autocomplete="off" aria-label="About what">' +
+        '<div class="sfoot"><span class="sp"></span>' + btn('sheet-cancel', 'Cancel', 'esc', 'plain', ' type="button"') +
+        '<button class="btn primary" type="submit"><span>Start waiting</span><kbd>↵</kbd></button></div></form>';
+    } else if (s.kind === 'keys') {
+      cls = ' wide';
+      var secs = [
+        ['Anywhere', [['A', 'Accounts'], ['Z', 'Undo the last thing'], ['esc', 'Back, or close'], ['?', 'This list']]],
+        ['Home', [['↵', 'The blue button'], ['1 to 8', 'Open a bucket'], ['B', 'New bucket'], ['W', 'Waiting on'], ['L', 'Snoozed']]],
+        ['Sorting new mail', [['1 to 8', 'File into a bucket'], ['↵', 'then: no date'], ['1 to 4', 'then: one of the days'], ['P', 'then: pick a date'],
+          ['E', 'Done'], ['L', 'Later'], ['⌫', 'Bin'], ['S', 'Skip for now'], ['space', 'Read all']]],
+        ['In a bucket', [['↑ ↓', 'Choose an email (or click it)'], ['↵', 'Open it (or double-click)'], ['O', 'Order: action date, newest, oldest'],
+          ['R E L D M', 'Reply, done, later, date, move'], ['space', 'Read all, in an open email'], ['esc', 'Back to the list, then home']]],
+        ['Replying', [['⌘↵', 'Send'], ['esc', 'Back, the draft is kept'], ['W', 'then: wait for the reply'], ['E', 'then: done'], ['K', 'then: keep it']]],
+        ['When mail you waited on arrives', [['↵', 'Sort it'], ['R', 'Reply'], ['esc', 'Leave it in new mail']]]
+      ];
+      inner = '<h2 id="sheet-title">Keys</h2><p class="about wrap">You never need a key: everything is also a button.</p><div class="keys">' + secs.map(function (sec) {
+        return '<section><h3>' + esc(sec[0]) + '</h3><dl>' + sec[1].map(function (r) {
+          return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>';
+        }).join('') + '</dl></section>';
+      }).join('') + '</div><div class="sfoot"><span class="sp"></span>' + btn('sheet-cancel', 'Done', 'esc', 'primary') + '</div>';
+    } else {
+      throw new Error('plain: no sheet called ' + s.kind);
+    }
+    return '<div class="scrim" data-act="sheet-cancel"></div><div class="sheet' + cls + '" role="dialog" aria-modal="true" aria-labelledby="sheet-title">' + inner + '</div>';
+  }
+
+  // ───────── render ─────────
+  /** Replace a region only when its markup changed, so typing, focus and animations survive unrelated updates. */
+  function put(el, html) {
+    if (el.shownHtml === html) return false;
+    el.innerHTML = html;
+    el.shownHtml = html;
+    return true;
+  }
+
+  /** Typed text lives in the page between renders: copy it into V before anything is rebuilt. */
+  function snap() {
+    var d = $('draft');
+    if (d && V.name === 'reply') { V.drafts[V.threadId] = d.value; V.dsel = [d.selectionStart, d.selectionEnd]; }
+    var s = V.sheet;
+    if (s && s.kind === 'bucket' && $('f-name')) s.name = $('f-name').value;
+    if (s && s.kind === 'wait' && $('f-who')) {
+      s.who = $('f-who').value; s.note = $('f-note').value;
+      s.focus = document.activeElement === $('f-note') ? 'f-note' : 'f-who';
+    }
+  }
+
+  function restore(appChanged, sheetChanged) {
+    var d = $('draft');
+    if (d && appChanged) {
+      d.value = V.drafts[V.threadId] || '';   // no draft yet is the normal case
+      syncSend();
+      if (!V.sheet) {
+        var sel = V.dsel || [d.value.length, d.value.length];
+        d.focus(); d.setSelectionRange(sel[0], sel[1]);
+      }
+    }
+    var s = V.sheet;
+    if (s && sheetChanged) {
+      if (s.kind === 'bucket') { $('f-name').value = s.name; $('f-name').focus(); }
+      if (s.kind === 'wait') { $('f-who').value = s.who; $('f-note').value = s.note; $(s.focus).focus(); }
+    }
+  }
+  function syncSend() { $('send').disabled = !$('draft').value.trim(); }
+
+  /** Things only the laid-out page knows: is the email cut off, and where was it scrolled to. */
+  function measure() {
+    var body = $('cbody'), more = $('more');
+    if (!body || !more) return;
+    var open = more.getAttribute('aria-expanded') === 'true';
+    var label = 'Show less';
+    var card = body.parentNode;
+    card.classList.remove('scrolls');
+    if (open) {
+      body.scrollTop = arrival() ? V.ascroll : V.scroll;
+      card.classList.toggle('scrolls', body.scrollHeight > body.clientHeight + 2);
+    } else {
+      var over = body.scrollHeight > body.clientHeight + 2;
+      var n = +more.dataset.earlier;
+      body.classList.toggle('over', over);
+      label = over ? 'Read all' : n ? fmt.count(n, 'earlier message') : 'Details';
+    }
+    more.querySelector('.tx').textContent = label;
+  }
+
+  function render() {
+    snap();
+    var a = arrival();
+    if (a) {
+      if (V.shown !== a.wait.id) { V.shown = a.wait.id; V.aopen = false; V.ascroll = 0; V.animate = 'view'; }
+    } else {
+      V.shown = null;
+    }
+    var appChanged = put(app, a ? arrivalHtml(a) : views[V.name]());
+    if (appChanged && V.animate) {
+      app.firstElementChild.classList.add(V.animate === 'card' ? 'swap' : 'enter');
+      app.scrollTop = 0;
+    }
+    if (V.name === 'sort') V.qIds = ids(queue());
+    put(bar, barHtml(a));
+    var sheetChanged = put(sheetEl, sheetHtml());
+    sheetEl.classList.toggle('on', !!V.sheet);
+    if (sheetChanged && V.sheet && V.sheetFresh) {
+      sheetEl.querySelector('.sheet').classList.add('drop');
+      sheetEl.querySelector('.scrim').classList.add('drop');
+    }
+    V.sheetFresh = false;
+    put(side, sideHtml());
+    side.classList.toggle('open', V.side);
+    document.body.classList.toggle('side-open', V.side);
+    restore(appChanged, sheetChanged);
+    measure();
+    placeRows(appChanged);
+    V.animate = false;
+  }
+
+  /** A rebuilt list keeps its scroll; after a keyboard move, a sort or an action, the chosen row is brought into view. */
+  function placeRows(appChanged) {
+    var rows = $('rows');
+    if (rows && appChanged) rows.scrollTop = V.lscroll;
+    var row = rows && V.reveal ? rows.querySelector('.lrow.sel') : null;
+    V.reveal = false;
+    if (!row) return;
+    var prev = row.previousElementSibling;
+    // A row first under a heading brings the heading with it.
+    var top = (prev && prev.classList.contains('grp') ? prev.offsetTop : row.offsetTop) - 4;
+    var bottom = row.offsetTop + row.offsetHeight + 6;
+    if (top < rows.scrollTop) rows.scrollTop = Math.max(0, top);
+    else if (bottom > rows.scrollTop + rows.clientHeight) rows.scrollTop = bottom - rows.clientHeight;
+    V.lscroll = rows.scrollTop;
+  }
+
+  // ───────── moving around ─────────
+  /** Skips last only as long as one go at sorting. */
+  function forgetSkips() {
+    if (V.lastSkip !== null) V.note = '';
+    V.skipped = {}; V.lastSkip = null;
+  }
+  function goHome() {
+    forgetSkips();
+    V.name = 'home'; V.sheet = null; V.side = false; V.pin = null; V.cur = null;
+    V.open = false; V.scroll = 0; V.animate = 'view';
+    render();
+  }
+  function startSort(pin) {
+    forgetSkips();
+    V.name = 'sort'; V.sheet = null; V.did = 0; V.pin = pin; V.cur = pin;
+    V.open = false; V.scroll = 0; V.animate = 'view';
+  }
+  /** A bucket, or what is due, as a list with its first row chosen. Nothing opens until it is asked for. */
+  function startList(walk) {
+    V.name = 'list'; V.sheet = null; V.walk = walk; V.sel = null; V.idx = 0; V.lscroll = 0; V.cur = null; V.worked = false;
+    V.open = false; V.scroll = 0; V.animate = 'view';
+  }
+  function chooseRow(id) {
+    V.sel = id; V.idx = ids(walkList()).indexOf(id); V.reveal = true;
+    render();
+  }
+  function moveSel(d) {
+    var list = walkList(), i = ids(list).indexOf(listSel().id) + d;
+    if (i < 0 || i >= list.length) return;
+    chooseRow(list[i].id);
+  }
+  function openRow(id) {
+    var t = RE.thread(id);
+    V.name = 'read'; V.cur = id; V.sel = id; V.idx = ids(walkList()).indexOf(id); V.sheet = null;
+    V.open = false; V.scroll = 0; V.animate = 'view';
+    if (t.unread) RE.markRead(id); else render();   // opening it is reading it; markRead re-renders
+  }
+  function backToList() {
+    V.name = 'list'; V.sel = V.cur; V.sheet = null; V.open = false; V.scroll = 0; V.animate = 'view'; V.reveal = true;
+    render();
+  }
+  function setSort(by) {
+    if (by === V.sort) return;
+    V.sort = by;
+    RE.store.set(SORT_KEY, by);
+    V.reveal = true;   // the chosen row stays chosen, wherever the new order puts it
+    render();
+  }
+  function cycleSort() {
+    var order = ids(RE.SORTS);
+    setSort(order[(order.indexOf(V.sort) + 1) % order.length]);
+  }
+  function openPage(name) {
+    V.name = name; V.sheet = null; V.side = false; V.page = 0; V.animate = 'view';
+    render();
+  }
+  function openSheet(s) { V.sheet = s; V.sheetFresh = true; V.side = false; render(); }
+  function closeSheet() { V.sheet = null; render(); }
+  function turnPage(d) {
+    var n = (V.name === 'waiting' ? RE.waiting() : RE.snoozed()).length;
+    var page = V.page + d;
+    if (page < 0 || page * PER_PAGE >= n) return;
+    V.page = page; V.animate = 'view';
+    render();
+  }
+  var sideTimer = null;
+  function toggleSide(open) {
+    clearTimeout(sideTimer);
+    V.side = open; V.sideHover = false;
+    render();
+  }
+  /** On a list (or an email open from one), the same list in the other account. Anywhere else, that account's home. */
+  function chooseAccount(id) {
+    clearTimeout(sideTimer);
+    forgetSkips();
+    var onList = V.name === 'list' || V.name === 'read';
+    V.name = onList ? 'list' : 'home'; V.sheet = null; V.side = false; V.pin = null; V.cur = null;
+    V.sel = null; V.idx = 0; V.lscroll = 0; V.worked = false;
+    V.open = false; V.scroll = 0; V.animate = 'view';
+    RE.setAccount(id);   // the account event re-renders
+  }
+
+  // ───────── doing things to the email on screen ─────────
+  /**
+   * The email on screen is about to leave. Sorting: the next one gets a fresh, closed card.
+   * A list, or an email open from one: back to the list, with the row that takes its place chosen. Nothing opens.
+   */
+  function leaving(threadId) {
+    if (V.pin === threadId) V.pin = null;
+    V.lastId = threadId; V.open = false; V.scroll = 0;
+    if (V.name === 'sort') { V.did++; V.animate = 'card'; return; }
+    V.worked = true;
+    if (V.name !== 'list' && V.name !== 'read') return;
+    var i = ids(walkList()).indexOf(threadId);
+    if (i !== -1) V.idx = i;
+    V.sel = threadId; V.reveal = true;
+    V.animate = V.name === 'read' ? 'view' : false;
+    V.name = 'list';
+  }
+  function fileIt(threadId, bucketId, due) {
+    V.sheet = null;
+    leaving(threadId);
+    RE.triage(threadId, bucketId, due);   // the change event re-renders
+  }
+  function applyWhen(date) {
+    var s = V.sheet, t = RE.thread(s.threadId);
+    if (s.bucketId) { fileIt(t.id, s.bucketId, date); return; }
+    V.sheet = null;
+    if (date === t.due) { render(); return; }   // nothing to change, so nothing to undo
+    // In "due today" a later date takes the email out of the list; anywhere else it stays, open or chosen, wherever it now sorts.
+    var leaves = V.walk.kind === 'due' && (!date || date > RE.today());
+    if (leaves) leaving(t.id);
+    else { V.lastId = t.id; V.sel = t.id; V.reveal = true; V.animate = false; }
+    RE.setDue(t.id, date);
+  }
+  function applyLater(when) {
+    var s = V.sheet;
+    V.sheet = null;
+    leaving(s.threadId);
+    RE.snooze(s.threadId, when);
+  }
+  function pickDate() {
+    datePick.value = '';
+    datePick.min = V.sheet.kind === 'later' ? RE.addDays(1) : RE.today();
+    if (datePick.showPicker) datePick.showPicker(); else datePick.click();
+  }
+  function toggleOpen() {
+    var a = arrival(), t = a ? a.thread : cur();
+    if (!t) return;
+    var open;
+    if (a) { V.aopen = !V.aopen; V.ascroll = 0; open = V.aopen; }
+    else { V.open = !V.open; V.scroll = 0; open = V.open; }
+    if (open && t.unread) RE.markRead(t.id); else render();
+  }
+  function scrollBody(px) {
+    var body = $('cbody');
+    if (body) body.scrollTop += px;
+  }
+
+  // ───────── reply ─────────
+  function startReply(threadId, ackOnSend) {
+    V.back = { name: V.name, walk: V.walk, cur: V.cur, sel: V.sel, idx: V.idx };
+    V.name = 'reply'; V.sheet = null; V.threadId = threadId; V.ackOnSend = ackOnSend; V.dsel = null; V.animate = 'view';
+    render();
+  }
+  function leaveReply() {
+    var b = V.back;
+    V.name = b.name; V.walk = b.walk; V.cur = b.cur; V.sel = b.sel; V.idx = b.idx;
+    V.threadId = null; V.ackOnSend = null; V.open = false; V.scroll = 0; V.animate = 'view';
+  }
+  function cancelReply() {
+    var text = $('draft').value;
+    if (text.trim()) V.drafts[V.threadId] = text; else delete V.drafts[V.threadId];
+    leaveReply();
+    render();
+  }
+  function send() {
+    var id = V.threadId, text = $('draft').value.trim(), ack = V.ackOnSend;
+    if (!text) return;
+    delete V.drafts[id];
+    V.lastSent = { threadId: id, text: text, ack: ack };
+    V.ackOnSend = null; V.name = 'sent'; V.animate = 'view';
+    // Answering the mail you were waiting on also says you have seen it: one step, one undo.
+    if (ack) RE.batch('Reply sent', function () { RE.ackArrival(ack); RE.reply(id, text); });
+    else RE.reply(id, text);
+  }
+  function afterSent(what) {
+    var id = V.threadId, who = callName(RE.thread(id).from.name);
+    leaveReply();
+    if (what === 'keep') { render(); return; }
+    leaving(id);
+    V.animate = 'view';
+    if (what === 'wait') RE.batch('Waiting on ' + who, function () { RE.waitOnThread(id); RE.done(id); });
+    else RE.done(id);
+  }
+
+  // ───────── actions (every one of these has a button) ─────────
+  var actions = {
+    side: function () { toggleSide(!V.side); },
+    acct: function (el) { chooseAccount(el.dataset.id); },
+    home: goHome,
+    keys: function () { openSheet({ kind: 'keys' }); },
+    undo: function () {
+      if (V.lastSkip !== null) {
+        delete V.skipped[V.lastSkip];
+        V.cur = V.lastSkip; V.lastSkip = null; V.open = false; V.scroll = 0; V.note = ''; V.animate = 'card';
+        render();
+      } else if (RE.canUndo()) {
+        RE.undo();
+      }
+    },
+    'start-sort': function () { startSort(null); render(); },
+    'start-due': function () { startList({ kind: 'due' }); render(); },
+    'open-bucket': function (el) { startList({ kind: 'bucket', id: el.dataset.id }); render(); },
+    sel: function (el) { if (V.name === 'list') chooseRow(el.dataset.id); },
+    'open-sel': function () { var t = listSel(); if (t) openRow(t.id); },
+    'to-list': backToList,
+    'sort-by': function (el) {
+      // Received flips between newest and oldest first; Action date has one order.
+      setSort(el.dataset.by === 'action' ? 'action' : V.sort === 'newest' ? 'oldest' : 'newest');
+    },
+    'new-bucket': function () { openSheet({ kind: 'bucket', name: '', msg: '' }); },
+    waiting: function () { openPage('waiting'); },
+    snoozed: function () { openPage('snoozed'); },
+    'toggle-open': toggleOpen,
+
+    'pick-bucket': function (el) {
+      var t = cur();
+      if (!t) return;
+      if (asksDate(el.dataset.id)) openSheet({ kind: 'when', threadId: t.id, bucketId: el.dataset.id });
+      else fileIt(t.id, el.dataset.id, null);
+    },
+    done: function () { var t = cur(); if (!t) return; leaving(t.id); RE.done(t.id); },
+    bin: function () { var t = cur(); if (!t) return; leaving(t.id); RE.trash(t.id); },
+    later: function () { var t = cur(); if (t) openSheet({ kind: 'later', threadId: t.id }); },
+    skip: function () {
+      var t = sortThread();
+      if (!t) return;
+      V.skipped[t.id] = true; V.lastSkip = t.id; V.cur = null; V.open = false; V.scroll = 0; V.animate = 'card';
+      note('Skipped');
+      render();
+    },
+    reply: function () { var t = cur(); if (t) startReply(t.id, null); },
+    'ask-when': function () { var t = cur(); if (t) openSheet({ kind: 'when', threadId: t.id, bucketId: null }); },
+    'ask-move': function () { var t = cur(); if (t) openSheet({ kind: 'move', threadId: t.id }); },
+
+    'sheet-cancel': closeSheet,
+    'when-pick': function (el) { applyWhen(el.dataset.date || null); },
+    'later-pick': function (el) { applyLater(+el.dataset.at); },
+    'pick-date': pickDate,
+    'move-pick': function (el) {
+      var t = RE.thread(V.sheet.threadId);
+      V.sheet = null;
+      leaving(t.id);
+      RE.triage(t.id, el.dataset.id, t.due);
+    },
+
+    send: send,
+    'cancel-reply': cancelReply,
+    'sent-wait': function () { afterSent('wait'); },
+    'sent-done': function () { afterSent('done'); },
+    'sent-keep': function () { afterSent('keep'); },
+
+    'add-wait': function () { openSheet({ kind: 'wait', who: '', note: '', focus: 'f-who' }); },
+    'stop-wait': function (el) { RE.removeWaiting(el.dataset.id); },
+    'bring-back': function (el) { RE.wake(el.dataset.id); },
+    'page-prev': function () { turnPage(-1); },
+    'page-next': function () { turnPage(1); },
+
+    'arr-sort': function () {
+      var a = arrival();
+      if (!a) return;
+      if (a.thread.status === 'bucket') {
+        // Asked for by name ("Open it in Reply"): open it, with its bucket's list behind it for Back.
+        startList({ kind: 'bucket', id: a.thread.bucketId });
+        V.name = 'read'; V.cur = V.sel = a.thread.id; V.idx = ids(walkList()).indexOf(a.thread.id);
+      } else if (a.thread.status === 'inbox') {
+        startSort(a.thread.id);
+      } else {
+        return;   // already dealt with: there is nowhere to take it, and no button offers to
+      }
+      RE.ackArrival(a.wait.id);
+    },
+    'arr-reply': function () { var a = arrival(); if (a) startReply(a.thread.id, a.wait.id); },
+    'arr-later': function () { var a = arrival(); if (a) { V.animate = 'view'; RE.ackArrival(a.wait.id); } }
+  };
+
+  /** The digit keys on a page of cards press that card's button. */
+  function cardButton(n) {
+    var b = app.querySelectorAll('.pcard .btn')[n - 1];
+    if (b) b.click();
+    return !!b;
+  }
+
+  // ───────── what just happened, said once in the title bar ─────────
+  var noteTimer = null;
+  function note(text) {
+    V.note = text; V.notedAt = performance.now();
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () { put(bar, barHtml(arrival())); }, NOTE_MS + 60);
+  }
+
+  // ───────── events ─────────
+  // Buttons never take the focus from a click, so the keys keep going to the page (or to the field being typed in).
+  // Rows too: a double-click opens, it does not select text.
+  document.addEventListener('mousedown', function (e) {
+    if (e.target.closest && e.target.closest('button, .lrow')) e.preventDefault();
+  });
+  // In a list, as in Finder: a click chooses a row, a double-click opens it. The second click of a double-click
+  // opens only when the first one chose the row, so a hurried double-click on Done cannot act on the row that
+  // slid in under the pointer.
+  var firstClickChose = false;
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest && e.target.closest('[data-act]');
+    var row = e.target.closest && e.target.closest('.lrow');
+    if (row && e.detail > 1) {
+      if (e.detail === 2 && firstClickChose && V.name === 'list') openRow(row.dataset.id);
+      return;
+    }
+    firstClickChose = !!el && el.dataset.act === 'sel';
+    if (!el || el.disabled) return;
+    if (V.sheet && bar.contains(el)) V.sheet = null;   // the title bar is behind the question: answering there cancels it
+    actions[el.dataset.act](el);
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'draft') syncSend();
+  });
+  document.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var s = V.sheet, kind = e.target.dataset.form;
+    if (kind === 'bucket') {
+      var name = $('f-name').value.trim();
+      if (!name) { $('f-name').focus(); return; }
+      if (RE.buckets().some(function (b) { return b.name.toLowerCase() === name.toLowerCase(); })) {
+        s.msg = 'There is already a bucket called ' + name + '.';
+        render();
+        return;
+      }
+      V.sheet = null;
+      RE.addBucket(name);
+    } else if (kind === 'wait') {
+      var who = $('f-who').value.trim(), about = $('f-note').value.trim();
+      if (!who) { $('f-who').focus(); return; }
+      V.sheet = null;
+      V.page = Math.floor(RE.waiting().length / PER_PAGE);   // the new one is last: show its page
+      RE.addWaiting({ who: who, note: about });
+    }
+  });
+  // Keys inside the reply (RE.keys stays out of fields, apart from Escape).
+  document.addEventListener('keydown', function (e) {
+    if (e.target.id === 'draft' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
+  }, true);
+  document.addEventListener('scroll', function (e) {
+    if (e.target.id === 'rows') { V.lscroll = e.target.scrollTop; return; }
+    if (e.target.id !== 'cbody') return;
+    if (arrival()) V.ascroll = e.target.scrollTop; else V.scroll = e.target.scrollTop;
+  }, true);
+  datePick.addEventListener('change', function () {
+    datePick.blur();
+    if (!datePick.value || !V.sheet) return;
+    if (V.sheet.kind === 'when') applyWhen(datePick.value);
+    else if (V.sheet.kind === 'later') applyLater(datePick.value);
+  });
+  window.addEventListener('resize', measure);
+
+  // The sidebar: the toggle, the A key, or push the pointer against the left edge.
+  $('edge').addEventListener('mouseenter', function () {
+    if (V.side || V.sheet) return;
+    toggleSide(true); V.sideHover = true;
+  });
+  side.addEventListener('mouseenter', function () { clearTimeout(sideTimer); });
+  side.addEventListener('mouseleave', function () {
+    if (!V.sideHover) return;
+    sideTimer = setTimeout(function () { toggleSide(false); }, 300);
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (V.side && !side.contains(e.target) && !(e.target.closest && e.target.closest('[data-act="side"]'))) toggleSide(false);
+  });
+
+  // ───────── keyboard: the same keys as Focus; every one is also a button ─────────
+  function sheetKey(k, typing) {
+    var s = V.sheet, n = +k, c;
+    if (k === 'Escape') { closeSheet(); return true; }
+    if (typing) return;
+    if (s.kind === 'keys') { if (k === 'Enter' || k === '?') { closeSheet(); return true; } return; }
+    if (s.kind === 'when') {
+      if (k === 'Enter') { applyWhen(null); return true; }
+      if (k === 'p') { pickDate(); return true; }
+      c = fmt.dueChoices()[n - 1];
+      if (c) { applyWhen(c.date); return true; }
+    } else if (s.kind === 'later') {
+      if (k === 'p') { pickDate(); return true; }
+      c = fmt.snoozeChoices()[n - 1];
+      if (c) { applyLater(c.at); return true; }
+    } else if (s.kind === 'move') {
+      var b = RE.buckets()[n - 1];
+      if (b && b.id !== RE.thread(s.threadId).bucketId) { actions['move-pick']({ dataset: { id: b.id } }); return true; }
+    }
+  }
+
+  RE.keys(function (key, e) {
+    var k = key.length === 1 ? key.toLowerCase() : key;
+    var on = e.target.closest ? e.target : document.body;
+    // A button reached with Tab answers Return and Space itself.
+    if ((k === 'Enter' || k === ' ') && on.closest('button')) return;
+    var typing = isField(on) && on !== datePick;   // only Escape gets this far from a field
+    // A key held down must not file a run of emails: only scrolling repeats.
+    if (e.repeat && k !== 'ArrowDown' && k !== 'ArrowUp') return key.length === 1 || k === 'Enter' || k === 'Backspace' || k === 'Delete';
+
+    if (V.sheet) return sheetKey(k, typing);
+    if (typing) { if (V.name === 'reply') { cancelReply(); return true; } return; }
+    if (k === '?') { actions.keys(); return true; }
+    if (k === 'a') { toggleSide(!V.side); return true; }
+    if (V.side) {
+      if (k === 'Escape') { toggleSide(false); return true; }
+      if (k === 'w') { actions.waiting(); return true; }
+      if (k === 'l') { actions.snoozed(); return true; }
+      var accts = [RE.allAccount()].concat(RE.accounts());
+      if (k.length === 1 && accts[+k - 1]) { chooseAccount(accts[+k - 1].id); return true; }
+      return;
+    }
+    if (k === 'z') { if (undoLabel()) { actions.undo(); return true; } return; }
+
+    if (arrival()) {
+      if (k === 'Enter') actions['arr-sort']();
+      else if (k === 'r') actions['arr-reply']();
+      else if (k === 'Escape') actions['arr-later']();
+      else if (k === ' ') toggleOpen();
+      else if (k === 'ArrowDown' && V.aopen) scrollBody(72);
+      else if (k === 'ArrowUp' && V.aopen) scrollBody(-72);
+      else return;
+      return true;
+    }
+
+    var bs = RE.buckets();
+    var bucket = k.length === 1 ? bs[+k - 1] : undefined;
+
+    if (V.name === 'home') {
+      if (k === 'Enter') { var p = app.querySelector('.btn.primary'); if (p) p.click(); return true; }
+      if (bucket) { actions['open-bucket']({ dataset: { id: bucket.id } }); return true; }
+      if (k === 'w') { actions.waiting(); return true; }
+      if (k === 'l') { actions.snoozed(); return true; }
+      if (k === 'b' && bs.length < MAX_BUCKETS) { actions['new-bucket'](); return true; }
+      return;
+    }
+    if (V.name === 'reply') { if (k === 'Escape') { cancelReply(); return true; } return; }
+    if (V.name === 'sent') {
+      if (k === 'w' || k === 'Enter') actions['sent-wait']();
+      else if (k === 'e') actions['sent-done']();
+      else if (k === 'k' || k === 'Escape') actions['sent-keep']();
+      else return;
+      return true;
+    }
+    if (V.name === 'waiting' || V.name === 'snoozed') {
+      if (k === 'Escape') { goHome(); return true; }
+      if (k === 'Enter') { app.querySelector('.btn.primary') ? app.querySelector('.btn.primary').click() : goHome(); return true; }
+      if (k === 'ArrowLeft') { turnPage(-1); return true; }
+      if (k === 'ArrowRight') { turnPage(1); return true; }
+      if (k.length === 1 && +k >= 1 && +k <= PER_PAGE) return cardButton(+k);
+      return;
+    }
+
+    // a bucket's list: choose a row, then open it or act on it where it is
+    if (V.name === 'list') {
+      if (!listSel()) { if (k === 'Enter' || k === 'Escape') { goHome(); return true; } return; }
+      if (k === 'Escape') { goHome(); return true; }
+      if (k === 'ArrowDown' || k === 'j') { moveSel(1); return true; }
+      if (k === 'ArrowUp' || k === 'k') { moveSel(-1); return true; }
+      if (k === 'Enter') { actions['open-sel'](); return true; }
+      if (k === 'o') { cycleSort(); return true; }
+      if (k === 'e') { actions.done(); return true; }
+      if (k === 'l') { actions.later(); return true; }
+      if (k === 'd') { actions['ask-when'](); return true; }
+      if (k === 'm') { actions['ask-move'](); return true; }
+      if (k === 'r') { actions.reply(); return true; }
+      return;
+    }
+
+    // sorting, or an email open from a list
+    var t = cur();
+    if (!t) { if (k === 'Enter' || k === 'Escape') { goHome(); return true; } return; }
+    if (k === 'Escape') { if (V.name === 'read') backToList(); else goHome(); return true; }
+    if (k === ' ') { toggleOpen(); return true; }
+    if (k === 'ArrowDown' && V.open) { scrollBody(72); return true; }
+    if (k === 'ArrowUp' && V.open) { scrollBody(-72); return true; }
+    if (k === 'e') { actions.done(); return true; }
+    if (k === 'l') { actions.later(); return true; }
+    if (V.name === 'sort') {
+      if (bucket) { actions['pick-bucket']({ dataset: { id: bucket.id } }); return true; }
+      if (k === 's') { actions.skip(); return true; }
+      if (k === 'Backspace' || k === 'Delete') { actions.bin(); return true; }
+      return;
+    }
+    if (k === 'Enter') { app.querySelector('.acts .btn.primary').click(); return true; }
+    if (k === 'r') { actions.reply(); return true; }
+    if (k === 'd') { actions['ask-when'](); return true; }
+    if (k === 'm') { actions['ask-move'](); return true; }
+  });
+
+  RE.on(function (evt) {
+    if (evt.type === 'change' && evt.label) { V.lastSkip = null; note(evt.label); }   // a skip can be taken back only until the next thing is done
+    if (evt.type === 'undo') {
+      note('Undone');
+      V.sheet = null;
+      if (V.name === 'sort') {
+        // whatever came back into the pile goes back in front of you
+        var came = queue().filter(function (t) { return V.qIds.indexOf(t.id) === -1; });
+        if (came.length) { V.cur = came[0].id; V.pin = came[0].id; V.open = false; V.scroll = 0; V.animate = 'card'; }
+      } else if (V.name === 'list') {
+        // whatever came back into the list is chosen again, and shown; it is not opened
+        if (ids(walkList()).indexOf(V.lastId) !== -1) { V.sel = V.lastId; V.reveal = true; }
+      } else if (V.name === 'sent' && evt.label === 'Reply sent') {
+        // the reply was taken back: here it is again, ready to change or send
+        V.name = 'reply'; V.drafts[V.lastSent.threadId] = V.lastSent.text; V.ackOnSend = V.lastSent.ack; V.dsel = null; V.animate = 'view';
+      }
+    }
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

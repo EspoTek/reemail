@@ -1,0 +1,1642 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reemail · Prompt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0f1113;
+    --panel: #15171a;
+    --ink: #e9e6de;
+    --text: #cdcac2;
+    --soft: #a5a29a;
+    --faint: #7b7973;
+    --ghost: #5d5c58;
+    --rule: #26282c;
+    --frame: #3b3d42;
+    --accent: #ffa057;          /* the prompt mark and the caret. Nothing else. */
+    --mono: 'Geist Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+    --ease: cubic-bezier(.2, .7, .2, 1);
+    --col: 84ch;
+    --side: 34ch;
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f2ec;
+    --panel: #ebe8e0;
+    --ink: #1b1b19;
+    --text: #302f2b;
+    --soft: #5c5a54;
+    --faint: #85827a;
+    --ghost: #a8a59b;
+    --rule: #dcd8ce;
+    --frame: #bbb7ab;
+    --accent: #c4520f;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { height: 100%; }
+  body {
+    height: 100%; margin: 0; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font: 400 15px/1.6 var(--mono); font-variant-ligatures: none;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+    display: flex; align-items: center; justify-content: center;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
+  button:focus { outline: none; }
+  input, textarea { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; margin: 0; outline: none; }
+  ::selection { background: var(--frame); color: var(--ink); }
+  ::placeholder { color: var(--ghost); opacity: 1; }
+  p { margin: 0; }
+
+  @keyframes in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+  @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes blink { 50% { background: transparent; color: var(--ink); } }
+  @keyframes blinkghost { 50% { background: transparent; color: var(--ghost); } }
+  .in { animation: in .22s var(--ease) both; }
+
+  /* ── three parts, and only three: what the app says, the one thing in question, your line ── */
+  #stage {
+    width: 100%; height: 100%; max-height: 980px; min-width: 0;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+    padding: clamp(22px, 7.5vh, 72px) 32px clamp(14px, 3.6vh, 34px);
+    transition: padding-left .2s var(--ease);
+  }
+  body.side #stage { padding-left: calc(var(--side) + 32px); }
+
+  /* 1 · what the app says */
+  #say {
+    width: 100%; max-width: var(--col); margin: 0 auto; padding-bottom: clamp(14px, 3.2vh, 28px);
+    display: flex; align-items: baseline; justify-content: space-between; gap: 3ch;
+  }
+  #say .t { min-width: 0; font-size: 26px; line-height: 1.3; letter-spacing: -.02em; overflow-wrap: anywhere; }
+  #say .t.big { font-size: clamp(34px, 4.6vw, 54px); line-height: 1.12; font-weight: 300; letter-spacing: -.045em; padding-bottom: 4px; }
+  #say .t.big.in { animation: wipe .42s var(--ease) both; }
+  #say .r { flex: none; font-size: 13px; color: var(--faint); white-space: nowrap; }
+
+  /* 2 · the one thing in question */
+  #thing { min-height: 0; min-width: 0; display: flex; flex-direction: column; container-type: size; transition: opacity .2s; }
+  #stage.dim #thing { opacity: .26; }
+
+  /* an email, as plain text in a quiet frame */
+  .mail {
+    width: 100%; max-width: var(--col); margin: 0 auto; flex: 0 1 auto; min-height: 0;
+    display: flex; flex-direction: column; border: 1px solid var(--rule); cursor: default;
+  }
+  .hd { flex: none; padding: 14px 2.5ch 13px; border-bottom: 1px solid var(--rule); }
+  .l1 { display: flex; justify-content: space-between; align-items: baseline; gap: 3ch; }
+  .from { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .when { flex: none; color: var(--faint); font-size: 13px; white-space: nowrap; }
+  .subj {
+    margin: 3px 0 0; font-size: 18px; line-height: 1.4; font-weight: 600; letter-spacing: -.012em; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .subj.none { color: var(--faint); font-weight: 400; }
+  .bd {
+    position: relative; flex: 0 1 auto; min-height: 0; margin: 16px 0; padding: 0 2.5ch;
+    color: var(--text); overflow: hidden; max-height: calc(11 * 1.6em);
+  }
+  .bd.over { -webkit-mask-image: linear-gradient(#000 calc(100% - 3.2em), transparent); mask-image: linear-gradient(#000 calc(100% - 3.2em), transparent); }
+  .mail.open .bd { max-height: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--frame) transparent; }
+  .bd p { margin: 0 0 1.6em; overflow-wrap: anywhere; }
+  .bd > p:last-child, .msg p:last-child { margin-bottom: 0; }
+  .ft { flex: none; display: block; width: 100%; padding: 0 calc(2.5ch * 15 / 13) 12px; margin-top: -6px; color: var(--faint); font-size: 13px; }
+  button.ft:hover { color: var(--ink); }
+  .sec { display: flex; align-items: center; gap: 1.5ch; margin: 1.6em 0 .8em; color: var(--faint); font-size: 13px; }
+  .sec::after { content: ''; flex: 1; border-top: 1px solid var(--rule); }
+  .msg { margin: 0 0 1.6em; color: var(--soft); }
+  .msg .by { color: var(--ink); font-weight: 500; margin-bottom: .2em; }
+  .msg .by span { color: var(--faint); font-weight: 400; font-size: 13px; margin-left: 1.5ch; }
+  .meta { display: grid; grid-template-columns: 10ch minmax(0, 1fr); margin: 0; font-size: 13px; line-height: 1.7; color: var(--soft); }
+  .meta dt { color: var(--faint); }
+  .meta dd { margin: 0; overflow-wrap: anywhere; }
+
+  /* buckets: large squares. a thin frame, the name, one number */
+  .sqs {
+    --gap: 12px;
+    --sq: min(260px,
+      calc((min(100cqw, var(--col)) - (var(--cols) - 1) * var(--gap)) / var(--cols)),
+      calc((100cqh - (var(--rows) - 1) * var(--gap)) / var(--rows)));
+    width: 100%; max-width: var(--col); margin: 0 auto;
+    display: grid; grid-template-columns: repeat(var(--cols), var(--sq)); gap: var(--gap);
+  }
+  .sq {
+    position: relative; width: var(--sq); height: var(--sq); min-width: 0;
+    border: 1px solid var(--frame); padding: 12px 14px 15px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: border-color .12s;
+  }
+  .sq .nm { color: var(--soft); line-height: 1.35; padding-right: 2.5ch; overflow-wrap: anywhere; }
+  .sq .ix { position: absolute; top: 12px; right: 14px; font-size: 13px; color: var(--ghost); }
+  .sq .num { font-size: calc(var(--sq) * .44); font-weight: 300; line-height: .8; letter-spacing: -.06em; margin-left: -.04em; }
+  .sq .num.n3 { font-size: calc(var(--sq) * .32); }
+  .sq.zero { border-color: var(--rule); }
+  .sq.zero .num { color: var(--frame); }
+  .sq.zero .nm { color: var(--faint); }
+  .sq.add { border: 1px dashed var(--frame); }
+  .sq.add .nm { color: var(--faint); }
+  .sq.add .num { color: var(--frame); }
+  .sq:hover, .sq.sel { border-color: var(--ink); border-style: solid; }
+  .sq:hover .nm, .sq.sel .nm { color: var(--ink); }
+
+  /* a handful of large cards: what was found, who you are waiting on */
+  .cards { width: 100%; max-width: var(--col); margin: 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .card {
+    position: relative; min-width: 0; height: min(244px, 100cqh); border: 1px solid var(--frame); padding: 12px 14px 13px;
+    display: flex; flex-direction: column; transition: border-color .12s;
+  }
+  .card .ix { position: absolute; top: 12px; right: 14px; font-size: 13px; color: var(--ghost); }
+  .card .who { display: block; font-weight: 500; padding-right: 3ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .sub {
+    color: var(--soft); margin-top: 6px; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
+  }
+  .card .st { margin-top: auto; padding-top: 6px; font-size: 13px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card:hover, .card.sel { border-color: var(--ink); }
+
+  /* help: the grammar on one calm page */
+  .help {
+    width: 100%; max-width: var(--col); margin: 0 auto; min-height: 0; overflow-y: auto;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 5ch; align-items: start;
+    scrollbar-width: thin; scrollbar-color: var(--frame) transparent;
+  }
+  .help section { margin: 0 0 20px; }
+  .help h3 { margin: 0 0 4px; font-size: 13px; font-weight: 400; color: var(--faint); }
+  .help dl { display: grid; grid-template-columns: 17ch minmax(0, 1fr); margin: 0; font-size: 14px; line-height: 1.7; }
+  .help dt { color: var(--ink); white-space: nowrap; }
+  .help dd { margin: 0; color: var(--soft); }
+  .help .also { grid-column: 1 / -1; color: var(--soft); }
+
+  /* 3 · your line */
+  #line { width: 100%; max-width: var(--col); margin: 0 auto; padding-top: clamp(12px, 2.8vh, 26px); }
+  #was { height: 22px; margin-bottom: 6px; font-size: 13px; line-height: 22px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #was button { color: var(--soft); margin-left: 1ch; }
+  #was button:hover { color: var(--ink); }
+  #row { display: flex; align-items: flex-start; font-size: 18px; line-height: 1.6; }
+  #who { flex: none; max-width: 24ch; margin-right: 1ch; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #who:hover { color: var(--ink); }
+  #mark { flex: none; margin-right: 1ch; color: var(--accent); font-weight: 600; }
+  #field { position: relative; flex: 1; min-width: 0; height: 1.6em; }
+  /* the input holds the real text, selection and focus; the mirror over it draws them, with the caret and the faint completion */
+  #in { display: block; width: 100%; height: 1.6em; line-height: 1.6em; color: transparent; caret-color: transparent; }
+  #in::selection { background: var(--frame); color: transparent; }
+  #mirror { position: absolute; inset: 0; overflow: hidden; pointer-events: none; white-space: pre; line-height: 1.6em; }
+  #mirror > div { will-change: transform; }
+  #mirror .caret { background: var(--accent); color: var(--bg); animation: blink 1.1s steps(1, end) infinite; }
+  #mirror .caret.gh { animation-name: blinkghost; }
+  #mirror .ghost { color: var(--ghost); }
+  #row.compose { font-size: 15px; }
+  #draft { flex: 1; min-width: 0; display: block; resize: none; line-height: 1.6; height: calc(4 * 1.6em); caret-color: var(--accent); scrollbar-width: thin; scrollbar-color: var(--frame) transparent; }
+
+  /* under the line: the words that work here, or what enter would do, or one calm sentence */
+  #under { display: flex; align-items: baseline; gap: 3ch; height: 24px; margin-top: 8px; font-size: 13px; line-height: 24px; color: var(--faint); white-space: nowrap; }
+  #under .l { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: baseline; }
+  #under .l > * { flex: none; }
+  #under .r { flex: none; display: flex; align-items: baseline; }
+  .w { color: var(--soft); margin-right: 2.2ch; }
+  #under .r .w { margin: 0 0 0 2.2ch; }
+  .w:hover, .pv:hover { color: var(--ink); }
+  .w i { font-style: normal; color: var(--faint); margin-left: 1ch; }
+  .sep::before { content: ''; display: inline-block; width: 1px; height: .95em; vertical-align: -.12em; margin-right: 2.2ch; background: var(--frame); }
+  .note { color: var(--faint); margin-right: 1.6ch; }
+  .pv { color: var(--soft); margin-right: 2.2ch; }
+  .pv i { font-style: normal; color: var(--faint); margin-right: 1ch; }
+  #under .l > .say { flex: 0 1 auto; min-width: 0; color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
+
+  /* accounts: a column that is not there until reached for. it pushes the stage, so the line stays in view */
+  #edge { position: fixed; left: 0; top: 0; bottom: 0; width: 10px; z-index: 29; }
+  #side {
+    position: fixed; left: 0; top: 0; bottom: 0; width: var(--side); max-width: 86vw; z-index: 30;
+    background: var(--panel); border-right: 1px solid var(--rule); padding: clamp(22px, 7.5vh, 72px) 0 24px;
+    transform: translateX(-101%); transition: transform .2s var(--ease); display: flex; flex-direction: column;
+  }
+  #side.open { transform: none; }
+  #side .t { padding: 9px 3ch 18px; font-size: 13px; color: var(--faint); }
+  .ac { display: flex; align-items: baseline; gap: 2ch; width: 100%; padding: 6px 3ch; color: var(--soft); }
+  .ac b { flex: none; font-weight: 400; color: var(--ghost); }
+  .ac .l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ac .n { flex: none; font-size: 13px; color: var(--faint); }
+  .ac.on { color: var(--ink); }
+  .ac.on .l { font-weight: 500; }
+  .ac:hover, .ac.sel { background: var(--rule); color: var(--ink); }
+
+  @media (max-height: 760px) {
+    .help dl { font-size: 13px; }
+    .help section { margin-bottom: 14px; }
+  }
+  @media (max-width: 880px) {
+    #say { padding-right: 34px; }
+  }
+  @media (max-width: 720px) {
+    #stage { padding-left: 16px; padding-right: 16px; }
+    body.side #stage { padding-left: 16px; }
+    #say .t { font-size: 22px; }
+    #row { font-size: 16px; }
+    .sqs { --cols: 2 !important; --rows: 4 !important; }
+    .cards { grid-template-columns: 1fr; }
+    .card { height: auto; min-height: 96px; }
+    .help { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<main id="stage">
+  <header id="say" aria-live="polite"></header>
+  <section id="thing" aria-label="The thing in question"></section>
+  <footer id="line">
+    <div id="was"></div>
+    <div id="row">
+      <button id="who" tabindex="-1" data-act="who" title="accounts"></button><span id="mark" aria-hidden="true">&gt;</span>
+      <div id="field">
+        <input id="in" maxlength="140" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Your line">
+        <div id="mirror" aria-hidden="true"></div>
+      </div>
+      <textarea id="draft" hidden spellcheck="false" placeholder="write your reply." aria-label="Your reply"></textarea>
+    </div>
+    <div id="under"></div>
+  </footer>
+</main>
+<div id="edge"></div>
+<aside id="side" aria-label="Accounts"></aside>
+
+<script src="../shared/seed.sample.js"></script>
+<script src="../shared/seed.local.js"></script>
+<script src="../shared/core.js"></script>
+<script src="../shared/demo.js"></script>
+<script>
+(function () {
+  'use strict';
+  RE.init({ mockup: 'prompt', demoCorner: 'tr' });
+
+  var esc = RE.esc, fmt = RE.fmt;
+  function $(id) { return document.getElementById(id); }
+  var stage = $('stage'), sayEl = $('say'), thing = $('thing'), lineEl = $('line'), wasEl = $('was'), whoEl = $('who'),
+    rowEl = $('row'), field = $('field'), inp = $('in'), mirror = $('mirror'), draft = $('draft'), under = $('under'), side = $('side');
+
+  var MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform);
+  var UNDO_KEY = MAC ? '⌘Z' : 'ctrl+z';
+  var SEND_KEY = MAC ? '⌘↵' : 'ctrl+enter';
+  var THEME_KEY = 'reemail:prompt:theme';
+  var NAME_MAX = 18;         // letters in a bucket's name
+  var LINE = 24;             // one line of body text, px (15px x 1.6)
+  var PER = 3;               // cards on a page
+  var IN_MS = 220;           // length of the entrance animation, matching the CSS
+  var WD = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  var MO = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  // Days the faint completion knows. RE.parseDate understands more ("+3", "24 dec").
+  var DAYS = ['today', 'tomorrow', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'next week', 'weekend'];
+  // Words the grammar owns. A new bucket cannot take one of them as its name.
+  var TAKEN = ['sort', 'buckets', 'waiting', 'wait', 'find', 'due', 'account', 'all', 'everything', 'new', 'new bucket', 'undo',
+    'theme', 'help', 'home', 'done', 'bin', 'skip', 'open', 'less', 'more', 'next', 'back', 'move', 'reply', 'send', 'keep', 'ok', 'stop'];
+
+  // Dark unless the person said otherwise.
+  document.documentElement.dataset.theme = RE.store.get(THEME_KEY) === 'light' ? 'light' : 'dark';
+
+  var V = {
+    name: 'home',            // home | sort | walk | reply | sent | waiting | find
+    from: 'home',            // where a reply was started, to go back to
+    pick: null,              // home: the square the arrows are on, or null
+    // sorting
+    cur: null,               // the thread on screen (it stays put when new mail lands)
+    pin: null,               // sort this one first (it came from an arrival or from find)
+    skipped: {}, lastSkip: null, did: 0, qIds: [],
+    lastSort: null,          // the last sorting line, for "."
+    // going through a bucket, through what is due, or looking at one found email
+    walk: null,              // { kind: 'bucket', id } | { kind: 'due' } | { kind: 'one', id, closed }
+    idx: 0, wid: null,       // where in the list, and which thread (the thread wins when the list reorders)
+    past: false,             // went past the last one
+    worked: false,           // something here was dealt with since it was opened
+    lastId: null,            // the thread last acted on (undo puts it back in front)
+    // reading
+    open: false,             // the body is unclamped and scrolls
+    more: false,             // the rest of the thread and the details are disclosed
+    jump: false, scroll: 0, over: false,
+    // reply
+    threadId: null, ackOnSend: null, drafts: {},
+    sent: null,              // { threadId, text, ack }: sent, and the "what now?" question is showing
+    lastSent: null,          // { label, threadId, text }: so undoing a send gives the words back
+    // waiting, find
+    wpage: 0, q: '', hits: [], many: false, fsel: 0,
+    // accounts, help
+    side: false, sideHover: false, ssel: 0, help: false,
+    // the line
+    msg: '',                 // one calm sentence under the line (not understood, nothing found)
+    was: null,               // { text, undo }: the one faint line of memory
+    hist: [], hi: -1,
+    // arrival takeover
+    shown: null,
+    animate: true, animAt: -1e9,
+    quiet: false             // true while an RE action is part of something bigger: do not render in between
+  };
+  var C = null;              // the screen right now: what the app says, the thing, and the words that work
+  var ghost = '';            // the faint completion after the caret
+  var last = { say: null, thing: null, composing: false };
+
+  // ───────── small helpers ─────────
+  function low(s) { return String(s).toLowerCase(); }
+  function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+  function tid(t) { return t.id; }
+  /** The first item the test passes, or null: callers branch on null. */
+  function firstOrNull(list, test) {
+    for (var i = 0; i < list.length; i++) if (test(list[i])) return list[i];
+    return null;
+  }
+  function asDate(ymd) { var p = ymd.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function dayLabel(ymd) { var d = asDate(ymd); return WD[d.getDay()] + ' ' + d.getDate() + ' ' + MO[d.getMonth()]; }
+  /** A due date as the app says it. Late things are "carried over": no shame, no red. */
+  function dueSay(ymd) {
+    var n = RE.daysUntil(ymd), d = asDate(ymd);
+    var near = WD[d.getDay()], far = d.getDate() + ' ' + MO[d.getMonth()];
+    if (n === 0) return 'due today';
+    if (n === 1) return 'due tomorrow';
+    if (n === -1) return 'carried over from yesterday';
+    if (n < 0) return 'carried over from ' + (n > -7 ? near : far);
+    return 'due ' + (n < 7 ? near : far);
+  }
+  function whenText(ms) {
+    var w = fmt.when(ms);
+    if (w === 'now') return 'just now';
+    return /^\d+[mh]$/.test(w) ? w + ' ago' : low(w);
+  }
+  function sinceText(ms) {
+    var w = fmt.when(ms);
+    if (w === 'now') return 'since just now';
+    return /^\d+[mh]$/.test(w) ? 'for ' + w : 'since ' + low(w);
+  }
+  function person(p) { return p.name && p.name !== p.email ? p.name + ' <' + p.email + '>' : p.email; }
+  // RE.fmt.first takes "Aunt Rosa" for a person called Aunt. A title on its own is not a name: keep the whole thing.
+  var TITLE = /^(aunt|auntie|uncle|cousin|grandma|grandpa|nana|nonna|nonno|dr|mr|mrs|ms|miss|prof|professor|sir)\.?$/i;
+  function shortName(name) {
+    var f = fmt.first(name);
+    return TITLE.test(f) ? String(name).trim() : f;
+  }
+  function firstName(name) { return low(shortName(name)); }
+  function whereIs(t) { return t.status === 'bucket' ? 'it stays in ' + low(RE.bucket(t.bucketId).name) : 'it stays in new'; }
+  /** The bucket a typed name means (whole name, else the start of one), or null: callers say so. */
+  function bucketOrNull(text) {
+    var a = low(text.trim()), bs = RE.buckets();
+    if (!a) return null;
+    return firstOrNull(bs, function (b) { return low(b.name) === a; }) || firstOrNull(bs, function (b) { return low(b.name).indexOf(a) === 0; });
+  }
+  function accountList() { return [RE.allAccount()].concat(RE.accounts()); }
+  function accountWord(x) { return x.id === 'all' ? 'everything' : low(x.short); }
+  /** The account a typed name means, or null: callers say so. */
+  function accountOrNull(text) {
+    var a = low(text.trim()), list = accountList();
+    if (!a) return null;
+    function hay(x) { return x.id === 'all' ? ['all', 'everything'] : [low(x.short), low(x.label), low(x.email)]; }
+    return firstOrNull(list, function (x) { return hay(x).indexOf(a) !== -1; }) ||
+      firstOrNull(list, function (x) { return hay(x).some(function (h) { return h.indexOf(a) === 0; }); }) ||
+      firstOrNull(list, function (x) { return x.id !== 'all' && hay(x).some(function (h) { return h.indexOf(a) !== -1; }); });
+  }
+
+  // ───────── what is on screen ─────────
+  /** A waited-on mail that should take over now, or null. It never interrupts a line or a reply being typed. */
+  function arrival() {
+    if (V.help || V.name === 'reply' || V.name === 'sent') return null;
+    var list = RE.arrived();
+    if (!list.length) return null;
+    if (inp.value !== '' && V.shown !== list[0].wait.id) return null;
+    return list[0];
+  }
+  function queue() {
+    var q = RE.untriaged().filter(function (t) { return !V.skipped[t.id]; });
+    if (V.pin) {
+      var p = q.filter(function (t) { return t.id === V.pin; });
+      if (p.length) q = p.concat(q.filter(function (t) { return t.id !== V.pin; }));
+    }
+    return q;
+  }
+  /** The email being sorted, or null when the pile is finished. */
+  function sortThread() {
+    var q = queue();
+    var hit = firstOrNull(q, function (t) { return t.id === V.cur; });
+    if (hit) return hit;
+    V.cur = q.length ? q[0].id : null;
+    return q.length ? q[0] : null;
+  }
+  function walkList() {
+    var w = V.walk;
+    if (w.kind === 'due') return RE.dueWithin(0);
+    if (w.kind === 'one') return w.closed ? [] : [RE.thread(w.id)];
+    return RE.inBucket(w.id);
+  }
+  /** The email on screen while going through a list, or null at its end. It holds on to the same email when the list reorders. */
+  function walkThread(list) {
+    if (!list.length || V.past) return null;
+    var i = list.map(tid).indexOf(V.wid);
+    if (i === -1) i = clamp(V.idx, 0, list.length - 1);
+    V.idx = i; V.wid = list[i].id;
+    return list[i];
+  }
+  /** The message to show first: the latest one that is not yours. */
+  function lead(t) {
+    var theirs = t.messages.filter(function (m) { return !m.mine; });
+    return theirs.length ? theirs[theirs.length - 1] : t.messages[t.messages.length - 1];
+  }
+  function fold() { V.open = false; V.more = false; V.jump = false; V.scroll = 0; }
+
+  // ───────── pieces ─────────
+  function emailHtml(t) {
+    var ld = lead(t), acct = RE.accountOf(t);
+    var rest = t.messages.filter(function (m) { return m !== ld; }).reverse();
+    var right = (RE.scope() === 'all' ? low(acct.short) + ' · ' : '') + whenText(t.date);
+    var h = '<article class="mail' + (V.open ? ' open' : '') + '">' +
+      '<header class="hd"><div class="l1"><span class="from">' + esc(t.from.name) + '</span><span class="when">' + esc(right) + '</span></div>' +
+      '<h1 class="subj' + (t.subject ? '' : ' none') + '">' + esc(t.subject || '(no subject)') + '</h1></header>' +
+      '<div class="bd" id="txt" data-rest="' + rest.length + '">' + RE.bodyHtml(ld.body);
+    if (V.open && V.more) {
+      h += '<div id="more"></div>';
+      if (rest.length) {
+        h += '<div class="sec">the rest of the thread</div>' + rest.map(function (m) {
+          return '<div class="msg"><div class="by">' + esc(m.mine ? 'you' : m.from.name) + '<span>' + esc(whenText(m.date)) + '</span></div>' +
+            RE.bodyHtml(m.body) + '</div>';
+        }).join('');
+      }
+      h += '<div class="sec">details</div><dl class="meta">' +
+        '<dt>from</dt><dd>' + esc(person(ld.from)) + '</dd>' +
+        (ld.to.length ? '<dt>to</dt><dd>' + esc(ld.to.map(person).join(', ')) + '</dd>' : '') +
+        '<dt>sent</dt><dd>' + esc(fmt.full(ld.date)) + '</dd>' +
+        (t.attachments.length ? '<dt>attached</dt><dd>' + esc(t.attachments.join(', ')) + '</dd>' : '') +
+        (RE.scope() === 'all' ? '<dt>account</dt><dd>' + esc(acct.email) + '</dd>' : '') +
+        '</dl>';
+    }
+    return h + '</div><button class="ft" id="ft" tabindex="-1" hidden></button></article>';
+  }
+
+  function gridCols(cells) { return cells <= 6 ? 3 : cells <= 8 ? 4 : 5; }
+  function squaresHtml(bs, sel) {
+    var cells = bs.length + 1, cols = gridCols(cells), rows = Math.ceil(cells / cols);
+    return '<div class="sqs" style="--cols:' + cols + ';--rows:' + rows + '">' + bs.map(function (b, i) {
+      return '<button class="sq' + (b.count ? '' : ' zero') + (i === sel ? ' sel' : '') + '" tabindex="-1" data-w="' + esc(low(b.name)) + '">' +
+        '<span class="nm">' + esc(low(b.name)) + '</span><span class="ix">' + (i + 1) + '</span>' +
+        '<span class="num' + (b.count > 99 ? ' n3' : '') + '">' + b.count + '</span></button>';
+    }).join('') +
+      '<button class="sq add" tabindex="-1" data-w="new bucket"><span class="nm">new bucket</span><span class="num">+</span></button></div>';
+  }
+  function cardsHtml(list, sel, act, cardFn) {
+    return '<div class="cards">' + list.map(function (x, i) {
+      return '<button class="card' + (i === sel ? ' sel' : '') + '" tabindex="-1" data-act="' + act + '" data-arg="' + i + '">' +
+        '<span class="ix">' + (i + 1) + '</span>' + cardFn(x) + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function helpHtml() {
+    var bs = RE.buckets().map(function (b) { return low(b.name); });
+    var b0 = bs[0], b1 = bs[Math.min(2, bs.length - 1)];
+    var acct = RE.accounts(), a1 = low(acct[Math.min(1, acct.length - 1)].short);
+    var secs = [
+      ['sorting new mail', [
+        [b0, 'file it there'],
+        [b0 + ' fri', 'and do it by friday'],
+        ['done  bin  skip', 'nothing to do, throw away, later'],
+        ['open  more', 'read it all, older messages'],
+        ['.', 'the same again']]],
+      ['in a bucket', [
+        ['reply', 'write back'],
+        ['done', 'finished with it'],
+        ['due tomorrow', 'or due none'],
+        ['move ' + b1, 'to another bucket'],
+        ['next  back', 'one at a time']]],
+      ['anywhere', [
+        ['sort', 'go through new mail'],
+        ['buckets', 'or say a bucket by name'],
+        ['due', 'what is due, one at a time'],
+        ['find jules', 'jump to someone’s mail'],
+        ['wait for jules', 'front and centre when it comes'],
+        ['waiting', 'who you are waiting on'],
+        ['account ' + a1, 'or all'],
+        ['new bucket taxes', ''],
+        ['undo  theme  home', '']]],
+      ['the line', [
+        ['enter', 'run it. empty: take the faint word'],
+        ['tab', 'finish the faint word'],
+        ['↑', 'earlier lines'],
+        ['esc', 'clear, or step back'],
+        [UNDO_KEY, 'undo']]]
+    ];
+    function section(s) {
+      return '<section><h3>' + esc(s[0]) + '</h3><dl>' + s[1].map(function (r) {
+        return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>';
+      }).join('') + (s[0] === 'the line'
+        ? '<dd class="also">the start of a word is enough: ' + esc(b0[0] + ' is ' + b0) + '.</dd>' +
+          '<dd class="also">days: today, tomorrow, fri, next week, +3, 24 dec.</dd>'
+        : '') + '</dl></section>';
+    }
+    return '<div class="help"><div>' + section(secs[0]) + section(secs[1]) + '</div><div>' + section(secs[2]) + section(secs[3]) + '</div></div>';
+  }
+
+  // ───────── the grammar: the words that work at this step ─────────
+  /**
+   * One word of the grammar.
+   * n: its name. a: what may follow ('' nothing, 'day', 'bucket', 'acct', 'pick', 'text').
+   * run(arg): does it; returns a sentence instead when it cannot. pre: what enter would do (a string, or fn(arg) -> string|null).
+   */
+  function add(c, n, a, run, pre, o) {
+    if (c.words.some(function (w) { return w.n === n; })) return;   // the step's own word wins over a general one of the same name
+    var w = { n: n, a: a, run: run, pre: pre, also: [], lead: '', tpl: '', none: false, picks: [], skip: '', stay: false, bucketId: null };
+    if (o) Object.keys(o).forEach(function (k) { w[k] = o[k]; });
+    c.words.push(w);
+  }
+  /** One entry of the hint line. w: the word shown. line: what a click types. g: a faint gloss. act: a click that is not a word. */
+  function H(w, o) {
+    var it = { w: w, line: w, g: '', sep: false, pri: 0, right: false, act: '', note: false };
+    if (o) Object.keys(o).forEach(function (k) { it[k] = o[k]; });
+    return it;
+  }
+
+  /**
+   * A typed line -> { w, arg, head, name }, or null when the grammar has no word for it (people type anything).
+   * The longest run of leading words that names something wins; a whole word beats the start of one;
+   * and earlier words in the step's list beat later ones, so "r" is the first word here that starts with r.
+   */
+  function parseLine(text, words) {
+    var raw = text.trim().split(/\s+/);
+    if (raw[0] === '') return null;
+    var toks = raw.map(low);
+    for (var k = toks.length; k >= 1; k--) {
+      var head = toks.slice(0, k).join(' '), arg = raw.slice(k).join(' ');
+      for (var pass = 0; pass < 2; pass++) {
+        for (var i = 0; i < words.length; i++) {
+          if (arg && !words[i].a) continue;                  // a word that takes nothing cannot be followed by more
+          var names = [words[i].n].concat(words[i].also);
+          for (var j = 0; j < names.length; j++) {
+            if (pass === 0 ? names[j] === head : names[j].indexOf(head) === 0) return { w: words[i], arg: arg, head: head, name: names[j] };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function dayWords() {
+    return fmt.dueChoices().map(function (c) { return c.key === 'friday' ? 'fri' : c.key === 'monday' ? 'next week' : c.key; });
+  }
+  /** The words a faint completion can finish an argument with. */
+  function argWords(w) {
+    if (w.a === 'day') return DAYS.concat(w.none ? ['none'] : []);
+    if (w.a === 'bucket') return RE.buckets().map(function (b) { return low(b.name); });
+    if (w.a === 'acct') return ['all'].concat(RE.accounts().map(accountWord));
+    return [];
+  }
+  /** The words offered under the line while a word's argument is still empty. */
+  function choices(w) {
+    if (w.a === 'day') return dayWords().concat(w.none ? ['none'] : []);
+    if (w.a === 'bucket') return RE.buckets().map(function (b) { return low(b.name); }).filter(function (n) { return n !== w.skip; });
+    if (w.a === 'acct') return ['all'].concat(RE.accounts().map(accountWord));
+    if (w.a === 'pick') return w.picks;
+    return [];
+  }
+
+  /** The words that work anywhere. */
+  function general(c) {
+    add(c, 'sort', '', function () { startSort(null); }, 'go through new mail');
+    add(c, 'buckets', '', showBuckets, 'the squares');
+    RE.buckets().forEach(function (b) {
+      add(c, low(b.name), '', function () { openWalk({ kind: 'bucket', id: b.id }, null); }, 'go to ' + low(b.name), { bucketId: b.id });
+    });
+    add(c, 'waiting', '', openWaiting, 'who you are waiting on');
+    add(c, 'wait', 'text', runWait, function (arg) {
+      var w = parseWait(arg);
+      return w.who ? 'wait on ' + w.who + (w.note ? ', about ' + w.note : '') : null;
+    }, { also: ['wait for'], tpl: 'who, then about what if you like: wait for jules about the quote' });
+    add(c, 'find', 'text', runFind, function (arg) {
+      if (!arg) return null;
+      var n = RE.find(arg, 4).length;
+      return n ? 'look for ' + arg : 'nothing here matches ' + arg;
+    }, { tpl: 'a name, or a few words from the subject' });
+    add(c, 'due', '', function () { openWalk({ kind: 'due' }, null); }, 'what is due, one at a time');
+    add(c, 'account', 'acct', runAccount, function (arg) {
+      if (!arg) return 'show the accounts';
+      var x = accountOrNull(arg);
+      return x ? 'switch to ' + accountWord(x) : null;
+    }, { lead: 'or one of:' });
+    add(c, 'all', '', function () { chooseAccount('all'); }, 'every account together', { also: ['everything'] });
+    add(c, 'new bucket', 'text', runNewBucket, function (arg) {
+      return arg ? 'make a bucket called ' + low(arg) : null;
+    }, { tpl: 'then a short name for it' });
+    add(c, 'undo', '', undoIt, function () {
+      if (V.sent) return 'take the reply back';
+      if (V.lastSkip) return 'bring back the one you skipped';
+      return RE.canUndo() ? 'take back: ' + low(RE.undoLabel()) : 'nothing to take back';
+    }, { stay: true });
+    add(c, 'theme', '', toggleTheme, function () {
+      return document.documentElement.dataset.theme === 'dark' ? 'switch to the light theme' : 'switch to the dark theme';
+    }, { stay: true });
+    add(c, 'help', '', function () { V.help = !V.help; V.animate = true; }, 'what you can say', { stay: true });
+    add(c, 'home', '', goHome, 'home');
+  }
+
+  /** Reading words, for any screen with an email on it. */
+  function readWords(c, t) {
+    add(c, 'open', '', openIt, 'read it in full');
+    if (V.open) add(c, 'less', '', function () { fold(); }, 'fold it away again', { also: ['close'] });
+    add(c, 'more', '', moreIt, t.messages.length > 1 ? 'the rest of the thread, and the details' : 'who sent it, when, and what is attached');
+  }
+  function readHints(items, sep) {
+    var firstOne = sep;
+    if (V.open) { items.push(H('less', { sep: firstOne })); firstOne = false; }
+    else if (V.over) { items.push(H('open', { sep: firstOne })); firstOne = false; }
+    if (!V.more) items.push(H('more', { sep: firstOne, pri: 1 }));
+  }
+
+  // ───────── screens: each fills in what the app says, the thing, and the words ─────────
+  var screens = {};
+
+  screens.home = function (c) {
+    var s = RE.summary(), bs = RE.buckets(), due = s.dueToday + s.overdue;
+    var filed = bs.reduce(function (n, b) { return n + b.count; }, 0);
+    var blank = !s.untriaged && !filed;      // an account with no mail at all
+    bs.forEach(function (b, i) {
+      add(c, String(i + 1), '', function () { openWalk({ kind: 'bucket', id: b.id }, null); }, 'go to ' + low(b.name), { bucketId: b.id });
+    });
+    general(c);
+    if (V.pick !== null) {
+      V.pick = clamp(V.pick, 0, bs.length - 1);
+      c.say = 'which bucket?'; c.def = low(bs[V.pick].name);
+    } else if (s.untriaged) {
+      c.say = s.untriaged + ' new' + (due ? ', ' + due + ' due' : '') + '. sort?'; c.def = 'sort';
+    } else if (due) {
+      c.say = 'nothing new. ' + due + ' due.'; c.def = 'due';
+    } else if (blank) {
+      c.say = RE.scope() === 'all' ? 'nothing anywhere.' : 'nothing in ' + low(RE.account().short) + '.';
+    } else {
+      c.say = 'all clear.';
+    }
+    // The square the line is pointing at: the one the arrows are on, or the one being typed.
+    var sel = V.pick;
+    if (sel === null) {
+      var r = parseLine(inp.value, c.words);
+      if (r && r.w.bucketId) sel = bs.map(tid).indexOf(r.w.bucketId);
+    }
+    c.thing = blank && V.pick === null ? '' : squaresHtml(bs, sel);
+    c.example = s.untriaged ? 'sort' : low(bs[0].name);
+    c.hint = function () {
+      var it = [];
+      if (V.pick !== null) return bs.map(function (b) { return H(low(b.name)); }).concat([H('home', { right: true }), H('help', { right: true })]);
+      if (s.untriaged) it.push(H('sort'));
+      if (due) it.push(H('due'));
+      if (!blank) {
+        it.push(H('waiting', { sep: it.length > 0 }), H('find', { pri: 2 }));
+        it.push(H('account', { pri: 3 }), H('new bucket', { pri: 4 }));
+        it.push(H('or a bucket by name', { note: true, sep: true, pri: 5 }));
+      } else {
+        it.push(H('account'), H('buckets'));
+      }
+      it.push(H('help', { right: true }));
+      return it;
+    };
+  };
+
+  screens.sort = function (c) {
+    var t = sortThread(), bs = RE.buckets();
+    if (!t) {
+      var sk = Object.keys(V.skipped).length;
+      c.say = V.did || sk ? 'sorted.' + (sk ? ' ' + sk + ' skipped, still new.' : '') : 'nothing new.';
+      general(c);
+      c.def = 'home'; c.example = 'home';
+      c.hint = function () {
+        return [H('home')].concat(sk ? [H('sort', { g: 'the skipped ' + (sk === 1 ? 'one' : 'ones') })] : []).concat([H('buckets'), H('help', { right: true })]);
+      };
+      return;
+    }
+    var q = queue(), sg = RE.suggest(t.id);
+    c.thread = t;
+    c.right = q.length === 1 ? 'last one' : q.length + ' left';
+    if (sg.bucketId) {
+      c.def = low(RE.bucket(sg.bucketId).name);
+      c.say = low(sg.why) + '. ' + c.def + '?';
+    } else {
+      c.say = 'where does this go?';
+    }
+    c.thing = emailHtml(t);
+    bs.forEach(function (b) {
+      var name = low(b.name);
+      add(c, name, 'day', function (arg) {
+        var due = null;
+        if (arg) {
+          due = RE.parseDate(arg);
+          if (!due) return 'not sure which day "' + arg + '" is. try: ' + name + ' fri';
+        }
+        V.lastSort = name + (arg ? ' ' + low(arg) : '');
+        sorted(t);
+        V.was = { text: 'moved to ' + name + (due ? ', due ' + dayLabel(due) : '') + '.', undo: true };
+        RE.triage(t.id, b.id, due);      // the change event re-renders
+      }, function (arg) {
+        if (!arg) return 'file under ' + name;
+        var due = RE.parseDate(arg);
+        return due ? 'file under ' + name + ', due ' + dayLabel(due) : null;
+      }, { lead: 'or with a day:', tpl: 'or +3, 24 dec', sorts: true });
+    });
+    add(c, 'done', '', function () {
+      V.lastSort = 'done'; sorted(t); V.was = { text: 'done.', undo: true }; RE.done(t.id);
+    }, 'done: nothing to do', { sorts: true });
+    add(c, 'bin', '', function () {
+      V.lastSort = 'bin'; sorted(t); V.was = { text: 'binned.', undo: true }; RE.trash(t.id);
+    }, 'throw it away', { sorts: true });
+    add(c, 'skip', '', function () {
+      V.skipped[t.id] = true; V.lastSkip = t.id; V.cur = null; V.animate = true; fold();
+      V.was = { text: 'skipped. it stays in new.', undo: true };
+    }, 'leave it in new for now');
+    readWords(c, t);
+    add(c, '.', '', function () {
+      if (!V.lastSort) return 'nothing to repeat yet. sort one first.';
+      var r = parseLine(V.lastSort, C.words);
+      if (!r || !r.w.sorts) return 'cannot repeat "' + V.lastSort + '" here.';
+      return r.w.run(r.arg);
+    }, function () { return V.lastSort ? 'again: ' + V.lastSort : null; });
+    general(c);
+    c.example = low(bs[0].name) + ' fri';
+    c.hint = function () {
+      var it = bs.map(function (b, i) { return H(low(b.name), { pri: i > 5 ? 4 : 0 }); });
+      it.push(H('done', { sep: true }), H('bin'), H('skip'));
+      if (V.lastSort) it.push(H('.', { sep: true, g: '= ' + V.lastSort, pri: 3 }));
+      readHints(it, true);
+      it.push(H('home', { right: true }), H('help', { right: true }));
+      return it;
+    };
+  };
+
+  screens.walk = function (c) {
+    var w = V.walk, list = walkList(), t = walkThread(list);
+    var b = w.kind === 'bucket' ? RE.bucket(w.id) : null;
+    if (!t) {
+      if (w.kind === 'one') c.say = 'that one is dealt with.';
+      else if (list.length) c.say = b ? 'that is the end of ' + low(b.name) + '.' : 'that is everything due.';
+      else if (b) c.say = (V.worked ? 'nothing left in ' : 'nothing in ') + low(b.name) + '.';
+      else c.say = V.worked ? 'nothing else is due.' : 'nothing is due.';
+      if (list.length) {
+        add(c, 'back', '', function () { V.past = false; V.wid = list[list.length - 1].id; V.animate = true; }, 'the last one again');
+      }
+      general(c);
+      c.def = 'home'; c.example = 'home';
+      c.hint = function () { return (list.length ? [H('back')] : []).concat([H('home'), H('buckets'), H('help', { right: true })]); };
+      return;
+    }
+    var filed = t.status === 'bucket', who = firstName(t.from.name);
+    c.thread = t;
+    if (w.kind === 'bucket') c.say = low(b.name) + '.' + (t.due ? ' ' + dueSay(t.due) + '.' : '');
+    else if (w.kind === 'due') c.say = dueSay(t.due) + '. in ' + low(RE.bucket(t.bucketId).name) + '.';
+    else c.say = filed ? 'in ' + low(RE.bucket(t.bucketId).name) + '.' : 'this one is done.';
+    if (w.kind !== 'one') c.right = (V.idx + 1) + ' of ' + list.length;
+    c.thing = emailHtml(t);
+
+    add(c, 'reply', '', function () { startReply(t.id, null); }, V.drafts[t.id] ? 'carry on with your draft' : 'write back to ' + who);
+    if (filed) {
+      add(c, 'done', '', function () {
+        leaving(t, list); V.was = { text: 'done.', undo: true }; RE.done(t.id);
+      }, 'finished with it');
+    }
+    if (w.kind !== 'one') {
+      add(c, 'next', '', function () {
+        fold(); V.animate = true;
+        if (V.idx + 1 < list.length) V.wid = list[V.idx + 1].id; else V.past = true;
+      }, V.idx + 1 < list.length ? 'the next one' : 'this is the last one');
+      add(c, 'back', '', function () {
+        if (V.idx === 0) return 'this is the first one.';
+        fold(); V.animate = true; V.wid = list[V.idx - 1].id;
+      }, 'the one before');
+    }
+    if (filed) {
+      add(c, 'due', 'day', function (arg) {
+        if (!arg) return 'due when? try: due fri';
+        var due = low(arg) === 'none' ? null : RE.parseDate(arg);
+        if (low(arg) !== 'none' && !due) return 'not sure which day "' + arg + '" is. try: due fri';
+        if (w.kind === 'due' && (!due || due > RE.today())) leaving(t, list);   // it is no longer due today
+        V.lastId = t.id;
+        V.was = { text: due ? 'due ' + dayLabel(due) + '.' : 'no due date now.', undo: true };
+        RE.setDue(t.id, due);
+      }, function (arg) {
+        if (!arg) return null;
+        if (low(arg) === 'none') return 'take the due date off';
+        var due = RE.parseDate(arg);
+        return due ? 'due ' + dayLabel(due) : null;
+      }, { none: true, lead: 'which day:', tpl: 'or +3, 24 dec' });
+    }
+    add(c, 'move', 'bucket', function (arg) {
+      if (!arg) return 'move it where? try: move ' + low(RE.buckets()[0].name);
+      var to = bucketOrNull(arg);
+      if (!to) return 'no bucket called "' + arg + '".';
+      if (filed && to.id === t.bucketId) return 'it is already in ' + low(to.name) + '.';
+      if (w.kind === 'bucket') leaving(t, list);
+      V.lastId = t.id; V.worked = true;
+      if (w.kind === 'one') { V.walk = { kind: 'bucket', id: to.id }; V.wid = t.id; V.past = false; V.animate = true; fold(); }
+      V.was = { text: 'moved to ' + low(to.name) + '.', undo: true };
+      RE.triage(t.id, to.id, t.due);
+    }, function (arg) {
+      var to = arg ? bucketOrNull(arg) : null;
+      return to ? 'move to ' + low(to.name) : null;
+    }, { lead: 'where to:', skip: filed ? low(RE.bucket(t.bucketId).name) : '' });
+    add(c, 'bin', '', function () {
+      leaving(t, list); V.was = { text: 'binned.', undo: true }; RE.trash(t.id);
+    }, 'throw it away');
+    readWords(c, t);
+    general(c);
+    c.def = w.kind === 'one' ? '' : 'next';
+    c.example = filed ? 'done' : 'reply';
+    c.hint = function () {
+      var it = [H('reply', { g: V.drafts[t.id] ? 'draft' : '' })];
+      if (filed) it.push(H('done'), H('due'));
+      it.push(H('move'));
+      if (w.kind !== 'one') {
+        it.push(H('next', { sep: true }));
+        if (V.idx > 0) it.push(H('back'));
+      }
+      readHints(it, true);
+      it.push(H('home', { right: true }), H('help', { right: true }));
+      return it;
+    };
+  };
+
+  screens.reply = function (c) {
+    var t = RE.thread(V.threadId);
+    c.thread = t;
+    c.say = 'reply to ' + firstName(t.from.name) + '.';
+    c.thing = emailHtml(t);
+    c.hint = function () {
+      return [H('send', { act: 'send', g: SEND_KEY }), H('back', { act: 'back', g: 'esc, the draft is kept' })];
+    };
+  };
+
+  screens.sent = function (c) {
+    var t = RE.thread(V.sent.threadId), who = firstName(t.from.name);
+    c.say = 'sent. wait for the reply, done, or keep?';
+    add(c, 'wait', '', function () { answerSent('wait'); }, 'front and centre when ' + who + ' writes back', { stay: true });
+    add(c, 'done', '', function () { answerSent('done'); }, 'nothing more to do', { stay: true });
+    add(c, 'keep', '', function () { answerSent('keep'); }, whereIs(t), { stay: true });
+    general(c);       // anything else means keep, and then that
+    c.example = 'wait';
+    c.hint = function () { return [H('wait'), H('done'), H('keep'), H('help', { right: true })]; };
+  };
+
+  screens.waiting = function (c) {
+    var ws = RE.waiting(), pages = Math.ceil(ws.length / PER);
+    add(c, 'wait', 'text', runWait, function (arg) {
+      var w = parseWait(arg);
+      return w.who ? 'wait on ' + w.who + (w.note ? ', about ' + w.note : '') : null;
+    }, { also: ['wait for'], tpl: 'who, then about what if you like: wait for jules about the quote' });
+    if (!ws.length) {
+      c.say = 'not waiting on anyone.';
+      general(c);
+      c.example = 'wait for jules';
+      c.hint = function () { return [H('wait for'), H('home', { right: true }), H('help', { right: true })]; };
+      return;
+    }
+    V.wpage = clamp(V.wpage, 0, pages - 1);
+    var shown = ws.slice(V.wpage * PER, (V.wpage + 1) * PER), all = RE.scope() === 'all';
+    c.say = 'waiting on ' + ws.length + '.';
+    if (pages > 1) c.right = 'page ' + (V.wpage + 1) + ' of ' + pages;
+    c.thing = cardsHtml(shown, -1, 'wcard', function (w) {
+      return '<span class="who">' + esc(w.who) + '</span><span class="sub">' + esc(w.note) + '</span>' +
+        '<span class="st">' + esc(sinceText(w.createdAt) + (all ? ' · ' + low(RE.accountOf(w).short) : '')) + '</span>';
+    });
+    function pickWait(arg) {      // -> the wait a number or a name means, or null
+      var a = low(arg.trim());
+      if (/^\d+$/.test(a)) return +a >= 1 && +a <= shown.length ? shown[+a - 1] : null;
+      return a ? firstOrNull(ws, function (w) { return low(w.who).indexOf(a) !== -1; }) : null;
+    }
+    add(c, 'stop', 'pick', function (arg) {
+      if (!arg) return 'stop waiting on whom? try: stop 1';
+      var w = pickWait(arg);
+      if (!w) return 'not waiting on anyone like "' + arg + '".';
+      V.was = { text: 'stopped waiting on ' + low(w.who) + '.', undo: true };
+      RE.removeWaiting(w.id);
+    }, function (arg) {
+      var w = arg ? pickWait(arg) : null;
+      return w ? 'stop waiting on ' + low(w.who) : null;
+    }, { lead: 'which one:', tpl: 'or a name', picks: shown.map(function (w, i) { return String(i + 1); }) });
+    if (pages > 1) {
+      add(c, 'next', '', function () { if (V.wpage >= pages - 1) return 'that is all of them.'; V.wpage++; V.animate = true; }, 'the next page');
+      add(c, 'back', '', function () { if (V.wpage === 0) return 'this is the first page.'; V.wpage--; V.animate = true; }, 'the page before');
+    }
+    general(c);
+    c.example = 'wait for jules';
+    c.hint = function () {
+      var it = [H('wait for'), H('stop')];
+      if (pages > 1) it.push(H('next', { sep: true }), H('back'));
+      it.push(H('home', { right: true }), H('help', { right: true }));
+      return it;
+    };
+  };
+
+  screens.find = function (c) {
+    var hits = V.hits.map(function (id) { return RE.thread(id); }), all = RE.scope() === 'all';
+    V.fsel = clamp(V.fsel, 0, hits.length - 1);
+    c.say = (V.many ? 'the newest ' + hits.length : hits.length + ' found') + '. which one?';
+    c.thing = cardsHtml(hits, V.fsel, 'card', function (t) {
+      var where = t.status === 'inbox' ? 'new' : t.status === 'bucket'
+        ? 'in ' + low(RE.bucket(t.bucketId).name) + (t.due ? ', ' + dueSay(t.due) : '') : t.status;
+      return '<span class="who">' + esc(t.from.name) + '</span><span class="sub">' + esc(t.subject || '(no subject)') + '</span>' +
+        '<span class="st">' + esc(where + (all ? ' · ' + low(RE.accountOf(t).short) : '')) + '</span>';
+    });
+    hits.forEach(function (t, i) {
+      add(c, String(i + 1), '', function () { openThread(t); }, 'the one from ' + firstName(t.from.name));
+    });
+    general(c);
+    c.def = String(V.fsel + 1);
+    c.example = '1';
+    c.hint = function () {
+      return hits.map(function (t, i) { return H(String(i + 1)); }).concat([H('find', { sep: true, g: 'something else' }), H('home', { right: true }), H('help', { right: true })]);
+    };
+  };
+
+  /** The takeover: mail you were waiting on is here. It wants one of three words. */
+  function arrivalScreen(c, a) {
+    var t = a.thread, fresh = t.status === 'inbox', more = RE.arrived().length - 1;
+    c.big = true; c.thread = t;
+    c.say = firstName(a.wait.who) + ' wrote back.';
+    if (more) c.right = more + ' more after this';
+    c.thing = emailHtml(t);
+    add(c, 'reply', '', function () { startReply(t.id, a.wait.id); }, V.drafts[t.id] ? 'carry on with your draft' : 'write back now');
+    if (fresh) {
+      add(c, 'sort', '', function () { startSort(t.id); RE.ackArrival(a.wait.id); }, 'choose a bucket for it');
+    }
+    add(c, 'ok', '', function () {
+      fold(); V.animate = true; V.was = { text: 'ok. ' + whereIs(t) + '.', undo: true };
+      RE.ackArrival(a.wait.id);
+    }, 'seen. ' + whereIs(t));
+    readWords(c, t);
+    add(c, 'account', 'acct', runAccount, function (arg) {
+      var x = arg ? accountOrNull(arg) : null;
+      return arg ? (x ? 'switch to ' + accountWord(x) : null) : 'show the accounts';
+    }, { lead: 'or one of:' });
+    add(c, 'undo', '', undoIt, function () { return RE.canUndo() ? 'take back: ' + low(RE.undoLabel()) : 'nothing to take back'; });
+    add(c, 'theme', '', toggleTheme, 'light or dark');
+    add(c, 'help', '', function () { V.help = true; V.animate = true; }, 'what you can say');
+    c.example = 'ok';
+    c.nope = 'this one first. try: reply' + (fresh ? ', sort' : '') + ' or ok';
+    c.hint = function () {
+      var it = [H('reply', { g: V.drafts[t.id] ? 'draft' : '' })];
+      if (fresh) it.push(H('sort'));
+      it.push(H('ok'));
+      readHints(it, true);
+      it.push(H('help', { right: true }));
+      return it;
+    };
+  }
+
+  /** Help covers the thing: only the words that go somewhere work while it is up. */
+  function helpLayer(c) {
+    c.say = 'what you can say.'; c.right = ''; c.big = false; c.thread = null;
+    c.thing = helpHtml();
+    c.words = [];
+    add(c, 'ok', '', function () {}, 'back to where you were', { also: ['close'], stay: true });
+    general(c);
+    c.def = 'ok'; c.example = 'ok'; c.nope = '';
+    c.hint = function () { return [H('ok')]; };
+  }
+
+  /** The accounts column is open: an account's name is a word. */
+  function sideLayer(c) {
+    var list = accountList();
+    V.ssel = clamp(V.ssel, 0, list.length - 1);
+    c.say = 'which account?'; c.right = ''; c.big = false; c.dim = true;
+    c.words = [];
+    list.forEach(function (x, i) {
+      var name = accountWord(x), what = x.id === 'all' ? 'every account together' : 'switch to ' + name;
+      add(c, name, '', function () { chooseAccount(x.id); }, what, { also: x.id === 'all' ? ['all'] : [] });
+      add(c, String(i), '', function () { chooseAccount(x.id); }, what);
+    });
+    general(c);
+    c.def = accountWord(list[V.ssel]);
+    c.example = accountWord(list[list.length - 1]); c.nope = '';
+    c.hint = function () {
+      return list.map(function (x, i) { return H(accountWord(x), { pri: i > 3 ? 1 : 0 }); }).concat([H('help', { right: true })]);
+    };
+  }
+
+  function build(a) {
+    var c = {
+      say: '', right: '', big: false, dim: false, thing: '', thread: null, arrival: a,
+      words: [], def: '', example: 'help', nope: '', hint: function () { return []; }
+    };
+    if (a) arrivalScreen(c, a); else screens[V.name](c);
+    if (V.help) helpLayer(c);
+    if (V.side) sideLayer(c);
+    return c;
+  }
+
+  // ───────── render ─────────
+  /** Bring a new element in. A second render can land mid-entrance: the new element picks the animation up where it was. */
+  function enter(el, now) {
+    if (!el || now - V.animAt >= IN_MS) return;
+    el.classList.add('in');
+    el.style.animationDelay = (V.animAt - now) + 'ms';
+  }
+
+  function render() {
+    var now = performance.now();
+    var a = arrival(), id = a ? a.wait.id : null;
+    if (id !== V.shown) {
+      if (id) { fold(); V.animate = true; }
+      V.shown = id;
+    }
+    C = build(a);
+    if (V.name === 'sort') V.qIds = queue().map(tid);
+    if (V.animate) V.animAt = now;
+
+    var sayHtml = '<p class="t' + (C.big ? ' big' : '') + '">' + esc(C.say) + '</p>' + (C.right ? '<span class="r">' + esc(C.right) + '</span>' : '');
+    if (sayHtml !== last.say) { sayEl.innerHTML = sayHtml; last.say = sayHtml; enter(sayEl.firstElementChild, now); }
+    var changed = C.thing !== last.thing;
+    if (changed) { thing.innerHTML = C.thing; last.thing = C.thing; enter(thing.firstElementChild, now); }
+    stage.classList.toggle('dim', C.dim);
+
+    renderSide();
+    var composing = V.name === 'reply' && !a;
+    if (composing !== last.composing) {
+      last.composing = composing;
+      field.hidden = composing; draft.hidden = !composing; rowEl.classList.toggle('compose', composing);
+      if (composing) { draft.value = V.drafts[V.threadId] || ''; sizeDraft(); }   // no draft yet is the normal case
+      focusLine();
+    }
+    measure(changed);
+    renderLine();
+    V.animate = false;
+  }
+
+  /**
+   * Things only the laid-out page can say: does the body run past its clamp, and where was it scrolled to.
+   * Runs after every render, and again when the window or the font changes.
+   */
+  function measure(changed) {
+    var txt = $('txt');
+    V.over = false;
+    if (!txt) return;
+    var ft = $('ft');
+    if (V.open) {
+      if (changed) {
+        if (V.jump) { V.scroll = Math.max(0, $('more').offsetTop - LINE); V.jump = false; }
+        txt.scrollTop = V.scroll;
+      }
+      updatePos();
+      return;
+    }
+    V.over = txt.scrollHeight > txt.clientHeight + 2;
+    txt.classList.toggle('over', V.over);
+    var n = +txt.dataset.rest, bits = [];
+    if (V.over) bits.push('continues below');
+    if (n) bits.push(fmt.count(n, 'earlier message'));
+    ft.hidden = !bits.length;
+    ft.textContent = bits.join(' · ');
+    ft.dataset.w = V.over ? 'open' : 'more';
+  }
+  function updatePos() {
+    var txt = $('txt'), ft = $('ft');
+    var max = txt.scrollHeight - txt.clientHeight;
+    ft.hidden = max <= 2;
+    ft.removeAttribute('data-w');
+    ft.textContent = max <= 2 ? '' : txt.scrollTop < 2 ? 'more below' : txt.scrollTop >= max - 2 ? 'the end' : Math.round(txt.scrollTop / max * 100) + '%';
+  }
+
+  function renderSide() {
+    side.innerHTML = '<div class="t">accounts</div>' + accountList().map(function (x, i) {
+      var n = x.counts.untriaged;
+      return '<button class="ac' + (x.active ? ' on' : '') + (V.side && i === V.ssel ? ' sel' : '') + '" tabindex="-1" data-act="acct" data-arg="' + esc(x.id) + '">' +
+        '<b>' + i + '</b><span class="l">' + esc(accountWord(x)) + '</span>' + (n ? '<span class="n">' + n + ' new</span>' : '') + '</button>';
+    }).join('');
+    side.classList.toggle('open', V.side);
+    document.body.classList.toggle('side', V.side);
+  }
+
+  // ───────── the line ─────────
+  function wordHtml(it) {
+    if (it.note) return '<span class="note' + (it.sep ? ' sep' : '') + '" data-pri="' + it.pri + '">' + esc(it.w) + '</span>';
+    return '<button class="w' + (it.sep ? ' sep' : '') + '" tabindex="-1" data-pri="' + it.pri + '" ' +
+      (it.act ? 'data-act="' + it.act + '"' : 'data-w="' + esc(it.line) + '"') + '>' +
+      esc(it.w) + (it.g ? '<i>' + esc(it.g) + '</i>' : '') + '</button>';
+  }
+  /** What enter would do with the line as it stands, and the words that could come next. Both can be clicked. */
+  function previewHtml(r) {
+    var p = typeof r.w.pre === 'function' ? r.w.pre(r.arg) : r.w.pre;
+    var h = p ? '<button class="pv" tabindex="-1" data-act="run"><i>↵</i>' + esc(p) + '</button>' : '';
+    if (r.w.a && (!r.arg || !p)) {
+      var ch = choices(r.w);
+      if (ch.length) {
+        h += '<span class="note' + (p ? ' sep' : '') + '">' + esc(p ? r.w.lead : r.w.lead.replace(/^or /, '')) + '</span>' + ch.map(function (w, i) {
+          return wordHtml(H(w, { line: r.w.n + ' ' + w, pri: i > 3 ? 2 : 0 }));
+        }).join('');
+      }
+      if (r.w.tpl) h += '<span class="note' + (p && !ch.length ? ' sep' : '') + '" data-pri="1">' + esc(r.w.tpl) + '</span>';
+    }
+    return h;
+  }
+
+  /** The faint completion: what tab would finish, or on an empty line what enter would run. */
+  function ghostText() {
+    var v = inp.value;
+    if (V.name === 'reply') return '';
+    if (inp.selectionStart !== v.length || inp.selectionEnd !== v.length) return '';
+    if (v === '') return V.msg ? '' : C.def;
+    if (/^\s|\s$/.test(v)) return '';
+    var r = parseLine(v, C.words);
+    if (!r) return '';
+    if (!r.arg) return r.name.slice(r.head.length);
+    var a = low(r.arg);
+    var hit = firstOrNull(argWords(r.w), function (o) { return o.indexOf(a) === 0 && o !== a; });
+    return hit ? hit.slice(a.length) : '';
+  }
+
+  /** The caret and the faint completion are drawn over the input, which keeps the real text, selection and focus. */
+  function drawMirror() {
+    var v = inp.value, s = inp.selectionStart, e = inp.selectionEnd;
+    var h = '<div style="transform:translateX(' + -inp.scrollLeft + 'px)">';
+    if (s !== e) {
+      h += esc(v);            // a selection: the input's own highlight shows through
+    } else {
+      var onGhost = s === v.length && ghost !== '';
+      var under = s < v.length ? v[s] : onGhost ? ghost[0] : ' ';
+      h += esc(v.slice(0, s)) + '<span class="caret' + (onGhost ? ' gh' : '') + '">' + (under === ' ' ? '&nbsp;' : esc(under)) + '</span>' +
+        esc(v.slice(s + 1)) + (onGhost ? '<span class="ghost">' + esc(ghost.slice(1)) + '</span>' : '');
+    }
+    mirror.innerHTML = h + '</div>';
+  }
+  function redrawCaret() { ghost = ghostText(); drawMirror(); }
+
+  function renderLine() {
+    whoEl.textContent = low(RE.account().short);
+    wasEl.innerHTML = V.was
+      ? '<span>' + esc(V.was.text) + '</span>' + (V.was.undo ? '<button tabindex="-1" data-w="undo">undo: ' + UNDO_KEY + '</button>' : '')
+      : '';
+    redrawCaret();
+    var left = '', right = '';
+    if (V.msg) {
+      left = '<span class="say">' + esc(V.msg) + '</span>';
+    } else if (V.name === 'reply' || inp.value.trim() === '') {
+      C.hint().forEach(function (it) { if (it.right) right += wordHtml(it); else left += wordHtml(it); });
+    } else {
+      var r = parseLine(inp.value, C.words);
+      if (r) left = previewHtml(r);
+    }
+    under.innerHTML = '<div class="l">' + left + '</div><div class="r">' + right + '</div>';
+    fitUnder();
+  }
+  /** One line, always. When it will not fit, the least important entries step aside (help lists them all). */
+  function fitUnder() {
+    var l = under.firstElementChild;
+    var order = [].slice.call(l.querySelectorAll('[data-pri]')).map(function (el, i) { return { el: el, pri: +el.dataset.pri, i: i }; })
+      .filter(function (x) { return x.pri > 0; })
+      .sort(function (x, y) { return y.pri - x.pri || y.i - x.i; });
+    for (var i = 0; i < order.length && l.scrollWidth > l.clientWidth + 1; i++) order[i].el.hidden = true;
+  }
+
+  function focusLine() {
+    var f = V.name === 'reply' && !draft.hidden ? draft : inp;
+    if (document.activeElement !== f) f.focus();
+  }
+  function setLine(text) {
+    inp.value = text;
+    inp.setSelectionRange(text.length, text.length);
+    V.msg = ''; V.hi = -1; V.pick = null;
+    render();
+    focusLine();
+  }
+  function sayUnder(msg) { V.msg = msg; renderLine(); }
+
+  /** Run a line. Not understood, or cannot be done: one calm sentence, and the line stays to be fixed. */
+  function run(text, quietly) {
+    var line = text.trim();
+    if (V.name === 'reply') return;
+    if (!line) { runEmpty(); return; }
+    var r = parseLine(line, C.words);
+    if (!r) { sayUnder(C.nope || 'not sure what that means. try: ' + C.example); return; }
+    var was = { value: inp.value, help: V.help, side: V.side, msg: V.msg };
+    inp.value = ''; V.msg = ''; V.hi = -1; V.pick = null;      // set before the word runs: an RE action re-renders at once
+    if (V.help && r.w.n !== 'help') { V.help = false; V.animate = true; }
+    if (V.side) V.side = false;
+    if (V.sent && !r.w.stay) settle();
+    var no = r.w.run(r.arg);
+    if (typeof no === 'string') {
+      inp.value = was.value; V.help = was.help; V.side = was.side; V.msg = no;
+      render();
+      return;
+    }
+    if (!quietly && r.w.n !== '.') {
+      var canon = r.w.n + (r.arg ? ' ' + r.arg : '');
+      if (V.hist[V.hist.length - 1] !== canon) V.hist.push(canon);
+    }
+    render();
+  }
+  /** Enter on an empty line: take the faint suggestion. With none, open the email a little further. */
+  function runEmpty() {
+    if (V.msg) { V.msg = ''; renderLine(); return; }
+    if (C.def) { run(C.def, true); return; }
+    if (!C.thread) return;
+    if (!V.open && V.over) run('open', true);
+    else if (!V.more) run('more', true);
+  }
+  /** A word was clicked: type it. If nothing more can follow, that is the whole line, so run it. */
+  function typeWord(line) {
+    var r = parseLine(line, C.words);
+    if (r && r.w.a && !r.arg) setLine(line + ' ');
+    else run(line);
+  }
+  function acceptGhost() {
+    var v = inp.value + ghost;
+    var r = parseLine(v, C.words);
+    if (r && !r.arg && r.w.a) v += ' ';
+    setLine(v);
+  }
+  function histMove(d) {
+    var n = V.hist.length, i = clamp(V.hi + d, -1, n - 1);
+    if (i === V.hi) return;
+    V.hi = i;
+    inp.value = i === -1 ? '' : V.hist[n - 1 - i];
+    inp.setSelectionRange(inp.value.length, inp.value.length);
+    V.msg = ''; V.pick = null;
+    render();
+  }
+
+  // ───────── moving around ─────────
+  /** Leave whatever is on screen: every navigation starts here. */
+  function leave() {
+    settle();
+    fold();
+    V.pick = null; V.past = false; V.worked = false; V.was = null; V.help = false;
+    V.skipped = {}; V.lastSkip = null; V.pin = null; V.cur = null;
+    V.animate = true;
+  }
+  function goHome() { leave(); V.name = 'home'; }
+  function showBuckets() { leave(); V.name = 'home'; V.pick = 0; }
+  function startSort(pin) { leave(); V.name = 'sort'; V.did = 0; V.pin = pin; V.cur = pin; }
+  function openWalk(walk, wid) { leave(); V.name = 'walk'; V.walk = walk; V.idx = 0; V.wid = wid; }
+  function openWaiting() { leave(); V.name = 'waiting'; V.wpage = 0; }
+  function openThread(t) {
+    if (t.status === 'inbox') startSort(t.id);
+    else if (t.status === 'bucket') openWalk({ kind: 'bucket', id: t.bucketId }, t.id);
+    else openWalk({ kind: 'one', id: t.id, closed: false }, t.id);
+  }
+
+  function openIt() {
+    var t = C.thread;
+    V.open = true; V.scroll = 0;
+    if (t.unread) RE.markRead(t.id);
+  }
+  function moreIt() {
+    var t = C.thread;
+    V.open = true; V.more = true; V.jump = true;
+    if (t.unread) RE.markRead(t.id);
+  }
+  /** Page through an open body. Before it is open, the first press opens it. */
+  function scrollText(dir) {
+    var txt = $('txt');
+    if (!txt) return;
+    if (!V.open) { if (V.over && dir > 0) run('open', true); return; }
+    txt.scrollTop = Math.max(0, txt.scrollTop + dir * (txt.clientHeight - 2 * LINE));
+  }
+
+  // ───────── sorting, and going through a bucket ─────────
+  /** The email being sorted is about to leave the pile. */
+  function sorted(t) {
+    V.did++; V.lastId = t.id; V.lastSkip = null; V.animate = true;
+    fold();
+  }
+  /** The email on screen is about to leave the list being gone through. */
+  function leaving(t, list) {
+    V.lastId = t.id; V.worked = true; V.animate = true;
+    fold();
+    if (V.walk.kind === 'one') V.walk.closed = true;
+    else if (V.idx === list.length - 1 && list.length > 1) V.past = true;   // it was the last one: that is the end, not a jump back
+    V.wid = null;
+  }
+
+  // ───────── waiting, find, buckets, accounts ─────────
+  function parseWait(arg) {
+    var m = /^(.*?)\s+about\s+(.+)$/i.exec(arg);
+    return m ? { who: m[1].trim(), note: m[2].trim() } : { who: arg.trim(), note: '' };
+  }
+  function runWait(arg) {
+    var w = parseWait(arg);
+    if (!w.who) return 'wait for whom? try: wait for jules about the quote';
+    if (V.name === 'waiting') V.wpage = Math.floor(RE.waiting().length / PER);   // the new one is last: show its page
+    V.was = { text: 'waiting on ' + low(w.who) + (w.note ? ', about ' + low(w.note) : '') + '.', undo: true };
+    V.animate = V.name === 'waiting';
+    RE.addWaiting({ who: w.who, note: w.note });
+  }
+  function runFind(arg) {
+    if (!arg) return 'find what? a name, or a few words from the subject.';
+    var hits = RE.find(arg, PER + 1);
+    if (!hits.length) return 'nothing found for "' + arg + '".';
+    if (hits.length === 1) { openThread(hits[0]); return; }
+    leave();
+    V.name = 'find'; V.q = arg; V.many = hits.length > PER; V.hits = hits.slice(0, PER).map(tid); V.fsel = 0;
+  }
+  function runNewBucket(arg) {
+    var name = arg.trim();
+    if (!name) return 'what should it be called? try: new bucket taxes';
+    if (name.length > NAME_MAX) return 'a shorter name, please: ' + NAME_MAX + ' letters at most.';
+    if (RE.buckets().some(function (b) { return low(b.name) === low(name); })) return 'there is already a bucket called ' + low(name) + '.';
+    if (TAKEN.indexOf(low(name)) !== -1 || /^[\d.]+$/.test(name)) return '"' + low(name) + '" already means something here. try another name.';
+    V.was = { text: 'new bucket: ' + low(name) + '.', undo: true };
+    RE.addBucket(name);
+  }
+  function runAccount(arg) {
+    if (!arg) { toggleSide(true); return; }
+    var x = accountOrNull(arg);
+    if (!x) return 'no account like "' + arg + '". try: account ' + accountWord(RE.accounts()[0]);
+    chooseAccount(x.id);
+  }
+  var sideTimer = null;
+  function toggleSide(open) {
+    clearTimeout(sideTimer);
+    V.side = open; V.sideHover = false; V.msg = '';
+    if (open) V.ssel = accountList().map(function (x) { return x.active; }).indexOf(true);
+  }
+  function chooseAccount(id) {
+    clearTimeout(sideTimer);
+    leave();
+    V.name = 'home'; V.side = false;
+    RE.setAccount(id);       // the account event re-renders
+  }
+  function toggleTheme() {
+    var next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    RE.store.set(THEME_KEY, next);
+  }
+
+  // ───────── reply ─────────
+  function startReply(threadId, ackId) {
+    V.from = V.name; V.name = 'reply'; V.threadId = threadId; V.ackOnSend = ackId;
+    V.msg = ''; V.was = null; V.animate = true;
+    fold();
+  }
+  function cancelReply() {
+    var kept = !!V.drafts[V.threadId];
+    V.name = V.from; V.ackOnSend = null; V.msg = ''; V.animate = true;
+    V.was = kept ? { text: 'draft kept. say reply to carry on.', undo: false } : null;
+    render();
+  }
+  function sizeDraft() {
+    draft.style.height = 'auto';
+    draft.style.height = clamp(draft.scrollHeight, 4 * LINE, 9 * LINE) + 'px';
+  }
+  /** Send, then ask what now. The reply is recorded at once; the answer may fold it into one bigger step. */
+  function send() {
+    var text = draft.value.trim(), id = V.threadId, ack = V.ackOnSend;
+    if (!text) { sayUnder('nothing written yet.'); return; }
+    V.sent = { threadId: id, text: text, ack: ack };
+    delete V.drafts[id];
+    V.name = 'sent'; V.ackOnSend = null; V.msg = ''; V.was = null; V.animate = true;
+    if (ack) RE.batch('Reply sent', function () { RE.reply(id, text); RE.ackArrival(ack); });
+    else RE.reply(id, text);
+  }
+  /** The question was left unanswered: the reply is sent, and the email stays where it is. */
+  function settle() {
+    if (!V.sent) return;
+    V.sent = null; V.name = V.from;
+  }
+  function answerSent(how) {
+    var s = V.sent, t = RE.thread(s.threadId), id = t.id;
+    var name = shortName(t.from.name), stays = whereIs(t);
+    V.sent = null; V.name = V.from; V.lastId = id; V.animate = true;
+    if (how === 'keep') {
+      V.lastSent = { label: 'Reply sent', threadId: id, text: s.text };
+      V.was = { text: 'sent. ' + stays + '.', undo: true };
+      return;       // the reply is already its own undo step
+    }
+    // Sending and the answer are one act, so they become one undo step: take the send back quietly, then do it all together.
+    if (RE.undoLabel() !== 'Reply sent') throw new Error('prompt: expected the reply on top of the undo stack, found ' + RE.undoLabel());
+    var label = how === 'wait' ? 'Sent, waiting on ' + name : 'Sent and done';
+    if (V.name === 'walk' && V.wid === id) leaving(RE.thread(id), walkList());
+    V.lastSent = { label: label, threadId: id, text: s.text };
+    V.was = { text: how === 'wait' ? 'sent. waiting on ' + low(name) + '.' : 'sent and done.', undo: true };
+    V.quiet = true;
+    try { RE.undo(); } finally { V.quiet = false; }
+    RE.batch(label, function () {
+      RE.reply(id, s.text);
+      if (s.ack) RE.ackArrival(s.ack);
+      if (how === 'wait') RE.waitOnThread(id);
+      RE.done(id);
+    });
+  }
+
+  // ───────── undo ─────────
+  function undoIt() {
+    if (V.sent) {           // still at "what now?": un-send, and hand the words back
+      var s = V.sent;
+      V.sent = null; V.name = 'reply'; V.threadId = s.threadId; V.ackOnSend = s.ack; V.drafts[s.threadId] = s.text;
+      V.was = { text: 'not sent. your reply is back.', undo: false };
+      V.animate = true;
+      V.quiet = true;
+      try { RE.undo(); } finally { V.quiet = false; }
+      return;
+    }
+    if (V.lastSkip) {
+      delete V.skipped[V.lastSkip];
+      V.cur = V.lastSkip; V.lastSkip = null; V.animate = true;
+      V.was = { text: 'back in front of you.', undo: false };
+      fold();
+      return;
+    }
+    if (!RE.canUndo()) return 'nothing to take back.';
+    RE.undo();              // the undo event re-renders
+  }
+
+  // ───────── events ─────────
+  var acts = {
+    who: function () { toggleSide(!V.side); render(); },
+    acct: function (id) { chooseAccount(id); },
+    card: function (i) { run(String(+i + 1)); },
+    wcard: function (i) { setLine('stop ' + (+i + 1)); },
+    run: function () { run(inp.value); },
+    send: send,
+    back: cancelReply
+  };
+
+  // A click never takes the caret away from the line. Only the text of an email can be selected.
+  document.addEventListener('mousedown', function (e) {
+    var t = e.target;
+    if (!t.closest || t === inp || t === draft || t.id === 're-demo') return;
+    if (t.closest('.bd') || t.closest('.hd') || t.closest('.help')) return;
+    e.preventDefault();
+  });
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t.closest || t.id === 're-demo') return;
+    var selecting = !!t.closest('.mail') && String(window.getSelection()) !== '';
+    var w = t.closest('[data-w]'), el = t.closest('[data-act]');
+    if (w) typeWord(w.dataset.w);
+    else if (el) acts[el.dataset.act](el.dataset.arg);
+    else if (t.closest('.mail') && !selecting && !V.open && V.over && V.name !== 'reply') run('open', true);
+    if (!selecting) focusLine();
+  });
+
+  inp.addEventListener('input', function () {
+    V.msg = ''; V.hi = -1; V.pick = null;
+    render();
+  });
+  inp.addEventListener('keydown', function (e) {
+    if (e.isComposing) return;
+    var v = inp.value, empty = v === '', mod = e.metaKey || e.ctrlKey;
+    if (e.key === 'Enter') { e.preventDefault(); run(v); return; }
+    if (e.key === 'Tab') {
+      // Tab finishes the faint word. With nothing to finish it is left alone, to move focus as it always does.
+      if (!e.shiftKey && !mod && !e.altKey && ghost) { e.preventDefault(); acceptGhost(); }
+      return;
+    }
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'z' && empty) {
+      e.preventDefault();
+      var no = undoIt();
+      if (typeof no === 'string') sayUnder(no); else render();
+      return;
+    }
+    if (mod || e.altKey) return;
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (V.side) moveSide(-1); else if (!moveGrid(0, -1)) histMove(1);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (V.side) moveSide(1); else if (V.hi >= 0) histMove(-1); else moveGrid(0, 1);
+    } else if (empty && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      sideways(e.key === 'ArrowRight' ? 1 : -1);
+    } else if (empty && e.key === ' ') {
+      e.preventDefault();          // a line never starts with a space: on an empty line, space pages an open email
+      scrollText(e.shiftKey ? -1 : 1);
+    } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+      e.preventDefault();
+      scrollText(e.key === 'PageDown' ? 1 : -1);
+    }
+  });
+  // The caret is drawn by hand, so it follows the real one.
+  document.addEventListener('selectionchange', function () { if (document.activeElement === inp) redrawCaret(); });
+  inp.addEventListener('scroll', drawMirror);
+
+  draft.addEventListener('input', function () {
+    if (draft.value) V.drafts[V.threadId] = draft.value; else delete V.drafts[V.threadId];
+    V.msg = '';
+    sizeDraft();
+    measure(false);
+    renderLine();
+  });
+  draft.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
+  });
+
+  /** Arrows on the squares: left and right walk them in order; up and down move by a row once one is picked. */
+  function moveGrid(dx, dy) {
+    if (V.name !== 'home' || C.arrival || V.help || !thing.querySelector('.sqs')) return false;
+    var n = RE.buckets().length, cols = gridCols(n + 1), i = V.pick;
+    if (dy < 0) {
+      if (i === null || i - cols < 0) return false;      // nothing above: up means earlier lines
+      i -= cols;
+    } else if (dy > 0) {
+      i = i === null ? 0 : i + cols < n ? i + cols : i;
+    } else {
+      i = i === null ? (dx > 0 ? 0 : n - 1) : (i + dx + n) % n;
+    }
+    V.pick = i; V.msg = '';
+    render();
+    return true;
+  }
+  function moveSide(d) {
+    var n = accountList().length;
+    V.ssel = (V.ssel + d + n) % n;
+    render();
+  }
+  /** Left and right on an empty line: the squares, the cards, or the next and previous email. */
+  function sideways(d) {
+    if (V.side || V.help || C.arrival) return;
+    if (V.name === 'home') moveGrid(d, 0);
+    else if (V.name === 'find') { V.fsel = (V.fsel + d + V.hits.length) % V.hits.length; render(); }
+    else if (V.name === 'waiting' && firstOrNull(C.words, function (w) { return w.n === 'next'; })) run(d > 0 ? 'next' : 'back', true);
+    else if (V.name === 'walk' && C.thread && V.walk.kind !== 'one') run(d > 0 ? 'next' : 'back', true);
+  }
+
+  /** Esc: clear the line, else close what is open, else step back. */
+  function escape() {
+    if (V.name === 'reply' && !C.arrival) { cancelReply(); return; }
+    if (inp.value !== '' || V.msg) { inp.value = ''; V.msg = ''; V.hi = -1; render(); return; }
+    if (V.side) { toggleSide(false); render(); return; }
+    if (V.help) { V.help = false; V.animate = true; render(); return; }
+    if (C.arrival) { if (V.open) { fold(); render(); } else run('ok', true); return; }
+    if (V.pick !== null) { V.pick = null; render(); return; }
+    if (V.open) { fold(); render(); return; }
+    if (V.name === 'sent') { run('keep', true); return; }
+    if (V.name !== 'home') { goHome(); render(); }
+  }
+
+  RE.keys(function (key, e) {
+    if (key === 'Escape') { escape(); return true; }
+    // From here on the key was pressed outside the line (after a click on the page, say).
+    if (e.target && e.target.id === 're-demo') return;
+    if (key === 'mod+z') {
+      var no = undoIt();
+      if (typeof no === 'string') sayUnder(no); else render();
+      return true;
+    }
+    if (key.indexOf('mod+') === 0 || key.indexOf('alt+') === 0) return;   // copy and friends stay with the browser
+    focusLine();                                                          // the character that follows lands in the line
+    if (key === 'Enter' && V.name !== 'reply') { run(inp.value); return true; }
+  });
+
+  thing.addEventListener('scroll', function (e) {
+    if (e.target.id !== 'txt' || !V.open) return;
+    V.scroll = e.target.scrollTop;
+    updatePos();
+  }, true);
+  // Scrolling down on an email that continues opens it: the mouse's way of saying "open".
+  thing.addEventListener('wheel', function (e) {
+    if (e.deltaY > 8 && !V.open && V.over && V.name !== 'reply' && e.target.closest && e.target.closest('.mail')) run('open', true);
+  }, { passive: true });
+
+  // The accounts column: push the mouse against the left edge and it slides in.
+  $('edge').addEventListener('mouseenter', function () {
+    if (V.side) return;
+    toggleSide(true); V.sideHover = true;
+    render();
+  });
+  side.addEventListener('mouseenter', function () { clearTimeout(sideTimer); });
+  side.addEventListener('mouseleave', function () {
+    if (!V.sideHover) return;
+    sideTimer = setTimeout(function () { toggleSide(false); render(); }, 280);
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (V.side && !side.contains(e.target) && !lineEl.contains(e.target)) { toggleSide(false); render(); }
+  });
+
+  window.addEventListener('focus', focusLine);
+  window.addEventListener('resize', function () { measure(false); renderLine(); });
+  document.fonts.ready.then(function () { measure(false); renderLine(); });   // the web font changes what fits
+
+  RE.on(function (evt) {
+    if (V.quiet) return;
+    if (evt.type === 'undo') {
+      var text = 'took back: ' + low(evt.label) + '.';
+      if (V.lastSent && V.lastSent.label === evt.label) {       // an un-sent reply gets its words back
+        V.drafts[V.lastSent.threadId] = V.lastSent.text;
+        text += ' your reply is kept as a draft.';
+        V.lastSent = null;
+      }
+      V.was = { text: text, undo: false };
+      V.animate = true;
+      fold();
+      if (V.name === 'sort') {
+        // whatever came back into the pile goes back under the cursor
+        var back = queue().filter(function (t) { return V.qIds.indexOf(t.id) === -1; });
+        if (back.length) V.cur = back[0].id;
+      } else if (V.name === 'walk') {
+        var w = V.walk;
+        if (w.kind === 'bucket' && !RE.buckets().some(function (b) { return b.id === w.id; })) V.name = 'home';   // the bucket itself was taken back
+        else {
+          if (w.kind === 'one') w.closed = false;
+          if (walkList().map(tid).indexOf(V.lastId) !== -1) { V.wid = V.lastId; V.past = false; }
+        }
+      }
+    }
+    render();
+  });
+
+  render();
+  focusLine();
+})();
+</script>
+</body>
+</html>

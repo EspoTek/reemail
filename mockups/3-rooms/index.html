@@ -1,0 +1,1564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reemail · Rooms</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
+<style>
+  /* Rooms: a printed poster that happens to be an inbox.
+     Two levels only: the board (flat colour blocks) and a room (you zoomed into a colour). */
+  :root {
+    --a: 40; --as: 10%;                                   /* account tint: hue + saturation */
+    --gut: hsl(var(--a) var(--as) 90%);                   /* gutters and the page */
+    --paper0: hsl(var(--a) var(--as) 96%);
+    --ink: hsl(var(--a) 16% 9%);
+    --stone: hsl(var(--a) 11% 76%);
+    --late: hsl(8 58% 40%);
+    --font: 'Archivo', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --r: 6px;
+    --gap: 8px;
+    --pad: 44px;                                           /* room padding; keeps the demo corner free */
+    --hh: 100px;                                           /* room header height */
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--gut); color: var(--ink);
+    font: 500 16px/1.45 var(--font);
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+    overflow: hidden; transition: background-color .4s;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; -webkit-user-select: none; user-select: none; }
+  input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+  kbd {
+    display: inline-block; font: 750 10.5px/1 var(--font); letter-spacing: .06em; text-transform: uppercase;
+    border: 1.5px solid currentColor; border-radius: 3px; padding: 3px 5px 2px; opacity: .5; white-space: nowrap;
+  }
+  [hidden] { display: none !important; }
+
+  /* ── themes: a block and the room you zoom into share one of these ── */
+  .t-hue {
+    --bg: hsl(var(--h) 56% var(--l)); --fg: hsl(var(--h) 62% 10%); --mut: hsl(var(--h) 42% 25%);
+    --tint: hsl(var(--h) 62% calc(var(--l) + 12%));
+    --paper: hsl(var(--h) 44% 96.5%); --pfg: hsl(var(--h) 45% 10%); --pmut: hsl(var(--h) 16% 40%); --rule: hsl(var(--h) 34% 89%);
+  }
+  .t-hue.pale { --bg: hsl(var(--h) 32% 86%); --fg: hsl(var(--h) 22% 41%); --mut: hsl(var(--h) 20% 38%); --tint: hsl(var(--h) 34% 91%); }
+  .t-ink {
+    --bg: var(--ink); --fg: hsl(var(--a) 30% 94%); --mut: hsl(var(--a) 10% 62%);
+    --tint: hsl(var(--a) 12% 19%);
+    --paper: hsl(var(--a) 30% 96.5%); --pfg: hsl(var(--a) 16% 9%); --pmut: hsl(var(--a) 9% 40%); --rule: hsl(var(--a) 18% 88%);
+  }
+  .t-ink.pale { --bg: hsl(var(--a) var(--as) 84%); --fg: hsl(var(--a) 13% 39%); --mut: hsl(var(--a) 12% 36%); --tint: hsl(var(--a) var(--as) 90%); }
+  .t-stone {
+    --bg: var(--stone); --fg: hsl(var(--a) 16% 10%); --mut: hsl(var(--a) 10% 30%);
+    --tint: hsl(var(--a) 12% 85%);
+    --paper: hsl(var(--a) 30% 96.5%); --pfg: hsl(var(--a) 16% 9%); --pmut: hsl(var(--a) 9% 40%); --rule: hsl(var(--a) 18% 88%);
+  }
+  .t-stone.pale { --bg: hsl(var(--a) var(--as) 85%); --fg: hsl(var(--a) 12% 40%); --mut: hsl(var(--a) 12% 36%); --tint: hsl(var(--a) var(--as) 91%); }
+  .t-accent {
+    --bg: hsl(233 74% 50%); --fg: hsl(50 70% 96%); --mut: hsl(233 90% 88%);
+    --tint: hsl(233 74% 61%);
+    --paper: hsl(50 55% 96.5%); --pfg: hsl(233 55% 11%); --pmut: hsl(233 14% 40%); --rule: hsl(233 30% 89%);
+  }
+
+  /* ── the board ── */
+  #board { position: fixed; inset: var(--gap) var(--gap) var(--gap) 30px; display: flex; gap: var(--gap); }
+  .grp { display: flex; gap: var(--gap); flex: 1 1 0; min-width: 0; min-height: 0; transition: flex-grow .5s var(--ease); }
+  .grp.col { flex-direction: column; }
+  .blk {
+    display: block; position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden;
+    container-type: size; border-radius: var(--r); background: var(--bg); color: var(--fg);
+    transition: flex-grow .5s var(--ease), background-color .35s, color .35s, transform .18s var(--ease);
+  }
+  #board.settled .grp, #board.settled .blk { transition: none; }
+  button.blk:hover { filter: brightness(1.035) saturate(1.06); }
+  button.blk:active { transform: scale(.992); }
+  .blk:focus-visible { outline-offset: -7px; }
+  .blk .nm {
+    position: absolute; left: 20px; top: 15px; white-space: nowrap;
+    font-weight: 860; font-stretch: 88%; letter-spacing: -.05em; line-height: .86;
+    font-size: min(calc((100cqw - 40px) / (.6 * var(--n))), 38cqh, 190px);
+  }
+  .blk .ct {
+    position: absolute; left: 21px; bottom: 16px; white-space: nowrap;
+    font-weight: 760; font-size: clamp(14px, 1.3vw, 19px); line-height: 1; letter-spacing: -.01em; opacity: .82;
+  }
+  .blk.new.busy .nm { font-size: min(calc((100cqw - 40px) / (.6 * var(--n))), 17cqh, 150px); }
+  .blk .big {
+    position: absolute; left: 14px; bottom: -.02em; white-space: nowrap;
+    font-weight: 900; font-stretch: 84%; letter-spacing: -.065em; line-height: .78;
+    font-size: min(calc((100cqw - 34px) / (.58 * var(--d))), 60cqh);
+  }
+  .blk.add { background: none; color: hsl(var(--a) 12% 46%); }
+  .blk.add .addb { position: absolute; inset: 0; border-radius: var(--r); border: 2px solid hsl(var(--a) var(--as) 80%); transition: border-color .2s, color .2s; }
+  .blk.add .addb span { position: absolute; left: 14px; top: 4px; font-weight: 500; font-size: min(60cqw, 64px); line-height: 1; }
+  .blk.add .addb:hover { border-color: hsl(var(--a) 12% 46%); color: var(--ink); }
+  .blk.add.naming { background: var(--paper0); color: var(--ink); }
+  .blk.add input {
+    position: absolute; left: 0; top: 0; width: 100%; padding: 15px 18px 6px; border: 0; outline: 0; background: none;
+    font-weight: 860; font-stretch: 88%; letter-spacing: -.045em; font-size: min(15cqw, 44px); line-height: 1;
+  }
+  .blk.add input::placeholder { color: hsl(var(--a) 10% 66%); }
+  .blk.add .hint { position: absolute; left: 20px; bottom: 16px; font-weight: 700; font-size: 12px; letter-spacing: .04em; opacity: .55; white-space: nowrap; }
+
+  /* the left margin: where you are, in very small type */
+  #rail { position: fixed; left: 0; top: 0; bottom: 0; width: 30px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 12px 0 10px; }
+  #rail button {
+    writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap;
+    font-weight: 760; font-size: 10.5px; line-height: 1; letter-spacing: .16em; text-transform: uppercase;
+    color: hsl(var(--a) 14% 38%); padding: 8px 4px; border-radius: 3px; display: flex; align-items: center; gap: 8px;
+  }
+  #rail button:hover { color: var(--ink); }
+  #rail .mark i { width: 9px; height: 9px; flex: none; background: hsl(var(--a) 46% 40%); border-radius: 1px; }
+  #rail .rk { opacity: .7; }
+
+  /* ── a room ── */
+  #room { position: fixed; inset: 0; z-index: 10; color: var(--fg); }
+  .zbg { position: absolute; inset: 0; background: var(--bg); transform-origin: 0 0; transition: background-color .45s; }
+  .zin { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 0 var(--pad) var(--pad); }
+  .ghost { position: fixed; z-index: 11; pointer-events: none; margin: 0; background: none !important; transition: none !important; }
+
+  .rh { flex: none; height: var(--hh); display: flex; align-items: center; gap: 22px; min-width: 0; }
+  .back { flex: none; display: inline-flex; align-items: center; gap: 10px; margin-left: -10px; padding: 9px 10px; border-radius: 4px; font-weight: 760; font-size: 14px; color: var(--mut); transition: background-color .15s, color .15s; }
+  .back:hover { color: var(--fg); background: var(--tint); }
+  .gl { display: grid; grid-template-columns: 9px 6px; grid-template-rows: 7px 6px; gap: 2px; }
+  .gl b { background: currentColor; border-radius: 1px; }
+  .gl b:first-child { grid-row: span 2; }
+  .rt { margin: 0; min-width: 0; font-weight: 880; font-stretch: 88%; font-size: clamp(44px, 4.7vw, 70px); letter-spacing: -.052em; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 .06em .08em 0; }
+  .rq { margin-left: auto; flex: none; font-weight: 700; font-size: 14px; letter-spacing: .02em; color: var(--mut); }
+  .eyebrow { margin: 0; font-weight: 780; font-size: 12.5px; line-height: 1.2; letter-spacing: .15em; text-transform: uppercase; color: var(--mut); }
+  .quiet { font-weight: 720; font-size: 14px; color: var(--mut); padding: 8px 10px; margin-left: -10px; border-radius: 4px; display: inline-flex; align-items: center; gap: 9px; align-self: flex-start; }
+  .quiet:hover { color: var(--fg); background: var(--tint); }
+
+  /* three cards, never a list */
+  .deck { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 14px; align-items: center; padding: 0 34px; }
+  .deck.under, .pager.under, .edge.under { visibility: hidden; }
+  .card {
+    width: 100%; aspect-ratio: 4 / 5; max-height: 100%; min-height: 0; overflow: hidden;
+    display: flex; flex-direction: column; padding: 26px 28px 22px; border-radius: var(--r);
+    background: var(--paper); color: var(--pfg); transition: transform .2s var(--ease);
+  }
+  .card:hover { transform: scale(1.018); }
+  .card:active { transform: scale(.99); }
+  .card .who { display: block; flex: none; font-weight: 780; font-size: 13.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--pmut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .sj {
+    flex: none; margin-top: 14px; font-weight: 860; font-stretch: 90%; font-size: clamp(23px, 2.35vw, 36px); line-height: 1.03; letter-spacing: -.035em;
+    overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-bottom: .1em;
+  }
+  .card .sn { flex: none; margin-top: 12px; font-weight: 450; font-size: clamp(15px, 1.2vw, 17px); line-height: 1.42; color: var(--pmut); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .card .cf { margin-top: auto; padding-top: 14px; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+  .due { display: inline-block; font-weight: 780; font-size: 13px; line-height: 1; letter-spacing: .01em; padding: 7px 10px 6px; border-radius: 4px; border: 2px solid currentColor; white-space: nowrap; }
+  .due.today { background: var(--pfg); border-color: var(--pfg); color: var(--paper); }
+  .due.late { color: var(--late); }
+  .pager { flex: none; height: 46px; display: flex; align-items: center; justify-content: center; gap: 9px; }
+  .pager button { width: 26px; height: 26px; display: grid; place-items: center; }
+  .pager button i { width: 10px; height: 10px; border-radius: 2px; background: var(--fg); opacity: .28; transition: transform .2s var(--ease), opacity .2s; }
+  .pager button:hover i { opacity: .6; }
+  .pager button.on i { opacity: 1; transform: scale(1.5); }
+  .edge { position: absolute; top: var(--hh); bottom: calc(var(--pad) + 46px); width: calc(var(--pad) + 26px); display: grid; place-items: center; font-weight: 300; font-size: 54px; line-height: 1; color: var(--fg); opacity: .4; transition: opacity .15s, transform .2s var(--ease); }
+  .edge:hover { opacity: 1; transform: scale(1.2); }
+  .edge.prev { left: 0; } .edge.next { right: 0; }
+
+  /* the reading view: a card opened in place */
+  .reader { position: absolute; left: var(--pad); right: var(--pad); top: var(--hh); bottom: var(--pad); display: grid; grid-template-columns: minmax(0, 1fr) 226px; gap: 12px; }
+  .reader.wide { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 20px; }
+  .reader.full { grid-template-columns: minmax(0, 1fr); }
+  .paper { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); color: var(--pfg); border-radius: var(--r); }
+  .ph { flex: none; padding: 28px 36px 14px; }
+  .from { font-weight: 780; font-size: 13.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--pmut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .subj { margin: 11px 0 0; font-weight: 860; font-stretch: 90%; font-size: clamp(25px, 2.5vw, 38px); line-height: 1.04; letter-spacing: -.035em; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-bottom: .1em; }
+  .subj.all { display: block; }
+  .subj.one { -webkit-line-clamp: 1; }
+  .ph .due { margin-top: 14px; }
+  .scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 6px 36px 14px; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+  .scroll:focus-visible { outline: none; }
+  .body { font-weight: 450; font-size: clamp(16px, 1.22vw, 18px); line-height: 1.58; max-width: 70ch; }
+  .body p { margin: 0 0 .85em; overflow-wrap: anywhere; }
+  .pf { flex: none; padding: 9px 26px 12px; border-top: 2px solid var(--rule); }
+  .disc { display: inline-flex; align-items: center; gap: 10px; font-weight: 720; font-size: 14px; padding: 8px 10px; border-radius: 4px; color: var(--pmut); }
+  .disc:hover { color: var(--pfg); background: var(--rule); }
+  .more { margin-top: 28px; padding-top: 22px; border-top: 2px solid var(--rule); }
+  .more h3 { margin: 0 0 12px; font-weight: 780; font-size: 12.5px; letter-spacing: .15em; text-transform: uppercase; color: var(--pmut); }
+  .more dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 18px; margin: 0 0 26px; font-size: 14.5px; }
+  .more dt { font-weight: 720; color: var(--pmut); }
+  .more dd { margin: 0; overflow-wrap: anywhere; }
+  .msg { margin-bottom: 24px; }
+  .msg .by { font-weight: 760; font-size: 14px; margin-bottom: 7px; }
+  .msg .body { font-size: 15.5px; color: var(--pmut); }
+
+  .side { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; min-height: 0; }
+  .act { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; padding: 15px 18px 14px; border-radius: var(--r); background: var(--tint); color: var(--fg); transition: transform .18s var(--ease); }
+  .act b { font-weight: 860; font-stretch: 90%; font-size: clamp(22px, 2.15vw, 31px); letter-spacing: -.04em; line-height: 1; }
+  .act kbd { align-self: flex-start; }
+  .act.go { flex-grow: 1.5; background: var(--fg); color: var(--bg); }
+  .act .lo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 12.5px; letter-spacing: .02em; color: var(--mut); white-space: nowrap; }
+  .reader .side .act.send { flex: 0 0 38%; }
+  .reader .side .act.send + .act { flex: 0 0 19%; }
+  .act:hover { transform: scale(1.025); }
+  .act:active { transform: scale(.985); }
+  .side .quiet { flex: none; margin-left: 0; padding-left: 16px; }
+
+  /* the board in miniature */
+  .mini { flex: none; display: flex; gap: 5px; width: 100%; aspect-ratio: var(--bar, 1.6); max-height: 100%; min-height: 0; }
+  .mini .grp { gap: 5px; transition: none; }
+  .sw { display: block; position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; container-type: size; border-radius: 4px; background: var(--bg); color: var(--fg); transition: transform .18s var(--ease); }
+  button.sw:hover { transform: scale(1.045); z-index: 1; }
+  button.sw:active { transform: scale(.98); }
+  .sw .nm { position: absolute; left: 10px; top: 9px; white-space: nowrap; font-weight: 860; font-stretch: 88%; letter-spacing: -.04em; line-height: .9; font-size: min(calc((100cqw - 20px) / (.6 * var(--n))), 34cqh, 34px); }
+  .sw .k { position: absolute; left: 10px; bottom: 8px; font-weight: 780; font-size: 12px; line-height: 1; letter-spacing: .04em; opacity: .7; }
+  .sw.here, .sw.off { background: none; border: 2px solid var(--line, currentColor); color: var(--mut); }
+  .sw.here .k { text-transform: uppercase; letter-spacing: .14em; font-size: 10.5px; }
+  .sw.off { opacity: .32; }
+  .sw.gap { background: none; border: 2px solid currentColor; color: var(--mut); opacity: .16; }
+
+  /* by when? */
+  .when { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 22px 22px 16px; border-radius: var(--r); background: var(--bg); color: var(--fg); }
+  .when h3 { margin: 2px 0 6px; font-weight: 880; font-stretch: 88%; font-size: clamp(38px, 4vw, 60px); letter-spacing: -.052em; line-height: .88; }
+  .reader .when { padding: 0; }
+  .opts { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(58px, 1fr); gap: 6px; }
+  .opt { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding: 13px 15px 12px; border-radius: 4px; background: var(--paper); color: var(--pfg); min-height: 0; overflow: hidden; transition: transform .18s var(--ease); }
+  .opt:hover { transform: scale(1.02); z-index: 1; }
+  .opt b { font-weight: 860; font-stretch: 90%; font-size: clamp(19px, 1.8vw, 26px); letter-spacing: -.035em; line-height: 1; white-space: nowrap; }
+  .opt .lo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13px; color: var(--pmut); white-space: nowrap; }
+  .opt.none { grid-column: span 2; background: var(--fg); color: var(--bg); }
+  .opt.none .lo { color: inherit; }
+  .opt:last-child:nth-child(even) { grid-column: span 2; }
+
+  /* the New room: one email, and the board in miniature */
+  .sort { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); grid-template-rows: minmax(0, 1fr); gap: 24px; }
+  .sort .paper { height: 100%; }
+  .sort .right { display: flex; flex-direction: column; gap: 12px; min-height: 0; max-height: 100%; height: 100%; }
+  .sort .right .eyebrow { padding-top: 2px; }
+  .minor { flex: 1 1 0; min-height: 64px; max-height: 128px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .minor button { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 13px 14px 12px; border-radius: 4px; background: var(--tint); color: var(--fg); font-weight: 860; font-stretch: 90%; font-size: clamp(20px, 1.9vw, 27px); letter-spacing: -.035em; line-height: 1; transition: transform .18s var(--ease); }
+  .minor button:hover { transform: scale(1.03); }
+
+  /* composer, and what next */
+  .compose .ph { padding-bottom: 4px; }
+  .compose .re { margin-top: 8px; font-size: 14.5px; color: var(--pmut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .compose textarea { flex: 1; min-height: 0; width: 100%; border: 0; outline: 0; resize: none; background: none; padding: 16px 36px; font-weight: 450; font-size: 18px; line-height: 1.55; }
+  .compose textarea::placeholder { color: var(--pmut); opacity: .6; }
+  .quote { flex: none; margin: 0; padding: 12px 36px 16px; border-top: 2px solid var(--rule); font-size: 14px; line-height: 1.45; color: var(--pmut); }
+  .quote span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .sent { display: flex; flex-direction: column; min-height: 0; gap: 22px; padding-top: 14px; }
+  .sent h2 { margin: 0; font-weight: 900; font-stretch: 86%; font-size: clamp(64px, 9vw, 148px); letter-spacing: -.06em; line-height: .8; }
+  .sent h2 small { display: block; margin-top: 18px; font-weight: 700; font-stretch: 100%; font-size: 16px; letter-spacing: 0; line-height: 1.3; color: var(--mut); }
+  .three { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: var(--gap); }
+  .ch { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 22px 24px 20px; border-radius: var(--r); transition: transform .18s var(--ease); }
+  .ch:hover { transform: scale(1.015); }
+  .ch b { font-weight: 880; font-stretch: 88%; font-size: clamp(27px, 3.3vw, 52px); letter-spacing: -.05em; line-height: .92; overflow-wrap: anywhere; }
+  .ch .lo { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; font-weight: 560; font-size: 15px; line-height: 1.3; }
+  .ch.wait { background: var(--stone); color: var(--ink); }
+  .ch.done { background: var(--fg); color: var(--bg); }
+  .ch.keep { background: var(--tint); color: var(--fg); }
+
+  /* the Waiting room */
+  .wgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .wgrid.few { grid-template-rows: minmax(0, 62%); }
+  .wc { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 26px 30px 20px; border-radius: var(--r); background: var(--paper); color: var(--pfg); }
+  .wc .who { flex: none; font-weight: 880; font-stretch: 88%; font-size: clamp(30px, 3.7vw, 58px); letter-spacing: -.05em; line-height: .94; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-bottom: .1em; }
+  .wc .about { flex: none; margin-top: 10px; font-weight: 500; font-size: clamp(16px, 1.5vw, 21px); line-height: 1.3; color: var(--pmut); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .wc .foot { margin-top: auto; padding-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 700; font-size: 13.5px; color: var(--pmut); }
+  .wc .stop { font-weight: 720; padding: 8px 10px; margin: -8px -10px -8px 0; border-radius: 4px; opacity: .75; white-space: nowrap; }
+  .wc .stop:hover { opacity: 1; color: var(--pfg); background: var(--rule); }
+  .wadd { position: relative; background: none; border: 2px solid var(--fg); color: var(--fg); transition: transform .2s var(--ease), background-color .2s; }
+  .wadd:hover { background: var(--tint); transform: scale(1.01); }
+  .wadd .plus { font-weight: 300; font-size: clamp(90px, 13vw, 190px); line-height: .62; margin-left: -.05em; }
+  .wadd .lbl { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; font-weight: 860; font-stretch: 90%; font-size: clamp(22px, 2.3vw, 34px); letter-spacing: -.04em; line-height: 1; }
+  .wform { padding-top: 20px; }
+  .wform input { width: 100%; border: 0; outline: 0; background: none; padding: 0; min-width: 0; }
+  .wform .fwho { font-weight: 880; font-stretch: 88%; font-size: clamp(26px, 3vw, 46px); letter-spacing: -.05em; line-height: 1.1; }
+  .wform .fnote { margin-top: 8px; font-weight: 500; font-size: clamp(16px, 1.5vw, 21px); line-height: 1.4; }
+  .wform input::placeholder { color: var(--pmut); opacity: .55; }
+  .cta { display: inline-flex; align-items: center; gap: 12px; padding: 14px 18px 13px; border-radius: 4px; background: var(--pfg); color: var(--paper); font-weight: 820; font-stretch: 92%; font-size: 17px; letter-spacing: -.02em; line-height: 1; transition: transform .18s var(--ease), opacity .2s; }
+  .cta:hover { transform: scale(1.03); }
+  .cta[disabled] { opacity: .28; pointer-events: none; }
+
+  /* the end of a room */
+  .end { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; padding-bottom: 8px; }
+  .end h2 { margin: 0; font-weight: 900; font-stretch: 86%; font-size: clamp(60px, 10.5vw, 176px); letter-spacing: -.06em; line-height: .82; }
+  .end p { margin: 22px 0 0; font-weight: 600; font-size: 18px; color: var(--mut); }
+  .end .row { margin-top: 26px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .end .cta { background: var(--fg); color: var(--bg); font-size: 19px; padding: 17px 20px 16px; }
+  .end .cta.alt { background: var(--tint); color: var(--fg); }
+
+  /* ── arrival: the whole screen, in a colour nothing else uses ── */
+  #take { position: fixed; inset: 0; z-index: 20; }
+  #take:empty { display: none; }
+  .tk { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 36px; padding: var(--pad); background: var(--bg); color: var(--fg); }
+  .tk .tl { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .tk h1 { margin: 20px 0 0; font-weight: 900; font-stretch: 86%; font-size: clamp(50px, 7.2vw, 118px); letter-spacing: -.06em; line-height: .84; overflow-wrap: anywhere; padding-bottom: .08em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+  .tk h1.mid { font-size: clamp(42px, 5.6vw, 92px); }
+  .tk h1.long { font-size: clamp(34px, 4.2vw, 68px); line-height: .9; }
+  .tk .tnote { margin: 18px 0 0; font-weight: 600; font-size: 15.5px; color: var(--mut); max-width: 34ch; }
+  .tk .row3 { margin-top: auto; flex: none; display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: var(--gap); height: clamp(104px, 17vh, 150px); }
+  .tk .row3.two { grid-template-columns: 1.6fr 1fr; }
+  .tk .act.go { flex-grow: 1; }
+  .tk .three { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1.25fr 1fr 1fr; }
+
+  /* ── accounts: a strip of colour chips, not there until reached for ── */
+  #strip { position: fixed; left: 0; top: 0; bottom: 0; width: 236px; z-index: 30; display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap); background: var(--ink); transform: translateX(-101%); visibility: hidden; transition: transform .3s var(--ease), visibility 0s .3s; }
+  #strip.open { transform: none; visibility: visible; transition: transform .3s var(--ease), visibility 0s; }
+  .chip { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; container-type: inline-size; display: flex; flex-direction: column; justify-content: space-between; padding: 16px 16px 13px; border-radius: var(--r); background: hsl(var(--h) 46% 40%); color: hsl(var(--h) 70% 96%); transition: transform .18s var(--ease); }
+  .chip.all { background: hsl(40 22% 93%); color: hsl(40 16% 9%); }
+  .chip:hover { transform: scale(1.02); }
+  .chip .cn { font-weight: 860; font-stretch: 88%; letter-spacing: -.04em; line-height: 1; white-space: nowrap; font-size: min(30px, calc((100cqw - 32px) / (.58 * var(--n)))); }
+  .chip .lo { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; font-weight: 740; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; }
+  .chip .lo span { display: inline-flex; align-items: center; gap: 7px; opacity: .8; }
+  .chip.on .lo span::before { content: ''; width: 9px; height: 9px; border-radius: 1px; background: currentColor; }
+
+  /* ── undo, said plainly ── */
+  .undo { position: fixed; right: 52px; bottom: 7px; z-index: 25; display: flex; align-items: center; gap: 4px; padding: 3px 3px 3px 13px; border-radius: 4px; background: hsl(40 22% 96%); color: hsl(40 16% 9%); border: 2px solid hsl(40 16% 9%); font-weight: 700; font-size: 13.5px; line-height: 1; white-space: nowrap; }
+  .undo .what { display: block; max-width: min(34ch, 40vw); overflow: hidden; text-overflow: ellipsis; padding: 6px 0 5px; }
+  .undo.said { padding: 3px 13px; }
+  .undo button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px 5px; border-radius: 2px; font-weight: 820; background: hsl(40 16% 9%); color: hsl(40 22% 96%); }
+
+  /* ── keys ── */
+  #help { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 40px; padding: var(--pad); background: var(--ink); color: hsl(var(--a) 30% 94%); --mut: hsl(var(--a) 10% 62%); --fg: hsl(var(--a) 30% 94%); }
+  #help .hl { display: flex; flex-direction: column; min-height: 0; }
+  #help h2 { margin: -.06em 0 0 -.03em; font-weight: 900; font-stretch: 86%; font-size: clamp(80px, 12.5vw, 200px); letter-spacing: -.065em; line-height: .8; }
+  #help .hl .mini { margin-top: auto; max-width: 420px; }
+  #help .sw.t-ink { border: 2px solid var(--mut); }
+  #help .hl .eyebrow { margin: 0 0 10px; }
+  #help .closeh { margin-top: 20px; font-weight: 650; font-size: 14px; color: var(--mut); }
+  .kgs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 44px; align-content: start; min-height: 0; overflow: auto; padding-top: 6px; }
+  .kg h3 { margin: 0 0 14px; font-weight: 780; font-size: 12.5px; letter-spacing: .15em; text-transform: uppercase; color: var(--mut); }
+  .kg dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 18px; align-items: baseline; }
+  .kg dt { white-space: nowrap; }
+  .kg dt kbd { opacity: .9; font-size: 13px; padding: 5px 7px 4px; }
+  .kg dd { margin: 0; font-weight: 780; font-stretch: 94%; font-size: clamp(18px, 1.75vw, 25px); line-height: 1.15; letter-spacing: -.025em; }
+
+  #date { position: fixed; left: 50%; top: 40%; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  @media (max-width: 1180px), (max-height: 760px) {
+    :root { --hh: 82px; }
+    .ph { padding: 22px 28px 12px; }
+    .scroll { padding: 4px 28px 12px; }
+    .pf { padding-left: 18px; }
+    .body { font-size: 16px; }
+    .compose textarea { padding: 14px 28px; font-size: 17px; }
+    .quote { padding: 10px 28px 14px; }
+    .reader { grid-template-columns: minmax(0, 1fr) 190px; }
+    .deck { padding: 0 26px; }
+    .card { padding: 22px 22px 18px; }
+    .wc { padding: 20px 24px 16px; }
+    .tk { gap: 28px; }
+    .when { padding: 18px 18px 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation-duration: .01ms !important; }
+    .card:hover, .act:hover, .opt:hover, .ch:hover, .chip:hover, button.sw:hover, .minor button:hover, .cta:hover, .wadd:hover, .edge:hover { transform: none; }
+  }
+</style>
+</head>
+<body>
+<div id="rail"></div>
+<main id="board" aria-label="The board"></main>
+<section id="room" hidden><div class="zbg"></div><div class="zin" id="roomIn"></div></section>
+<div id="take"></div>
+<aside id="strip" aria-label="Accounts"></aside>
+<div id="layer"></div>
+<input type="date" id="date" tabindex="-1" aria-hidden="true">
+
+<script src="../shared/seed.sample.js"></script>
+<script src="../shared/seed.local.js"></script>
+<script src="../shared/core.js"></script>
+<script src="../shared/demo.js"></script>
+<script>
+(function () {
+  'use strict';
+  RE.init({ mockup: 'rooms' });
+
+  var esc = RE.esc, fmt = RE.fmt;
+  function $(id) { return document.getElementById(id); }
+  var root = document.documentElement;
+  var board = $('board'), rail = $('rail'), roomEl = $('room'), roomIn = $('roomIn'),
+      takeEl = $('take'), strip = $('strip'), layer = $('layer'), datePick = $('date');
+  var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function still() { return motion.matches; }
+  var EASE = 'cubic-bezier(.2,.8,.2,1)';
+  var DUR = 350;
+  var MAX_ROOMS = 8;          // eight rooms is plenty: the "+" cell goes away after that
+  var UNDO_MS = 7000;
+
+  // Buckets where a date makes no sense are filed in one step.
+  function asksDate(bucketId) { return bucketId !== 'read' && bucketId !== 'keep'; }
+
+  var V = {
+    room: null,          // null (the board) | { kind: 'bucket', id } | { kind: 'new' } | { kind: 'waiting' }
+    busy: false,         // a zoom is running: ignore input until it lands
+    // a bucket room
+    page: 0,
+    openId: null,        // the card opened into the reading view
+    mode: 'read',        // read | move | date | reply | sent
+    details: false,      // earlier messages and details disclosed
+    // the New room
+    cur: null,           // the email on the table
+    pending: null,       // room chosen, asking "by when?"
+    skipped: {},
+    lastFiled: null,
+    // the Waiting room
+    wpage: 0, adding: false, who: '', note: '', wfocus: 'who',
+    // the board
+    naming: false, nameDraft: '',
+    // replies: drafts survive everything (arrivals, leaving the room, re-renders)
+    drafts: {}, sel: {}, lastSent: null,
+    // the arrival takeover
+    take: null,          // { id: waitId, mode: 'show' | 'reply' | 'sent' }
+    tdetails: false,
+    // reached-for things
+    side: false, help: false,
+    undoUntil: 0, said: null,
+    guardUntil: 0        // keys are swallowed until then (an arrival just covered what you were typing into)
+  };
+
+  // ───────────────────────── colour ─────────────────────────
+  // Blues and violets read darker than yellows at the same lightness; even them out a little.
+  function light(h) { return (h >= 200 && h < 300) ? 68 : (h >= 300 || h < 40) ? 66 : 61; }
+  function hueStyle(h) { return '--h:' + h + ';--l:' + light(h) + '%;'; }
+  function roomTheme(room) {
+    if (room.kind === 'bucket') {
+      var b = RE.bucket(room.id);
+      return { cls: 't-hue' + (b.count ? '' : ' pale'), style: hueStyle(b.hue) };
+    }
+    if (room.kind === 'new') return { cls: 't-ink' + (RE.untriaged().length ? '' : ' pale'), style: '' };
+    return { cls: 't-stone' + (RE.waiting().length ? '' : ' pale'), style: '' };
+  }
+
+  // ───────────────────────── the board's shape ─────────────────────────
+  // One tree drives both the home board and every miniature of it, so a colour is always in the same place.
+  var TEMPLATES = {
+    5: { rows: [[4, 3], [3, 3, 3]], h: [6, 5] },
+    6: { rows: [[4, 3], [3, 4], [3, 3]], h: [5, 4, 4] },
+    7: { rows: [[4, 3], [3, 3, 3], [3, 3]], h: [5, 4, 4] },
+    8: { rows: [[4, 3, 3], [3, 3, 4], [4, 3]], h: [5, 4, 4] }
+  };
+  function template(n) {
+    if (TEMPLATES[n]) return TEMPLATES[n];
+    var rows = [], h = [];
+    for (var i = 0; i < n; i += 3) { rows.push([3, 3, 3].slice(0, Math.min(3, n - i))); h.push(4); }
+    if (!rows.length) { rows.push([]); h.push(4); }
+    return { rows: rows, h: h };
+  }
+  function spec(naming) {
+    var bs = RE.buckets(), n = bs.length, T = template(n);
+    var busy = RE.untriaged().length > 0;
+    var i = 0;
+    var rows = T.rows.map(function (ws, r) {
+      var hot = false;
+      var kids = ws.map(function (w) {
+        var b = bs[i], idx = i++;
+        var due = b.dueToday + b.overdue;
+        if (due) hot = true;
+        // something due today earns a slightly larger cell
+        return { key: 'b:' + b.id, type: 'bucket', flex: due ? w * 1.22 : w, b: b, idx: idx };
+      });
+      return { key: 'row' + r, dir: 'row', flex: T.h[r] * (hot ? 1.1 : 1), kids: kids };
+    });
+    if (n < MAX_ROOMS) rows[rows.length - 1].kids.push({ key: 'add', type: 'add', flex: naming ? 3 : 1.35 });
+    return [
+      { key: 'left', dir: 'col', flex: busy ? 5 : 2.3, kids: [
+        { key: 'new', type: 'new', flex: busy ? 7 : 2, busy: busy },
+        { key: 'waiting', type: 'waiting', flex: 3 }
+      ] },
+      { key: 'right', dir: 'col', flex: busy ? 7 : 9.7, kids: rows }
+    ];
+  }
+  function nm(name) { return '<span class="nm" style="--n:' + Math.max(name.length, 3.4) + '">' + esc(name) + '</span>'; }
+
+  function cellView(sp) {
+    if (sp.type === 'bucket') {
+      var b = sp.b, due = b.dueToday + b.overdue;
+      var ct = due ? due + (b.overdue ? ' due' : ' today') : (b.count ? String(b.count) : '');
+      return {
+        tag: 'button', cls: 'blk t-hue' + (b.count ? '' : ' pale'), style: hueStyle(b.hue), kind: 'bucket', id: b.id,
+        label: b.name + (b.count ? ', ' + fmt.count(b.count, 'email') : ', empty') + (due ? ', ' + ct : ''),
+        html: nm(b.name) + (ct ? '<span class="ct">' + esc(ct) + '</span>' : '')
+      };
+    }
+    if (sp.type === 'new') {
+      var s = RE.summary();
+      if (sp.busy) {
+        return {
+          tag: 'button', cls: 'blk new busy t-ink', style: '', kind: 'new', id: '', label: 'New, ' + fmt.count(s.untriaged, 'email'),
+          html: nm('New') + '<span class="big" style="--d:' + Math.max(String(s.untriaged).length, 2) + '">' + s.untriaged + '</span>'
+        };
+      }
+      return {
+        tag: 'button', cls: 'blk new t-ink pale', style: '', kind: 'new', id: '', label: 'New, nothing new',
+        html: nm('New') + '<span class="ct">' + (s.dueToday + s.overdue ? 'nothing new' : 'all clear') + '</span>'
+      };
+    }
+    if (sp.type === 'waiting') {
+      var w = RE.waiting().length;
+      return {
+        tag: 'button', cls: 'blk t-stone' + (w ? '' : ' pale'), style: '', kind: 'waiting', id: '', label: 'Waiting' + (w ? ', on ' + w : ''),
+        html: nm('Waiting') + (w ? '<span class="ct">' + w + '</span>' : '')
+      };
+    }
+    return V.naming
+      ? { tag: 'div', cls: 'blk add naming', style: '', html: '<input id="nb" maxlength="14" placeholder="Name it" autocomplete="off" aria-label="Name the new room"><span class="hint">↵ add · esc</span>' }
+      : { tag: 'div', cls: 'blk add', style: '', html: '<button class="addb" data-act="name-room" aria-label="Add a room" title="Add a room (+)"><span>+</span></button>' };
+  }
+
+  /** Keyed sync, so blocks keep their identity and can grow and shrink instead of blinking. */
+  function syncNodes(parent, specs) {
+    var have = {};
+    Array.prototype.forEach.call(parent.children, function (el) { have[el.dataset.key] = el; });
+    var prev = null;
+    specs.forEach(function (sp) {
+      var view = sp.kids ? null : cellView(sp);
+      var tag = sp.kids ? 'DIV' : view.tag.toUpperCase();
+      var el = have[sp.key];
+      if (el && el.tagName !== tag) { el.remove(); el = null; }
+      if (!el) { el = document.createElement(tag); el.dataset.key = sp.key; }
+      delete have[sp.key];
+      var want = prev ? prev.nextSibling : parent.firstChild;
+      if (el !== want) parent.insertBefore(el, want);
+      if (sp.kids) {
+        el.className = 'grp ' + sp.dir;
+        el.style.flexGrow = sp.flex;
+        syncNodes(el, sp.kids);
+      } else {
+        el.className = view.cls;
+        el.style.cssText = view.style + 'flex-grow:' + sp.flex;
+        if (view.kind) { el.dataset.act = 'room'; el.dataset.kind = view.kind; el.dataset.id = view.id; el.setAttribute('aria-label', view.label); }
+        if (el._html !== view.html) { el.innerHTML = view.html; el._html = view.html; }
+      }
+      prev = el;
+    });
+    Object.keys(have).forEach(function (k) { have[k].remove(); });
+  }
+
+  /** The same board, small. mode: 'sort' (New room) | 'move' (an open card) | 'keys' (the ? overlay). */
+  function miniHtml(mode) {
+    function node(x) {
+      var st = 'flex-grow:' + x.flex + ';';
+      if (x.kids) return '<div class="grp ' + x.dir + '" style="' + st + '">' + x.kids.map(node).join('') + '</div>';
+      if (x.type === 'bucket') {
+        if (mode === 'move' && x.b.id === V.room.id) {
+          return '<div class="sw here" style="' + st + '">' + nm(x.b.name) + '<span class="k">here</span></div>';
+        }
+        var inner = nm(x.b.name) + '<span class="k">' + (x.idx + 1) + '</span>';
+        return mode === 'keys'
+          ? '<div class="sw t-hue" style="' + st + hueStyle(x.b.hue) + '">' + inner + '</div>'
+          : '<button class="sw t-hue" data-act="pick" data-id="' + esc(x.b.id) + '" style="' + st + hueStyle(x.b.hue) + '" aria-label="' + esc(x.b.name) + '">' + inner + '</button>';
+      }
+      if (x.type === 'new') {
+        if (mode === 'move') return '<button class="sw t-ink" data-act="pick" data-id="@new" style="' + st + '" aria-label="Back to New">' + nm('New') + '<span class="k">N</span></button>';
+        if (mode === 'keys') return '<div class="sw t-ink" style="' + st + '">' + nm('New') + '<span class="k">N</span></div>';
+        return '<div class="sw here" style="' + st + '">' + nm('New') + '<span class="k">here</span></div>';
+      }
+      if (x.type === 'waiting') {
+        return mode === 'keys'
+          ? '<div class="sw t-stone" style="' + st + '">' + nm('Waiting') + '<span class="k">W</span></div>'
+          : '<div class="sw off" style="' + st + '"></div>';
+      }
+      return '<div class="sw gap" style="' + st + '"></div>';
+    }
+    return '<div class="mini" id="mini">' + spec(false).map(node).join('') + '</div>';
+  }
+
+  // ───────────────────────── pieces shared by rooms ─────────────────────────
+  function head(title, quiet, escHere) {
+    return '<header class="rh">' +
+      '<button class="back" data-act="board" title="Back to the board">' +
+        '<i class="gl"><b></b><b></b><b></b></i><span>Board</span><kbd' + (escHere ? '' : ' style="visibility:hidden"') + '>esc</kbd></button>' +
+      '<h1 class="rt">' + esc(title) + '</h1>' +
+      (quiet ? '<span class="rq">' + esc(quiet) + '</span>' : '') + '</header>';
+  }
+  function endHtml(title, line, again) {
+    return '<div class="end"><h2>' + esc(title) + '</h2><p>' + esc(line) + '</p><div class="row">' +
+      '<button class="cta" data-act="board">Back to the board <kbd>↵</kbd></button>' +
+      (again ? '<button class="cta alt" data-act="again">' + esc(again) + '</button>' : '') + '</div></div>';
+  }
+  function dueChip(dateStr) {
+    var d = fmt.due(dateStr);
+    var text = d.days < -1 ? d.label : d.days === -1 ? 'Due yesterday' : d.days === 0 ? 'Due today' : d.days === 1 ? 'Due tomorrow' : 'Due ' + d.label;
+    return '<span class="due ' + d.tone + '">' + esc(text) + '</span>';
+  }
+  function leadOf(t) {
+    var theirs = t.messages.filter(function (m) { return !m.mine; });
+    return theirs.length ? theirs[theirs.length - 1] : t.messages[t.messages.length - 1];
+  }
+  function since(ms) {
+    var w = fmt.when(ms);
+    return w === 'now' ? 'just now' : /^\d+[mh]$/.test(w) ? 'for ' + w : 'since ' + (w === 'Yesterday' ? 'yesterday' : w);
+  }
+  function people(list) { return list.map(function (p) { return p.name && p.name !== p.email ? p.name + ' (' + p.email + ')' : p.email; }).join(', '); }
+
+  /** One email on paper: latest message first, everything else behind the disclosure. */
+  function paperHtml(t, o) {
+    var lead = leadOf(t);
+    var earlier = t.messages.filter(function (m) { return m !== lead; });
+    var h = '<article class="paper" id="' + o.id + '">' +
+      '<header class="ph"><div class="from">' + esc(t.from.name) + '</div>' +
+      '<h2 class="subj' + (o.details ? ' all' : '') + '" title="' + esc(t.subject) + '">' + esc(t.subject) + '</h2>' +
+      (o.due && t.due ? dueChip(t.due) : '') + '</header>' +
+      '<div class="scroll" data-keep="' + esc(o.id + ':' + t.id) + '" tabindex="0">' +
+      '<div class="body">' + RE.bodyHtml(lead.body) + '</div>';
+    if (o.details) {
+      h += '<section class="more"><h3>Details</h3><dl>' +
+        '<dt>From</dt><dd>' + esc(people([lead.from])) + '</dd>' +
+        '<dt>To</dt><dd>' + esc(people(lead.to)) + '</dd>' +
+        '<dt>Sent</dt><dd>' + esc(fmt.full(lead.date)) + '</dd>' +
+        (RE.scope() === 'all' ? '<dt>Account</dt><dd>' + esc(RE.accountOf(t).short) + '</dd>' : '') +
+        (t.attachments.length ? '<dt>Attached</dt><dd>' + esc(t.attachments.join(', ')) + '</dd>' : '') + '</dl>';
+      if (earlier.length) {
+        h += '<h3>Earlier</h3>' + earlier.slice().reverse().map(function (m) {
+          return '<div class="msg"><div class="by">' + esc(m.mine ? 'You' : m.from.name) + ' · ' + esc(fmt.full(m.date)) + '</div>' +
+            '<div class="body">' + RE.bodyHtml(m.body) + '</div></div>';
+        }).join('');
+      }
+      h += '</section>';
+    }
+    var label = o.details ? 'Hide details' : earlier.length ? 'Details and ' + fmt.count(earlier.length, 'earlier message') : 'Details';
+    return h + '</div><footer class="pf"><button class="disc" data-act="' + o.act + '">' + label + '<kbd>space</kbd></button></footer></article>';
+  }
+
+  function composeHtml(t, id) {
+    var lead = leadOf(t);
+    return '<article class="paper compose" id="' + (id === 'tdraft' ? 'tpaper' : 'paper') + '">' +
+      '<header class="ph"><div class="from">Reply</div><h2 class="subj one">To ' + esc(t.from.name) + '</h2>' +
+      '<div class="re">' + esc(t.subject) + '</div></header>' +
+      '<textarea class="draft" id="' + id + '" data-thread="' + esc(t.id) + '" placeholder="Write your reply" aria-label="Your reply"></textarea>' +
+      '<p class="quote"><span>' + esc(lead.mine ? 'You' : fmt.first(lead.from.name)) + ' wrote: ' + esc(lead.snippet) + '</span></p></article>';
+  }
+
+  function sentChoices(t, keepLabel, keepSub) {
+    return '<div class="three">' +
+      '<button class="ch wait" data-act="sent-wait"><b>Wait for ' + esc(fmt.first(t.from.name)) + '</b>' +
+        '<span class="lo"><span>Front and centre when they write back</span><kbd>W</kbd></span></button>' +
+      '<button class="ch done" data-act="sent-done"><b>Done</b><span class="lo"><span>Nothing more to do</span><kbd>E</kbd></span></button>' +
+      '<button class="ch keep" data-act="sent-keep"><b>' + esc(keepLabel) + '</b><span class="lo"><span>' + esc(keepSub) + '</span><kbd>K</kbd></span></button>' +
+      '</div>';
+  }
+
+  function whenHtml(b, title, noneSub) {
+    var h = '<section class="when t-hue" id="when" style="' + hueStyle(b.hue) + '">' +
+      '<p class="eyebrow">' + esc(title) + '</p><h3>By when?</h3><div class="opts">' +
+      '<button class="opt none" data-act="when" data-date=""><b>No date</b><span class="lo"><span>' + esc(noneSub || 'skip this') + '</span><kbd>↵</kbd></span></button>';
+    fmt.dueChoices().forEach(function (c, i) {
+      h += '<button class="opt" data-act="when" data-date="' + c.date + '"><b>' + esc(c.label) + '</b>' +
+        '<span class="lo"><span>' + esc(c.sub) + '</span><kbd>' + (i + 1) + '</kbd></span></button>';
+    });
+    return h + '<button class="opt" data-act="pick-day"><b>Pick a day</b><span class="lo"><span>any date</span><kbd>P</kbd></span></button>' +
+      '</div><button class="quiet" data-act="when-back">Back <kbd>esc</kbd></button></section>';
+  }
+
+  // ───────────────────────── rooms ─────────────────────────
+  var rooms = {};
+
+  rooms.bucket = function () {
+    var b = RE.bucket(V.room.id);
+    var list = RE.inBucket(b.id);
+    if (V.openId && V.mode !== 'sent' && !list.some(function (t) { return t.id === V.openId; })) { V.openId = null; V.mode = 'read'; }
+    var np = Math.max(1, Math.ceil(list.length / 3));
+    if (V.openId && V.mode !== 'sent') {
+      // a new date can reorder the room: stay on the page that holds the open card
+      var at = list.map(function (t) { return t.id; }).indexOf(V.openId);
+      V.page = Math.floor(at / 3);
+    }
+    V.page = Math.max(0, Math.min(V.page, np - 1));
+    var open = V.openId ? RE.thread(V.openId) : null;
+    var html = head(b.name, !open && np > 1 ? 'page ' + (V.page + 1) + ' of ' + np : '', !open);
+    if (!list.length && !open) return html + endHtml(b.name + ' is empty.', 'Nothing is left in this room.');
+
+    var under = open ? ' under' : '';
+    html += '<div class="deck' + under + '">' + list.slice(V.page * 3, V.page * 3 + 3).map(function (t, i) {
+      return '<button class="card" data-act="card" data-id="' + esc(t.id) + '">' +
+        '<span class="who">' + esc(t.from.name) + '</span>' +
+        '<span class="sj">' + esc(t.subject) + '</span>' +
+        '<span class="sn">' + esc(t.snippet) + '</span>' +
+        '<span class="cf">' + (t.due ? dueChip(t.due) : '<span></span>') + '<kbd>' + (i + 1) + '</kbd></span></button>';
+    }).join('') + '</div><nav class="pager' + under + '" aria-label="Pages">';
+    if (np > 1) {
+      for (var p = 0; p < np; p++) {
+        html += '<button data-act="goto" data-page="' + p + '"' + (p === V.page ? ' class="on" aria-current="true"' : '') +
+          ' aria-label="Page ' + (p + 1) + '"><i></i></button>';
+      }
+    }
+    html += '</nav>';
+    if (V.page > 0) html += '<button class="edge prev' + under + '" data-act="turn" data-dir="-1" aria-label="Previous page">‹</button>';
+    if (V.page < np - 1) html += '<button class="edge next' + under + '" data-act="turn" data-dir="1" aria-label="Next page">›</button>';
+    if (open) html += readerHtml(open, b);
+    return html;
+  };
+
+  function readerHtml(t, b) {
+    if (V.mode === 'sent') {
+      return '<div class="reader full"><div class="sent"><h2>Sent.<small>What now for this one? Any of these can be undone.</small></h2>' +
+        sentChoices(t, 'Keep it here', 'It stays in ' + b.name) + '</div></div>';
+    }
+    if (V.mode === 'reply') {
+      return '<div class="reader">' + composeHtml(t, 'draft') + '<div class="side">' +
+        '<button class="act go send" data-act="send"><b>Send</b><kbd>⌘ ↵</kbd></button>' +
+        '<button class="act" data-act="reply-back"><b>Back</b><span class="lo"><kbd>esc</kbd><span>draft kept</span></span></button></div></div>';
+    }
+    var paper = paperHtml(t, { id: 'paper', details: V.details, due: true, act: 'details' });
+    if (V.mode === 'move') {
+      return '<div class="reader wide">' + paper + '<div class="side"><p class="eyebrow">Move it to which room?</p>' +
+        miniHtml('move') + '<button class="quiet" data-act="mode-back">Back <kbd>esc</kbd></button></div></div>';
+    }
+    if (V.mode === 'date') {
+      return '<div class="reader wide">' + paper + '<div class="side">' + whenHtml(b, t.due ? 'Change the date' : 'Give it a date', t.due ? 'take the date off' : 'leave it without one') + '</div></div>';
+    }
+    return '<div class="reader">' + paper + '<div class="side">' +
+      '<button class="act go" data-act="reply"><b>Reply</b><kbd>R</kbd></button>' +
+      '<button class="act" data-act="done"><b>Done</b><kbd>E</kbd></button>' +
+      '<button class="act" data-act="date"><b>Date</b><kbd>D</kbd></button>' +
+      '<button class="act" data-act="move"><b>Move</b><kbd>M</kbd></button>' +
+      '<button class="quiet" data-act="close-card">Back <kbd>esc</kbd></button></div></div>';
+  }
+
+  function queue() { return RE.untriaged().filter(function (t) { return !V.skipped[t.id]; }); }
+  /** The email on the table. It stays put when new mail lands, so nothing jumps under your hands. */
+  function curThread() {
+    var q = queue();
+    if (!q.length) { V.cur = null; return null; }
+    var t = q.filter(function (x) { return x.id === V.cur; })[0];
+    if (!t) { t = q[0]; V.cur = t.id; }
+    return t;
+  }
+
+  rooms['new'] = function () {
+    var t = curThread();
+    if (!t) {
+      var skipped = RE.untriaged().length;
+      return head('New', '', true) + (skipped
+        ? endHtml('Sorted.', fmt.count(skipped, 'skipped email') + (skipped === 1 ? ' is' : ' are') + ' still here for later.', 'Go through the skipped')
+        : endHtml('That’s everything.', 'Nothing new is left.'));
+    }
+    var left = queue().length;
+    var html = head('New', left === 1 ? 'last one' : left + ' left', !V.pending) + '<div class="sort">' +
+      paperHtml(t, { id: 'paper', details: V.details, due: false, act: 'details' }) + '<div class="right">';
+    if (V.pending) {
+      html += whenHtml(RE.bucket(V.pending), 'Into ' + RE.bucket(V.pending).name);
+    } else {
+      html += '<p class="eyebrow">Send it to a room</p>' + miniHtml('sort') +
+        '<div class="minor">' +
+        '<button data-act="done">Done<kbd>E</kbd></button>' +
+        '<button data-act="skip">Skip<kbd>S</kbd></button>' +
+        '<button data-act="bin">Bin<kbd>⌫</kbd></button></div>';
+    }
+    return html + '</div></div>';
+  };
+
+  rooms.waiting = function () {
+    var ws = RE.waiting();
+    var np = Math.max(1, Math.ceil(ws.length / 3));
+    V.wpage = Math.max(0, Math.min(V.wpage, np - 1));
+    var shown = ws.slice(V.wpage * 3, V.wpage * 3 + 3);
+    var html = head('Waiting', np > 1 ? 'page ' + (V.wpage + 1) + ' of ' + np : (ws.length ? '' : 'on no one'), !V.adding);
+    html += '<div class="wgrid' + (shown.length < 2 ? ' few' : '') + '">';
+    html += V.adding
+      ? '<form class="wc wform" data-form="wait">' +
+          '<input class="fwho" id="who" placeholder="Who are you waiting on?" autocomplete="off" aria-label="Who are you waiting on?">' +
+          '<input class="fnote" id="note" placeholder="About what? (optional)" autocomplete="off" aria-label="About what? Optional">' +
+          '<div class="foot"><button class="cta" type="submit"' + (V.who.trim() ? '' : ' disabled') + '>Front and centre when it arrives <kbd>↵</kbd></button>' +
+          '<button class="stop" type="button" data-act="wait-cancel">Cancel</button></div></form>'
+      : '<button class="wc wadd" data-act="wait-add"><span class="plus">+</span>' +
+          '<span class="lbl"><span>Wait for someone</span><kbd>+</kbd></span></button>';
+    html += shown.map(function (w) {
+      return '<article class="wc"><div class="who">' + esc(w.who) + '</div>' +
+        (w.note ? '<div class="about">' + esc(w.note) + '</div>' : '') +
+        '<div class="foot"><span>' + esc(since(w.createdAt)) +
+          (RE.scope() === 'all' ? ' · ' + esc(RE.accountOf(w).short) : '') + '</span>' +
+        '<button class="stop" data-act="wait-stop" data-id="' + esc(w.id) + '">Stop waiting</button></div></article>';
+    }).join('') + '</div><nav class="pager" aria-label="Pages">';
+    if (np > 1) {
+      for (var p = 0; p < np; p++) {
+        html += '<button data-act="goto" data-page="' + p + '"' + (p === V.wpage ? ' class="on" aria-current="true"' : '') +
+          ' aria-label="Page ' + (p + 1) + '"><i></i></button>';
+      }
+    }
+    return html + '</nav>';
+  };
+
+  // ───────────────────────── the arrival takeover ─────────────────────────
+  /** The arrival on screen, or null. Keeps its place (and its reply) while more mail lands. */
+  function takeCur() {
+    var arr = RE.arrived();
+    if (!arr.length) { V.take = null; return null; }
+    var cur = V.take ? arr.filter(function (a) { return a.wait.id === V.take.id; })[0] : null;
+    if (!cur) { cur = arr[0]; V.take = { id: cur.wait.id, mode: 'show' }; V.tdetails = false; }
+    return cur;
+  }
+  function takeHtml(a) {
+    var t = a.thread, who = a.wait.who;
+    var more = RE.arrived().length - 1;
+    var size = who.length > 24 ? ' class="long"' : who.length > 13 ? ' class="mid"' : '';
+    if (V.take.mode === 'sent') {
+      return '<div class="tk t-accent"><div class="tl"><p class="eyebrow">Reply sent to ' + esc(fmt.first(t.from.name)) + '</p>' +
+        '<h1>Sent.</h1><p class="tnote">What now for this one? Any of these can be undone.</p></div>' +
+        sentChoices(t, 'Leave it in New', 'Sort it when you are ready') + '</div>';
+    }
+    var draftElsewhere = V.room && V.room.kind === 'bucket' && V.openId && V.mode === 'reply' && (V.drafts[V.openId] || '').trim();
+    var left = '<div class="tl"><p class="eyebrow">You were waiting on this</p>' +
+      '<h1' + size + '>' + esc(who) + ' wrote back.</h1>' +
+      (draftElsewhere ? '<p class="tnote">The reply you were writing is safe. It is right where you left it.</p>'
+        : more > 0 ? '<p class="tnote">' + (more === 1 ? 'One more arrived' : more + ' more arrived') + ' after this.</p>' : '');
+    if (V.take.mode === 'reply') {
+      return '<div class="tk t-accent">' + left + '<div class="row3 two">' +
+        '<button class="act go" data-act="send"><b>Send</b><kbd>⌘ ↵</kbd></button>' +
+        '<button class="act" data-act="tk-back"><b>Back</b><kbd>esc</kbd></button></div></div>' +
+        composeHtml(t, 'tdraft') + '</div>';
+    }
+    return '<div class="tk t-accent">' + left + '<div class="row3">' +
+      '<button class="act go" data-act="tk-reply"><b>Reply</b><kbd>R</kbd></button>' +
+      '<button class="act" data-act="tk-sort"><b>Sort it</b><kbd>↵</kbd></button>' +
+      '<button class="act" data-act="tk-got"><b>Got it</b><kbd>esc</kbd></button></div></div>' +
+      paperHtml(t, { id: 'tpaper', details: V.tdetails, due: false, act: 'tk-details' }) + '</div>';
+  }
+
+  // ───────────────────────── keys overlay ─────────────────────────
+  function helpHtml() {
+    var n = RE.buckets().length, g = [], tk = takeCur(), showMini = false;
+    if (tk) {
+      if (V.take.mode === 'reply') g.push(['Writing back', [['⌘ ↵', 'Send'], ['esc', 'Back to the email, draft kept']]]);
+      else if (V.take.mode === 'sent') g.push(['After sending', [['W', 'Wait for their reply'], ['E', 'Done'], ['K', 'Leave it in New']]]);
+      else g.push(['They wrote back', [['R', 'Reply'], ['↵', 'Sort it into a room'], ['esc', 'Got it'], ['space', 'Details and earlier messages']]]);
+    } else if (!V.room) {
+      showMini = true;
+      g.push(['On the board', [['1 – ' + n, 'Open a room'], ['N', 'Open New'], ['W', 'Open Waiting'], ['+', 'Add a room']]]);
+    } else if (V.room.kind === 'new') {
+      showMini = true;
+      g.push(['Sorting', [['1 – ' + n, 'Send it to that room'], ['E', 'Done, nothing to do'], ['S', 'Skip for now'], ['⌫', 'Bin'], ['space', 'Details and earlier messages']]]);
+      g.push(['By when?', [['↵', 'No date'], ['1 – 4', 'One of the dates shown'], ['P', 'Pick a day'], ['esc', 'Choose another room']]]);
+    } else if (V.room.kind === 'waiting') {
+      g.push(['Waiting', [['+', 'Wait for someone'], ['← →', 'Turn the page'], ['esc', 'Back to the board']]]);
+    } else if (V.openId && V.mode === 'reply') {
+      g.push(['Writing back', [['⌘ ↵', 'Send'], ['esc', 'Back to the email, draft kept']]]);
+    } else if (V.openId && V.mode === 'sent') {
+      g.push(['After sending', [['W', 'Wait for their reply'], ['E', 'Done'], ['K', 'Keep it here']]]);
+    } else if (V.openId && V.mode === 'move') {
+      showMini = true;
+      g.push(['Moving it', [['1 – ' + n, 'Move it to that room'], ['N', 'Back to New'], ['esc', 'Leave it here']]]);
+    } else if (V.openId && V.mode === 'date') {
+      g.push(['By when?', [['↵', 'No date'], ['1 – 4', 'One of the dates shown'], ['P', 'Pick a day'], ['esc', 'Leave it as it is']]]);
+    } else if (V.openId) {
+      g.push(['An open card', [['R', 'Reply'], ['E', 'Done'], ['D', 'Give it a date'], ['M', 'Move it to another room'], ['space', 'Details and earlier messages'], ['esc', 'Back to the cards']]]);
+    } else {
+      g.push(['In a room', [['1 2 3', 'Open a card'], ['← →', 'Turn the page'], ['esc', 'Back to the board']]]);
+    }
+    g.push(['Anywhere', [['A', 'Accounts'], ['Z', 'Undo the last thing'], ['esc', 'Back out one step'], ['?', 'These keys']]]);
+    return '<div id="help" data-act="help-close" role="dialog" aria-label="Keys"><div class="hl"><h2>Keys</h2>' +
+      (showMini ? '<div style="margin-top:auto"><p class="eyebrow">The rooms, by number</p>' + miniHtml('keys') + '</div>' : '<div style="margin-top:auto"></div>') +
+      '<p class="closeh">Any key closes this.</p></div><div class="kgs">' + g.map(function (x) {
+        return '<section class="kg"><h3>' + x[0] + '</h3><dl>' + x[1].map(function (r) {
+          return '<dt><kbd>' + r[0] + '</kbd></dt><dd>' + r[1] + '</dd>';
+        }).join('') + '</dl></section>';
+      }).join('') + '</div></div>';
+  }
+
+  // ───────────────────────── render ─────────────────────────
+  /** Replace a region only when it changed, and carry scroll positions across. */
+  function setHtml(el, html) {
+    if (el._html === html) return false;
+    var keep = {};
+    Array.prototype.forEach.call(el.querySelectorAll('[data-keep]'), function (n) { keep[n.dataset.keep] = n.scrollTop; });
+    el.innerHTML = html;
+    el._html = html;
+    Array.prototype.forEach.call(el.querySelectorAll('[data-keep]'), function (n) {
+      if (keep[n.dataset.keep]) n.scrollTop = keep[n.dataset.keep];
+    });
+    return true;
+  }
+
+  /** core.js labels say "bucket"; here they are rooms. */
+  function say(label) { return String(label).replace(/^New bucket /, 'New room: '); }
+
+  var lastTakeId = null;
+  function isField(el) { return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.id !== 'date')); }
+
+  function render() {
+    var acct = RE.account();
+    var wasTyping = isField(document.activeElement);
+    root.style.setProperty('--a', acct.id === 'all' ? 40 : acct.hue);
+    root.style.setProperty('--as', acct.id === 'all' ? '10%' : '32%');
+    root.style.setProperty('--bar', (window.innerWidth - 38) + ' / ' + (window.innerHeight - 16));
+
+    // a room whose bucket has been undone out of existence closes itself
+    if (V.room && V.room.kind === 'bucket' && !RE.buckets().some(function (b) { return b.id === V.room.id; })) { resetRoom(); V.room = null; }
+
+    // the board is always there, underneath
+    board.classList.toggle('settled', !!V.room);
+    syncNodes(board, spec(V.naming));
+    setHtml(rail, '<button class="mark" data-act="side" title="Accounts (A)"><i></i><span>' + esc(acct.short) + '</span></button>' +
+      '<button class="rk" data-act="help" title="Keys (?)">? keys</button>');
+
+    // the room, if we are in one
+    if (V.room) {
+      var th = roomTheme(V.room);
+      roomEl.className = th.cls;
+      roomEl.style.cssText = th.style;
+      roomEl.hidden = false;
+      setHtml(roomIn, rooms[V.room.kind]());
+    } else {
+      roomEl.hidden = true;
+      setHtml(roomIn, '');
+    }
+
+    // an arrival takes the whole screen
+    var tk = takeCur();
+    setHtml(takeEl, tk ? takeHtml(tk) : '');
+    var takeId = tk ? tk.wait.id : null;
+    if (takeId && takeId !== lastTakeId) {
+      popIn(takeEl.firstElementChild, .94, 320);
+      // it arrived while your hands were busy: let the keys you were already pressing fall on the floor
+      V.guardUntil = Date.now() + (wasTyping ? 1600 : 350);
+    }
+    lastTakeId = takeId;
+
+    // accounts
+    var chips = [RE.allAccount()].concat(RE.accounts());
+    var longest = Math.max.apply(null, chips.map(function (x) { return x.short.length; }));
+    setHtml(strip, chips.map(function (x, i) {
+      var fresh = x.counts.untriaged + x.counts.arrived > 0;
+      return '<button class="chip' + (x.id === 'all' ? ' all' : '') + (x.active ? ' on' : '') + '" style="--h:' + x.hue + '" data-act="acct" data-id="' + esc(x.id) + '">' +
+        '<span class="cn" style="--n:' + Math.max(longest, 6) + '">' + esc(x.short) + '</span>' +
+        '<span class="lo"><span>' + (x.active ? 'you are here' : fresh ? 'something new' : '') + '</span><kbd>' + (i + 1) + '</kbd></span></button>';
+    }).join(''));
+    strip.classList.toggle('open', V.side);
+
+    // undo, and the keys
+    var now = Date.now(), chip = '';
+    if (V.said && now < V.undoUntil) chip = '<div class="undo said" role="status"><span class="what">' + esc(V.said) + '</span></div>';
+    else if (RE.canUndo() && now < V.undoUntil) {
+      chip = '<div class="undo" role="status"><span class="what">' + esc(say(RE.undoLabel())) + '</span><button data-act="undo">Undo <kbd>Z</kbd></button></div>';
+    }
+    setHtml(layer, chip + (V.help ? helpHtml() : ''));
+
+    board.inert = rail.inert = !!(V.room || tk || V.help);
+    roomEl.inert = !!(tk || V.help);
+    takeEl.inert = !!V.help;
+    fields();
+  }
+
+  /** Put typed text, the caret and focus back where they were. */
+  function fields() {
+    Array.prototype.forEach.call(document.querySelectorAll('textarea.draft'), function (ta) {
+      var text = V.drafts[ta.dataset.thread] || '';
+      if (ta.value !== text) ta.value = text;
+    });
+    var who = $('who'), note = $('note'), nb = $('nb');
+    if (who && who.value !== V.who) who.value = V.who;
+    if (note && note.value !== V.note) note.value = V.note;
+    if (nb && nb.value !== V.nameDraft) nb.value = V.nameDraft;
+
+    if (V.help || V.side || V.busy) return;
+    var want = null;
+    if (V.take) want = V.take.mode === 'reply' ? $('tdraft') : null;
+    else if (V.room && V.room.kind === 'bucket' && V.openId && V.mode === 'reply') want = $('draft');
+    else if (V.room && V.room.kind === 'waiting' && V.adding) want = $(V.wfocus);
+    else if (!V.room && V.naming) want = nb;
+    var active = document.activeElement;
+    if (want) {
+      if (active !== want) {
+        want.focus({ preventScroll: true });
+        var s = want.dataset.thread ? V.sel[want.dataset.thread] : null;
+        if (s) want.setSelectionRange(s[0], s[1]);
+        else if (want.setSelectionRange) want.setSelectionRange(want.value.length, want.value.length);
+      }
+    } else if (isField(active)) {
+      active.blur();
+    }
+  }
+
+  // ───────────────────────── motion: scale and zoom, nothing else ─────────────────────────
+  function rectOf(el) { return el ? el.getBoundingClientRect() : null; }
+  function blockFor(room) {
+    var key = room.kind === 'bucket' ? 'b:' + room.id : room.kind;
+    return Array.prototype.filter.call(board.querySelectorAll('.blk'), function (el) { return el.dataset.key === key; })[0] || null;
+  }
+  function swatch(id) {
+    return Array.prototype.filter.call(roomIn.querySelectorAll('.sw[data-id]'), function (el) { return el.dataset.id === id; })[0] || null;
+  }
+  function cardEl(id) {
+    return Array.prototype.filter.call(roomIn.querySelectorAll('.card'), function (el) { return el.dataset.id === id; })[0] || null;
+  }
+  /** The fixed point and scales that map the whole viewport onto a block. */
+  function lens(r) {
+    var W = window.innerWidth, H = window.innerHeight;
+    var sx = r.width / W, sy = r.height / H;
+    return { sx: sx, sy: sy, ox: sx < .999 ? r.left / (1 - sx) : 0, oy: sy < .999 ? r.top / (1 - sy) : 0 };
+  }
+  function ghostOf(block, r) {
+    var g = block.cloneNode(true);
+    g.removeAttribute('data-act'); g.setAttribute('aria-hidden', 'true');
+    g.classList.add('ghost');
+    g.style.cssText += ';left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;flex:none;';
+    return g;
+  }
+
+  /** Board -> room: the block grows to fill the screen and its colour becomes the room. */
+  function zoomIn(block) {
+    var r = rectOf(block);
+    if (still() || !r) { roomEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' }); return; }
+    var L = lens(r), s0 = Math.min(L.sx, L.sy), org = L.ox + 'px ' + L.oy + 'px';
+    roomEl.querySelector('.zbg').animate([
+      { transform: 'translate(' + r.left + 'px,' + r.top + 'px) scale(' + L.sx + ',' + L.sy + ')' },
+      { transform: 'none' }
+    ], { duration: DUR, easing: EASE });
+    roomIn.animate([
+      { transformOrigin: org, transform: 'scale(' + s0 + ')', opacity: 0 },
+      { transformOrigin: org, opacity: 0, offset: .3 },
+      { transformOrigin: org, transform: 'none', opacity: 1 }
+    ], { duration: DUR, easing: EASE });
+    var g = ghostOf(block, r);
+    roomEl.appendChild(g);
+    var go = (L.ox - r.left) + 'px ' + (L.oy - r.top) + 'px';
+    g.animate([
+      { transformOrigin: go, transform: 'none', opacity: 1 },
+      { transformOrigin: go, transform: 'scale(' + (1 / Math.max(L.sx, L.sy)) + ')', opacity: 0 }
+    ], { duration: DUR * .7, easing: EASE, fill: 'forwards' }).onfinish = function () { g.remove(); };
+  }
+  /** Room -> board: back out into the same block, wherever it is now. */
+  function zoomOut(block, done) {
+    var r = rectOf(block);
+    if (still() || !r) {
+      roomEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).onfinish = function () {
+        done(); roomEl.getAnimations().forEach(function (a) { a.cancel(); });
+      };
+      return;
+    }
+    var L = lens(r), s0 = Math.min(L.sx, L.sy), org = L.ox + 'px ' + L.oy + 'px';
+    var zbg = roomEl.querySelector('.zbg');
+    var a1 = zbg.animate([
+      { transform: 'none' },
+      { transform: 'translate(' + r.left + 'px,' + r.top + 'px) scale(' + L.sx + ',' + L.sy + ')' }
+    ], { duration: DUR, easing: EASE, fill: 'forwards' });
+    var a2 = roomIn.animate([
+      { transformOrigin: org, transform: 'none', opacity: 1 },
+      { transformOrigin: org, opacity: 0, offset: .55 },
+      { transformOrigin: org, transform: 'scale(' + s0 + ')', opacity: 0 }
+    ], { duration: DUR, easing: EASE, fill: 'forwards' });
+    var g = ghostOf(block, r);
+    roomEl.appendChild(g);
+    var go = (L.ox - r.left) + 'px ' + (L.oy - r.top) + 'px';
+    g.animate([
+      { transformOrigin: go, transform: 'scale(' + (1 / Math.max(L.sx, L.sy)) + ')', opacity: 0 },
+      { transformOrigin: go, opacity: 0, offset: .35 },
+      { transformOrigin: go, transform: 'none', opacity: 1 }
+    ], { duration: DUR, easing: EASE, fill: 'forwards' });
+    a1.onfinish = function () { g.remove(); done(); a1.cancel(); a2.cancel(); };
+  }
+  /** FLIP: el appears to grow out of the rect `from`. Its contents arrive a beat later. */
+  function growFrom(el, from) {
+    if (!el) return;
+    if (still() || !from) { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' }); return; }
+    var to = el.getBoundingClientRect();
+    el.animate([
+      { transformOrigin: '0 0', transform: 'translate(' + (from.left - to.left) + 'px,' + (from.top - to.top) + 'px) scale(' + (from.width / to.width) + ',' + (from.height / to.height) + ')' },
+      { transformOrigin: '0 0', transform: 'none' }
+    ], { duration: DUR, easing: EASE });
+    Array.prototype.forEach.call(el.children, function (c) {
+      c.animate([{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: DUR, easing: 'linear' });
+    });
+  }
+  function shrinkTo(el, to, done) {
+    if (!el) { done(); return; }
+    var anim;
+    if (still() || !to) anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-in', fill: 'forwards' });
+    else {
+      var from = el.getBoundingClientRect();
+      anim = el.animate([
+        { transformOrigin: '0 0', transform: 'none' },
+        { transformOrigin: '0 0', transform: 'translate(' + (to.left - from.left) + 'px,' + (to.top - from.top) + 'px) scale(' + (to.width / from.width) + ',' + (to.height / from.height) + ')' }
+      ], { duration: 280, easing: EASE, fill: 'forwards' });
+      Array.prototype.forEach.call(el.children, function (c) {
+        c.animate([{ opacity: 1 }, { opacity: 0, offset: .5 }, { opacity: 0 }], { duration: 280, easing: 'linear', fill: 'forwards' });
+      });
+    }
+    anim.onfinish = function () { done(); };
+  }
+  /** The card goes into a colour: it shrinks into the target block. */
+  function flyInto(el, target, done) {
+    var to = rectOf(target);
+    if (!el) { done(); return; }
+    var anim;
+    if (still() || !to) anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-in', fill: 'forwards' });
+    else {
+      var r = el.getBoundingClientRect();
+      var s = Math.min(to.width / r.width, to.height / r.height, .3) * .86;   // always ends small: it goes INTO the colour
+      var move = 'translate(' + ((to.left + to.width / 2) - (r.left + r.width / 2)) + 'px,' + ((to.top + to.height / 2) - (r.top + r.height / 2)) + 'px) ';
+      el.style.zIndex = 5;
+      anim = el.animate([
+        { transform: 'none', opacity: 1 },
+        { transform: move + 'scale(' + s + ')', opacity: 1, offset: .78 },
+        { transform: move + 'scale(' + (s * .5) + ')', opacity: 0 }
+      ], { duration: 400, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
+    }
+    anim.onfinish = function () { done(); };
+  }
+  /** Zoom away to nothing (done, bin, skip). */
+  function zoomAway(el, done) {
+    if (!el) { done(); return; }
+    el.animate(still() ? [{ opacity: 1 }, { opacity: 0 }] : [{ transform: 'none', opacity: 1 }, { transform: 'scale(.88)', opacity: 0 }],
+      { duration: still() ? 120 : 190, easing: 'ease-in', fill: 'forwards' }).onfinish = function () { done(); };
+  }
+  function popIn(el, from, ms, delay) {
+    if (!el) return;
+    el.animate(still() ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'scale(' + (from || .95) + ')', opacity: 0 }, { transform: 'none', opacity: 1 }],
+      { duration: still() ? 160 : (ms || 260), easing: EASE, delay: delay || 0, fill: 'backwards' });
+  }
+  function pulse(el) {
+    if (!el || still()) return;
+    el.animate([{ transform: 'scale(1.09)' }, { transform: 'none' }], { duration: 380, easing: EASE });
+  }
+  function deckIn() {
+    Array.prototype.forEach.call(roomIn.querySelectorAll('.deck .card, .wgrid > .wc'), function (c, i) { popIn(c, .93, 280, i * 45); });
+  }
+  /** Run an exit animation, then the state change. Input is ignored until it lands. */
+  function after(run, fn) {
+    var landed = false;
+    function land() {
+      if (landed) return;
+      landed = true; clearTimeout(watchdog); V.busy = false; fn();
+    }
+    V.busy = true;
+    var watchdog = setTimeout(land, 800);     // new mail can replace the animated element mid-flight
+    run(land);
+  }
+
+  // ───────────────────────── moving between the two levels ─────────────────────────
+  function resetRoom() {
+    V.page = 0; V.openId = null; V.mode = 'read'; V.details = false;
+    V.cur = null; V.pending = null; V.skipped = {};
+    V.wpage = 0; V.adding = false; V.who = ''; V.note = ''; V.wfocus = 'who';
+  }
+  function openRoom(room) {
+    if (V.busy) return;
+    var block = V.room ? null : blockFor(room);
+    var keepCur = V.cur;
+    resetRoom();
+    if (room.kind === 'new') V.cur = keepCur;
+    V.room = room; V.naming = false; V.nameDraft = '';
+    render();
+    zoomIn(block);
+  }
+  function closeRoom() {
+    if (!V.room || V.busy) return;
+    var block = blockFor(V.room);
+    after(function (done) { zoomOut(block, done); }, function () { resetRoom(); V.room = null; render(); });
+  }
+  function toggleSide(open) {
+    V.side = open === undefined ? !V.side : open;
+    clearTimeout(sideTimer);
+    strip.classList.toggle('open', V.side);
+    if (!V.side) fields();
+  }
+  function bump(said) {
+    V.said = said || null;
+    V.undoUntil = Date.now() + (said ? 2600 : UNDO_MS);
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(function () { V.said = null; render(); }, (said ? 2600 : UNDO_MS) + 60);
+  }
+  var undoTimer = null, sideTimer = null, edgeTimer = null;
+
+  // ───────────────────────── actions ─────────────────────────
+  function openCard(id) {
+    var from = rectOf(cardEl(id));
+    V.openId = id; V.mode = 'read'; V.details = false;
+    RE.markRead(id);
+    render();
+    growFrom($('paper'), from);
+    popIn(roomIn.querySelector('.reader .side'), .96, 300, 90);
+  }
+  function closeCard() {
+    var id = V.openId;
+    after(function (done) {
+      zoomAway(roomIn.querySelector('.reader .side'), function () {});
+      shrinkTo($('paper'), rectOf(cardEl(id)), done);
+    }, function () { V.openId = null; V.mode = 'read'; V.details = false; render(); });
+  }
+  /** File the email on the table (New room) into a room; the card flies into the colour. */
+  function fileTo(threadId, bucketId, due, target) {
+    after(function (done) { flyInto($('paper'), target, done); }, function () {
+      V.pending = null; V.details = false; V.cur = null; V.lastFiled = threadId;
+      RE.triage(threadId, bucketId, due);
+      popIn($('paper'), .95, 280);
+      pulse(swatch(bucketId));
+    });
+  }
+  function pickRoom(id) {
+    if (!V.room) return;
+    if (V.room.kind === 'new' && !V.pending) {
+      var t = curThread();
+      if (!t || !swatch(id)) return;
+      if (asksDate(id)) {
+        var from = rectOf(swatch(id));
+        V.pending = id;
+        render();
+        growFrom($('when'), from);
+      } else fileTo(t.id, id, null, swatch(id));
+      return;
+    }
+    if (V.room.kind === 'bucket' && V.openId && V.mode === 'move') {
+      var target = swatch(id), open = RE.thread(V.openId);
+      if (!target) return;
+      after(function (done) {
+        zoomAway(roomIn.querySelector('.reader .side .quiet'), function () {});
+        flyInto($('paper'), target, done);
+      }, function () {
+        V.openId = null; V.mode = 'read'; V.details = false;
+        if (id === '@new') RE.untriage(open.id); else RE.triage(open.id, id, open.due);
+        deckIn();
+      });
+    }
+  }
+  function applyWhen(date) {
+    if (!V.room) return;
+    if (V.room.kind === 'new') {
+      var t = curThread();
+      if (t && V.pending) fileTo(t.id, V.pending, date, $('when'));
+    } else if (V.openId && V.mode === 'date') {
+      V.mode = 'read';
+      RE.setDue(V.openId, date);
+    }
+  }
+  function leaveCard(fn) {     // the email on the table / the open card goes away, then fn changes the data
+    after(function (done) {
+      var side = roomIn.querySelector('.reader .side');
+      if (side) zoomAway(side, function () {});
+      zoomAway($('paper'), done);
+    }, fn);
+  }
+  /** Which reply is being written: the takeover's, or the open card's. */
+  function replyCtx() {
+    var tk = V.take ? takeCur() : null;
+    if (tk && V.take.mode !== 'show') return { take: true, id: tk.thread.id, waitId: tk.wait.id };
+    if (V.room && V.room.kind === 'bucket' && V.openId) return { take: false, id: V.openId };
+    return null;
+  }
+  function finishSent(what) {
+    var c = replyCtx();
+    if (!c) return;
+    if (c.take) V.take = null; else { V.openId = null; V.mode = 'read'; V.details = false; }
+    if (what === 'wait') { RE.waitOnThread(c.id); RE.done(c.id); }
+    else if (what === 'done') RE.done(c.id);
+    if (c.take) RE.ackArrival(c.waitId);
+    else { render(); deckIn(); }
+  }
+  function toggleDetails(key, paperId) {
+    V[key] = !V[key];
+    render();
+    var sc = document.querySelector('#' + paperId + ' .scroll'), more = sc && sc.querySelector('.more');
+    if (more) sc.scrollTo({ top: more.offsetTop - 6, behavior: still() ? 'auto' : 'smooth' });
+    else if (sc) sc.scrollTo({ top: 0 });
+  }
+
+  var act = {
+    room: function (el) { openRoom(el.dataset.kind === 'bucket' ? { kind: 'bucket', id: el.dataset.id } : { kind: el.dataset.kind }); },
+    board: function () { closeRoom(); },
+    side: function () { toggleSide(true); },
+    help: function () { V.help = true; render(); },
+    'help-close': function () { V.help = false; render(); },
+    acct: function (el) {
+      V.side = false; resetRoom(); V.room = null; V.take = null; V.naming = false; V.undoUntil = 0; V.said = null;
+      RE.setAccount(el.dataset.id);
+    },
+    undo: function () { RE.undo(); },
+    'name-room': function () { V.naming = true; V.nameDraft = ''; render(); },
+
+    // a bucket room
+    card: function (el) { openCard(el.dataset.id); },
+    'close-card': function () { closeCard(); },
+    turn: function (el) { turn(+el.dataset.dir); },
+    'goto': function (el) {
+      var key = V.room.kind === 'waiting' ? 'wpage' : 'page';
+      if (V[key] === +el.dataset.page) return;
+      V[key] = +el.dataset.page; render(); deckIn();
+    },
+    details: function () { toggleDetails('details', 'paper'); },
+    reply: function () { V.mode = 'reply'; render(); popIn($('paper'), .97, 220); },
+    'reply-back': function () { V.mode = 'read'; render(); },
+    date: function () { V.mode = 'date'; render(); popIn($('when'), .95, 260); },
+    move: function () { V.mode = 'move'; render(); popIn($('mini'), .95, 260); },
+    'mode-back': function () { V.mode = 'read'; render(); },
+    done: function () {
+      var id = V.room.kind === 'new' ? V.cur : V.openId;
+      if (!id) return;
+      leaveCard(function () {
+        V.details = false;
+        if (V.room.kind === 'new') { V.cur = null; V.lastFiled = id; } else { V.openId = null; V.mode = 'read'; }
+        RE.done(id);
+        if (V.room.kind === 'new') popIn($('paper'), .95, 280); else deckIn();
+      });
+    },
+
+    // the New room
+    pick: function (el) { pickRoom(el.dataset.id); },
+    when: function (el) { applyWhen(el.dataset.date || null); },
+    'when-back': function () {
+      if (V.room.kind === 'new') V.pending = null; else V.mode = 'read';
+      render();
+    },
+    'pick-day': function () {
+      datePick.value = ''; datePick.min = RE.today();
+      if (datePick.showPicker) datePick.showPicker(); else datePick.click();
+    },
+    skip: function () {
+      var id = V.cur; if (!id) return;
+      leaveCard(function () { V.skipped[id] = true; V.cur = null; V.details = false; render(); popIn($('paper'), .95, 280); });
+    },
+    bin: function () {
+      var id = V.cur; if (!id) return;
+      leaveCard(function () { V.cur = null; V.details = false; V.lastFiled = id; RE.trash(id); popIn($('paper'), .95, 280); });
+    },
+    again: function () { V.skipped = {}; V.cur = null; render(); popIn($('paper'), .95, 280); },
+
+    // replies
+    send: function () {
+      var c = replyCtx(); if (!c) return;
+      var text = (V.drafts[c.id] || '').trim();
+      if (!text) return;
+      V.lastSent = { id: c.id, text: text };
+      delete V.drafts[c.id]; delete V.sel[c.id];
+      if (c.take) V.take.mode = 'sent'; else V.mode = 'sent';
+      RE.reply(c.id, text);
+      popIn(document.querySelector(c.take ? '#take .three' : '#roomIn .sent'), .96, 300);
+    },
+    'sent-wait': function () { finishSent('wait'); },
+    'sent-done': function () { finishSent('done'); },
+    'sent-keep': function () { finishSent('keep'); },
+
+    // the Waiting room
+    'wait-add': function () {
+      V.adding = true; V.wfocus = 'who'; render();
+      popIn(roomIn.querySelector('.wform'), .97, 220);
+    },
+    'wait-cancel': function () { V.adding = false; V.who = ''; V.note = ''; render(); },
+    'wait-stop': function (el) {
+      var id = el.dataset.id, card = el.closest('.wc');
+      after(function (done) { zoomAway(card, done); }, function () { RE.removeWaiting(id); });
+    },
+
+    // the takeover
+    'tk-reply': function () { if (!takeCur()) return; V.take.mode = 'reply'; render(); popIn($('tpaper'), .97, 220); },
+    'tk-back': function () { if (V.take) { V.take.mode = 'show'; render(); } },
+    'tk-details': function () { toggleDetails('tdetails', 'tpaper'); },
+    'tk-sort': function () {
+      var a = takeCur(); if (!a) return;
+      resetRoom(); V.room = { kind: 'new' }; V.cur = a.thread.id; V.take = null; V.naming = false;
+      RE.ackArrival(a.wait.id);     // the change event re-renders: the takeover is gone and the New room is underneath
+      popIn(roomIn, .96, 300);
+    },
+    'tk-got': function () {
+      var a = takeCur(); if (!a) return;
+      after(function (done) { zoomAway(takeEl.firstElementChild, done); }, function () { V.take = null; RE.ackArrival(a.wait.id); });
+    }
+  };
+  function turn(dir) {
+    if (!V.room || V.openId) return;
+    var waiting = V.room.kind === 'waiting';
+    if (!waiting && V.room.kind !== 'bucket') return;
+    var key = waiting ? 'wpage' : 'page';
+    var total = waiting ? RE.waiting().length : RE.inBucket(V.room.id).length;
+    var np = Math.max(1, Math.ceil(total / 3));
+    var next = Math.max(0, Math.min(np - 1, V[key] + dir));
+    if (next === V[key]) return;
+    V[key] = next; render(); deckIn();
+  }
+
+  // ───────────────────────── input ─────────────────────────
+  document.addEventListener('click', function (e) {
+    if (V.busy) return;
+    var el = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!el || el.disabled) return;
+    act[el.dataset.act](el, e);
+  });
+  document.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t.classList.contains('draft')) { V.drafts[t.dataset.thread] = t.value; V.sel[t.dataset.thread] = [t.selectionStart, t.selectionEnd]; }
+    else if (t.id === 'who') { V.who = t.value; t.form.querySelector('.cta').disabled = !V.who.trim(); }
+    else if (t.id === 'note') V.note = t.value;
+    else if (t.id === 'nb') V.nameDraft = t.value;
+  });
+  ['keyup', 'mouseup', 'select'].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      var t = e.target;
+      if (t.classList && t.classList.contains('draft') && document.activeElement === t) V.sel[t.dataset.thread] = [t.selectionStart, t.selectionEnd];
+    });
+  });
+  document.addEventListener('focusin', function (e) {
+    if (e.target.id === 'who' || e.target.id === 'note') V.wfocus = e.target.id;
+  });
+  document.addEventListener('focusout', function (e) {
+    if (e.target.id === 'nb' && V.naming) setTimeout(function () { if (V.naming && document.activeElement !== $('nb')) { V.naming = false; V.nameDraft = ''; render(); } }, 0);
+  });
+  document.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (e.target.dataset.form === 'wait' && V.who.trim()) {
+      var who = V.who.trim(), note = V.note.trim();
+      V.who = ''; V.note = ''; V.adding = false; V.wfocus = 'who';
+      V.wpage = Math.floor(RE.waiting().length / 3);
+      RE.addWaiting({ who: who, note: note });
+      var cards = roomIn.querySelectorAll('.wgrid > article.wc');
+      if (cards.length) pulse(cards[cards.length - 1]);
+    }
+  });
+  // keys typed into fields (RE.keys leaves those alone, except Escape)
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (t.id === 'nb') {
+      if (e.key === 'Enter' && t.value.trim()) { e.preventDefault(); var name = t.value.trim(); V.naming = false; V.nameDraft = ''; RE.addBucket(name); pulse(blockFor({ kind: 'bucket', id: RE.buckets()[RE.buckets().length - 1].id })); }
+      else if (e.key === 'Escape') { V.naming = false; V.nameDraft = ''; render(); e.stopPropagation(); }
+    } else if (t.classList && t.classList.contains('draft') && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault(); act.send();
+    }
+  }, true);
+  datePick.addEventListener('change', function () { if (datePick.value) applyWhen(datePick.value); });
+  window.addEventListener('resize', function () { render(); });
+
+  // the strip: hover the left edge of the board, press A, or click the marker
+  rail.addEventListener('mousemove', function (e) {
+    if (V.side || e.target.closest('.rk')) { clearTimeout(edgeTimer); edgeTimer = null; return; }
+    if (!edgeTimer) edgeTimer = setTimeout(function () { edgeTimer = null; toggleSide(true); }, 160);
+  });
+  rail.addEventListener('mouseleave', function () { clearTimeout(edgeTimer); edgeTimer = null; });
+  strip.addEventListener('mouseenter', function () { clearTimeout(sideTimer); });
+  strip.addEventListener('mouseleave', function () { sideTimer = setTimeout(function () { toggleSide(false); }, 320); });
+  document.addEventListener('pointerdown', function (e) {
+    if (V.side && !strip.contains(e.target) && !rail.contains(e.target)) toggleSide(false);
+  });
+
+  RE.keys(function (key) {
+    var k = key.length === 1 ? key.toLowerCase() : key;
+    if (V.busy || Date.now() < V.guardUntil) return true;
+    // a button reached with Tab keeps its own Enter / Space
+    var focused = document.activeElement;
+    if ((k === 'Enter' || k === ' ') && focused && focused.tagName === 'BUTTON' && focused.matches(':focus-visible')) return;
+    if (V.help) { V.help = false; render(); return true; }
+    if (k === '?') { V.help = true; render(); return true; }
+    if (V.side) {
+      if (k === 'Escape' || k === 'a') { toggleSide(false); return true; }
+      var list = [RE.allAccount()].concat(RE.accounts()), which = +k;
+      if (which >= 1 && which <= list.length) { act.acct({ dataset: { id: list[which - 1].id } }); return true; }
+      return;
+    }
+    var typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName);
+    if (!typing) {
+      if (k === 'a') { toggleSide(true); return true; }
+      if (k === 'z') { if (RE.canUndo()) RE.undo(); return true; }
+    }
+    var bs = RE.buckets(), num = /^[1-9]$/.test(k) ? +k : 0;
+
+    // an arrival owns the keyboard while it is up
+    var tk = takeCur();
+    if (tk) {
+      if (V.take.mode === 'reply') { if (k === 'Escape') { act['tk-back'](); return true; } return; }
+      if (V.take.mode === 'sent') {
+        if (k === 'w') finishSent('wait'); else if (k === 'e') finishSent('done'); else if (k === 'k' || k === 'Escape') finishSent('keep'); else return;
+        return true;
+      }
+      if (k === 'r') act['tk-reply'](); else if (k === 'Enter') act['tk-sort'](); else if (k === 'Escape' || k === 'g') act['tk-got']();
+      else if (k === ' ') act['tk-details'](); else return;
+      return true;
+    }
+
+    // the board
+    if (!V.room) {
+      if (k === 'Escape' && V.naming) { V.naming = false; V.nameDraft = ''; render(); return true; }
+      if (typing) return;
+      if (num && num <= bs.length) { openRoom({ kind: 'bucket', id: bs[num - 1].id }); return true; }
+      if (k === 'n' || k === 'Enter') { openRoom({ kind: 'new' }); return true; }
+      if (k === 'w') { openRoom({ kind: 'waiting' }); return true; }
+      if ((k === '+' || k === '=') && bs.length < MAX_ROOMS) { act['name-room'](); return true; }
+      return;
+    }
+
+    if (V.room.kind === 'waiting') {
+      if (k === 'Escape') { if (V.adding) act['wait-cancel'](); else closeRoom(); return true; }
+      if (typing) return;
+      if (k === '+' || k === '=' || k === 'Enter') { act['wait-add'](); return true; }
+      if (k === 'ArrowRight') { turn(1); return true; }
+      if (k === 'ArrowLeft') { turn(-1); return true; }
+      return;
+    }
+
+    if (V.room.kind === 'new') {
+      if (!curThread()) { if (k === 'Enter' || k === 'Escape') { closeRoom(); return true; } return; }
+      if (V.pending) {
+        if (k === 'Escape') { act['when-back'](); return true; }
+        if (k === 'Enter') { applyWhen(null); return true; }
+        if (k === 'p') { act['pick-day'](); return true; }
+        var c = fmt.dueChoices()[num - 1];     // the same digits as the rooms: "1 1" is Reply, today
+        if (num && c) { applyWhen(c.date); return true; }
+        return;
+      }
+      if (k === 'Escape') { closeRoom(); return true; }
+      if (num && num <= bs.length) { pickRoom(bs[num - 1].id); return true; }
+      if (k === 'e') { act.done(); return true; }
+      if (k === 's') { act.skip(); return true; }
+      if (k === 'Backspace' || k === 'Delete') { act.bin(); return true; }
+      if (k === ' ') { act.details(); return true; }
+      return;
+    }
+
+    // a bucket room
+    if (!V.openId) {
+      var list2 = RE.inBucket(V.room.id);
+      if (k === 'Escape' || (k === 'Enter' && !list2.length)) { closeRoom(); return true; }
+      var card = list2[V.page * 3 + num - 1];
+      if (num && num <= 3 && card) { openCard(card.id); return true; }
+      if (k === 'ArrowRight') { turn(1); return true; }
+      if (k === 'ArrowLeft') { turn(-1); return true; }
+      return;
+    }
+    if (V.mode === 'reply') { if (k === 'Escape') { act['reply-back'](); return true; } return; }
+    if (V.mode === 'sent') {
+      if (k === 'w') finishSent('wait'); else if (k === 'e') finishSent('done'); else if (k === 'k' || k === 'Escape') finishSent('keep'); else return;
+      return true;
+    }
+    if (V.mode === 'move') {
+      if (k === 'Escape') { act['mode-back'](); return true; }
+      if (k === 'n') { pickRoom('@new'); return true; }
+      if (num && num <= bs.length && bs[num - 1].id !== V.room.id) { pickRoom(bs[num - 1].id); return true; }
+      return;
+    }
+    if (V.mode === 'date') {
+      if (k === 'Escape') { act['when-back'](); return true; }
+      if (k === 'Enter') { applyWhen(null); return true; }
+      if (k === 'p') { act['pick-day'](); return true; }
+      var d = fmt.dueChoices()[num - 1];
+      if (num && d) { applyWhen(d.date); return true; }
+      return;
+    }
+    if (k === 'Escape') { closeCard(); return true; }
+    if (k === 'r') { act.reply(); return true; }
+    if (k === 'e') { act.done(); return true; }
+    if (k === 'd') { act.date(); return true; }
+    if (k === 'm') { act.move(); return true; }
+    if (k === ' ') { act.details(); return true; }
+  });
+
+  // ───────────────────────── the world changes ─────────────────────────
+  RE.on(function (evt) {
+    if (evt.type === 'change' && evt.label) bump(null);
+    if (evt.type === 'undo') {
+      bump('Undone: ' + say(evt.label));
+      // un-sending a reply hands the words back
+      if (evt.label === 'Reply sent' && V.lastSent) {
+        V.drafts[V.lastSent.id] = V.lastSent.text;
+        if (V.take && V.take.mode === 'sent') V.take.mode = 'reply';
+        else if (V.openId === V.lastSent.id && V.mode === 'sent') V.mode = 'reply';
+        V.lastSent = null;
+      }
+      // un-filing puts that email back on the table
+      if (V.room && V.room.kind === 'new' && V.lastFiled && RE.thread(V.lastFiled).status === 'inbox') {
+        delete V.skipped[V.lastFiled]; V.cur = V.lastFiled; V.pending = null;
+      }
+    }
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1652 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reemail · Compass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Compass: a dark, quiet table. One pile in the middle, buckets docked at fixed places round the
+     edge, and you sort by throwing. Nothing is on the table unless the hand needs it right now. */
+  :root {
+    --ink: #0e1118;
+    --text: #e9e5db;
+    --soft: #9aa1b0;
+    --faint: #5d6575;
+    --paper: #f3eee3;
+    --p-ink: #211f1b;
+    --p-soft: #6b665b;
+    --p-faint: #a39c8d;
+    --p-line: #dbd3c1;
+    --warm: #e6b877;          /* lamp light: the one accent */
+    --late: #d98a76;
+    --ui: 'Space Grotesk', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+    --read: 'Source Serif 4', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+
+    /* the geometry of the table: everything hangs off the size of a dock */
+    --top: 64px; --bottom: 96px; --gap: 16px; --edge: 20px; --rows: 3;
+    --dock: min(170px, 13vw, calc((100vh - var(--top) - var(--bottom) - (var(--rows) - 1) * var(--gap)) / var(--rows)));
+    --side: calc(var(--dock) + var(--edge));
+    --cardw: clamp(300px, calc(100vw - 2 * var(--side) - 300px), 540px);
+    --cardw-x: clamp(300px, calc(100vw - 2 * var(--side) - 300px), 640px);
+    --cardh: clamp(290px, 46vh, 400px);
+  }
+  @media (max-height: 780px) { :root { --top: 56px; --bottom: 84px; --gap: 12px; } }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(120% 95% at 50% 44%, #181d2a 0%, #0e1118 50%, #07090d 100%) #0e1118;
+    color: var(--text); font: 400 15px/1.4 var(--ui);
+    -webkit-font-smoothing: antialiased; overflow: hidden; -webkit-tap-highlight-color: transparent;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button[disabled] { cursor: default; }
+  button:focus-visible, .c-scroll:focus-visible { outline: 2px solid var(--warm); outline-offset: 3px; }
+  h1, h2, p { margin: 0; }
+  kbd {
+    font: 500 11px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; color: var(--faint); border: 1px solid rgba(255, 255, 255, .13);
+    border-radius: 5px; padding: 3px 5px; margin-left: 8px; white-space: nowrap;
+  }
+
+  /* ───────── quiet chrome: account puck, waiting beacon, keys ───────── */
+  #puck { position: fixed; top: 14px; left: var(--edge); z-index: 12; display: flex; align-items: center; gap: 10px; height: 36px; border-radius: 999px; }
+  #puck .p-i {
+    width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center;
+    font: 600 14px/1 var(--ui); background: hsl(var(--h) 26% 22%); color: hsl(var(--h) 50% 84%);
+    box-shadow: inset 0 0 0 1px hsl(var(--h) 45% 70% / .22); transition: background .2s, box-shadow .2s;
+  }
+  #puck.all .p-i { background: #222938; color: var(--text); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); font-size: 18px; }
+  #puck:hover .p-i { background: hsl(var(--h) 30% 28%); }
+  #puck .p-l { font: 500 13px/1 var(--ui); color: var(--soft); opacity: 0; transform: translateX(-4px); transition: opacity .2s, transform .2s var(--ease); white-space: nowrap; pointer-events: none; }
+  #puck:hover .p-l, #puck:focus-visible .p-l { opacity: 1; transform: none; }
+
+  #beacon { position: fixed; top: 10px; left: 50%; translate: -50% 0; z-index: 12; padding: 8px 14px; color: var(--faint); transition: color .2s; }
+  #beacon:hover, #beacon:focus-visible { color: var(--soft); }
+  .ring { display: grid; place-items: center; position: relative; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+  .ring::before { content: ''; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; opacity: .55; }
+  .ring.has::after { content: ''; position: absolute; width: 4px; height: 4px; border-radius: 50%; background: var(--warm); }
+  #beacon .b-l { position: absolute; left: 100%; top: 50%; translate: 0 -50%; font: 500 13px/1 var(--ui); color: var(--soft); opacity: 0; white-space: nowrap; transition: opacity .2s; pointer-events: none; }
+  #beacon:hover .b-l, #beacon:focus-visible .b-l { opacity: 1; }
+  .ring.ping { animation: ping 1.3s ease-out; }
+  @keyframes ping {
+    0% { box-shadow: inset 0 0 0 1.5px var(--warm), 0 0 0 0 rgba(230, 184, 119, .55); color: var(--warm); }
+    100% { box-shadow: inset 0 0 0 1.5px currentColor, 0 0 0 26px rgba(230, 184, 119, 0); }
+  }
+
+  #keysbtn { position: fixed; top: 18px; right: var(--edge); z-index: 12; width: 28px; height: 28px; border-radius: 50%; font: 500 13px/1 var(--ui); color: var(--faint); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); transition: color .2s, box-shadow .2s; }
+  #keysbtn:hover { color: var(--text); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
+
+  /* ───────── the docks: buckets at fixed homes round the edge ───────── */
+  #docks { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+  body.docks-up #docks { z-index: 30; }
+  .col { position: absolute; top: var(--top); bottom: var(--bottom); display: flex; align-items: center; }
+  .col.left { left: var(--edge); } .col.right { right: var(--edge); }
+  .stack { position: relative; display: flex; flex-direction: column; gap: var(--gap); }
+  .slot { position: relative; width: var(--dock); height: var(--dock); }
+  .dock {
+    pointer-events: auto; position: relative; display: block; width: 100%; height: 100%; text-align: left;
+    border-radius: 24px; color: hsl(var(--h) 28% 78%);
+    background: hsl(var(--h) 18% 13% / .62);
+    box-shadow: inset 0 0 0 1px hsl(var(--h) 30% 70% / .06);
+    translate: calc(var(--px, 0) * 1px) calc(var(--py, 0) * 1px);
+    scale: calc(1 + var(--pull, 0) * .13);
+    transition: background .25s, box-shadow .25s, color .25s, opacity .3s, scale .3s var(--ease), translate .3s var(--ease);
+  }
+  body.held .dock { transition-property: background, box-shadow, color, opacity; }   /* the pull is driven per frame */
+  .d-key { position: absolute; top: 15px; left: 16px; font: 500 12px/1 var(--ui); opacity: 0; transition: opacity .2s; }
+  .d-count { position: absolute; top: 13px; right: 16px; font: 500 15px/1 var(--ui); opacity: 0; transition: opacity .2s; }
+  .d-label { position: absolute; left: 16px; right: 12px; bottom: 14px; display: flex; flex-direction: column; }
+  .d-name { font: 500 clamp(16px, calc(var(--dock) * .125), 21px)/1.12 var(--ui); letter-spacing: -.01em; opacity: .48; transition: opacity .25s; overflow-wrap: anywhere; }
+  .d-hint { font: 500 12.5px/1.3 var(--ui); max-height: 0; opacity: 0; overflow: hidden; transition: max-height .25s var(--ease), opacity .2s; }
+  .d-hint .late { color: var(--late); }
+
+  /* looked at, or nothing is new so the buckets are the next thing to reach for */
+  .dock:hover, .dock:focus-visible, body.clear .dock {
+    background: hsl(var(--h) 22% 16.5%); box-shadow: inset 0 0 0 1px hsl(var(--h) 34% 70% / .16);
+  }
+  .dock:hover .d-name, .dock:focus-visible .d-name, body.clear .dock .d-name { opacity: 1; }
+  .dock:hover .d-key, .dock:focus-visible .d-key { opacity: .5; }
+  .dock:hover .d-count, .dock:focus-visible .d-count, body.clear .dock .d-count { opacity: .8; }
+  .dock:hover .d-hint, .dock:focus-visible .d-hint, body.clear .dock .d-hint { max-height: 20px; opacity: .72; margin-top: 3px; }
+  body.clear .dock.empty:not(:hover):not(:focus-visible) { background: hsl(var(--h) 18% 13% / .62); box-shadow: inset 0 0 0 1px hsl(var(--h) 30% 70% / .06); }
+  body.clear .dock.empty:not(:hover):not(:focus-visible) .d-name { opacity: .4; }
+  body.clear .dock.empty:not(:hover):not(:focus-visible) .d-hint { opacity: .35; }
+  body.clear .dock.due { box-shadow: inset 0 0 0 1px hsl(var(--h) 50% 74% / .42), 0 0 46px -12px hsl(var(--h) 60% 55% / .45); }
+
+  /* a card is face up: quiet targets that show the key that throws there */
+  body.play .dock .d-name { opacity: .78; }
+  body.play .dock .d-key { opacity: .55; }
+  /* a card is in the hand: everything wakes */
+  body.held .dock, body.docks-up .dock { background: hsl(var(--h) 26% 19%); box-shadow: inset 0 0 0 1px hsl(var(--h) 42% 72% / .3); }
+  body.held .dock .d-name, body.docks-up .dock .d-name { opacity: 1; }
+  body.held .dock .d-key, body.docks-up .dock .d-key { opacity: .6; }
+  body.held .dock .d-count, body.held .dock .d-hint { opacity: 0; max-height: 0; margin: 0; }
+  .dock.near, body.held .dock.near {
+    background: hsl(var(--h) 34% 27%); color: hsl(var(--h) 60% 94%);
+    box-shadow: inset 0 0 0 1.5px hsl(var(--h) 60% 78% / .85), 0 0 70px -8px hsl(var(--h) 65% 56% / .55);
+  }
+  .dock.open { background: hsl(var(--h) 26% 19%); box-shadow: inset 0 0 0 1px hsl(var(--h) 45% 72% / .4); }
+  .dock.open .d-name { opacity: 1; }
+  body.docks-up .dock.here { opacity: .3; pointer-events: none; }
+  .dock.caught { animation: caught .55s var(--ease); }
+  .dock.caught::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 2px hsl(var(--h) 60% 78% / .8), 0 0 56px hsl(var(--h) 65% 56% / .5); animation: ringOut .8s ease-out both; }
+  @keyframes caught { 0% { scale: 1.08; } 100% { scale: 1; } }
+  @keyframes ringOut { from { opacity: 1; } to { opacity: 0; } }
+
+  /* Done: a wide, low dock along the bottom. Bin: a small corner. Neither exists until a card is up. */
+  .dock.done {
+    position: absolute; left: 0; right: 0; bottom: 18px; margin: 0 auto; height: 56px; border-radius: 20px;
+    width: min(560px, calc(100vw - 2 * var(--side) - 96px));
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  .dock.done .d-name { font-size: 17px; }
+  .dock.done .d-sub { font: 400 13px/1 var(--ui); opacity: .5; }
+  .dock.done kbd, .dock.bin kbd { color: inherit; opacity: .55; border-color: hsl(var(--h) 30% 70% / .25); }
+  .dock.bin { position: absolute; left: var(--edge); bottom: 18px; width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; }
+  .dock.bin svg { opacity: .7; }
+  .dock.bin kbd { position: absolute; left: calc(100% + 2px); top: 50%; translate: 0 -50%; opacity: 0; transition: opacity .2s; }
+  body.play .dock.bin kbd, body.docks-up .dock.bin kbd { opacity: .45; }
+  body.rest .dock.done, body.rest .dock.bin, body.clear .dock.done, body.clear .dock.bin { opacity: 0; pointer-events: none; }
+  body.docks-up .dock.done, body.docks-up .dock.bin { opacity: 1; pointer-events: auto; }
+
+  /* a new bucket: a faint slot under the shorter column, only while no card is in play */
+  .newb {
+    pointer-events: auto; position: absolute; top: calc(100% + var(--gap)); left: 0; width: var(--dock); height: 40px;
+    border-radius: 14px; border: 1px dashed rgba(255, 255, 255, .13); color: var(--faint);
+    font: 500 13px/1 var(--ui); display: flex; align-items: center; justify-content: center; transition: opacity .25s, color .2s, border-color .2s;
+  }
+  .newb:hover, .newb.on { color: var(--text); border-color: rgba(255, 255, 255, .3); }
+  .newb kbd { opacity: 0; transition: opacity .2s; } .newb:hover kbd { opacity: 1; }
+  .newb input { width: 100%; height: 100%; padding: 0 10px; background: none; border: 0; outline: 0; color: var(--text); font: 500 14px/1 var(--ui); text-align: center; caret-color: var(--warm); }
+  .newb input::placeholder { color: var(--faint); }
+  body.play .newb, body.held .newb, body.docks-up .newb { opacity: 0; pointer-events: none; }
+
+  /* the dock that just caught a card stays open for an optional date. It never blocks. */
+  .trayhost { position: absolute; top: 50%; width: 0; height: 0; }
+  .col.left .trayhost { left: calc(100% + 10px); } .col.right .trayhost { right: calc(100% + 10px); }
+  .tray {
+    pointer-events: auto; position: absolute; top: 0; translate: 0 -50%; width: 124px; padding: 10px 7px 7px;
+    border-radius: 18px; background: hsl(var(--h) 24% 16%); color: hsl(var(--h) 40% 88%);
+    box-shadow: inset 0 0 0 1px hsl(var(--h) 40% 72% / .22), 0 18px 40px -18px rgba(0, 0, 0, .8);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .col.left .tray { left: 0; } .col.right .tray { right: 0; }
+  .col.left .tray.enter { animation: trayL .3s var(--ease) both; } .col.right .tray.enter { animation: trayR .3s var(--ease) both; }
+  @keyframes trayL { from { opacity: 0; transform: translateX(-10px) scale(.96); } }
+  @keyframes trayR { from { opacity: 0; transform: translateX(10px) scale(.96); } }
+  .tray.armed { box-shadow: inset 0 0 0 1.5px hsl(var(--h) 55% 76% / .7), 0 18px 40px -18px rgba(0, 0, 0, .8); }
+  .t-cap { display: flex; justify-content: space-between; align-items: baseline; padding: 0 5px 4px; font: 500 12.5px/1 var(--ui); }
+  .t-cap span { opacity: .5; font-size: 11px; }
+  .chip {
+    display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px 0 5px; border-radius: 10px;
+    font: 500 12.5px/1 var(--ui); white-space: nowrap; color: hsl(var(--h) 40% 90%); background: hsl(var(--h) 26% 22%);
+    transition: background .15s;
+  }
+  .chip:hover { background: hsl(var(--h) 32% 30%); }
+  .chip kbd { margin: 0; min-width: 24px; text-align: center; color: inherit; opacity: .55; border-color: hsl(var(--h) 30% 70% / .22); }
+  .tray.said { padding: 9px 10px; font: 500 12.5px/1.2 var(--ui); text-align: center; animation: saidOut 1.9s ease both; }
+  @keyframes saidOut { 0% { opacity: 0; } 12%, 75% { opacity: 1; } 100% { opacity: 0; } }
+
+  /* ───────── the middle of the table ───────── */
+  #centre {
+    position: fixed; z-index: 5; top: var(--top); bottom: var(--bottom); left: var(--side); right: var(--side);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  }
+  #pile { position: relative; width: var(--cardw); }
+  #pile.words { width: auto; max-width: 100%; }
+  body.reading #pile { width: var(--cardw-x); }
+  #under i {
+    position: absolute; inset: 0; border-radius: 20px; background: #1a2030;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07), 0 12px 30px -14px rgba(0, 0, 0, .7);
+  }
+  #under i:nth-last-child(1) { transform: translate(-2px, 5px) rotate(-.5deg); }
+  #under i:nth-last-child(2) { transform: translate(5px, 10px) rotate(1.1deg); }
+  #under i:nth-last-child(3) { transform: translate(-6px, 15px) rotate(-1.5deg); }
+  #slot { position: relative; }
+
+  /* the pile, face down */
+  .back {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    width: 100%; height: var(--cardh); border-radius: 20px; background: #1e2535; color: var(--text);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), inset 0 0 0 11px #1e2535, inset 0 0 0 12px rgba(255, 255, 255, .055), 0 26px 50px -26px rgba(0, 0, 0, .9);
+    transition: transform .25s var(--ease), background .2s;
+  }
+  .back:hover { transform: translateY(-4px); background: #222a3c; }
+  .b-n { font: 500 92px/1 var(--ui); letter-spacing: -.045em; }
+  .b-l { font: 500 15px/1 var(--ui); color: var(--soft); letter-spacing: .02em; }
+
+  /* a card, face up */
+  .card {
+    position: relative; width: 100%; height: var(--cardh); display: flex; flex-direction: column;
+    background: var(--paper); color: var(--p-ink); border-radius: 20px; padding: 24px 28px 12px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 28px 56px -28px rgba(0, 0, 0, .9), 0 2px 5px rgba(0, 0, 0, .25);
+  }
+  .card.live { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .card.lifted { visibility: hidden; }
+  .card.expanded { height: auto; min-height: var(--cardh); max-height: calc(100vh - var(--top) - var(--bottom) - 20px); }
+  .card kbd { color: var(--p-faint); border-color: var(--p-line); }
+  .c-head { flex: none; }
+  .c-from { display: flex; align-items: baseline; gap: 10px; font: 500 13px/1.25 var(--ui); color: var(--p-soft); }
+  .c-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-acct { flex: none; color: var(--p-faint); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-acct::before { content: '· '; }
+  .c-when { flex: none; margin-left: auto; color: var(--p-faint); }
+  .c-subj {
+    margin-top: 8px; font: 600 23px/1.2 var(--ui); letter-spacing: -.016em; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  }
+  .card.expanded .c-subj { display: block; }
+  .c-due { display: inline-block; margin-top: 10px; padding: 5px 9px; border-radius: 999px; font: 500 12px/1 var(--ui); background: #e7dfcd; color: var(--p-soft); }
+  .c-due.today, .c-due.soon { background: #f1dcb8; color: #6f4a14; }
+  .c-due.late { background: #efd2c6; color: #96412b; }
+  .c-body { font: 400 16.5px/1.55 var(--read); color: #38342d; }
+  .c-body p { margin: 0 0 .7em; overflow-wrap: anywhere; }
+  .c-body.clamped {
+    flex: 1; min-height: 0; margin-top: 12px; overflow: hidden;
+  }
+  .c-body.clamped.over { -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent); mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
+  .c-body.clamped p { margin-bottom: .35em; }
+  .c-scroll {
+    flex: 1; min-height: 0; overflow-y: auto; margin: 14px -16px 0 0; padding: 0 16px 26px 0; overscroll-behavior: contain;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
+    user-select: text; -webkit-user-select: text; cursor: auto; touch-action: pan-y;
+    scrollbar-width: thin; scrollbar-color: #cdc4b1 transparent; animation: fade .25s ease both;
+  }
+  .c-scroll.scrolled { -webkit-mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 26px), transparent); }
+  .c-earlier { margin-top: 18px; border-top: 1px solid var(--p-line); padding-top: 14px; }
+  .c-msg { margin-bottom: 16px; }
+  .c-by { font: 500 12.5px/1.2 var(--ui); color: var(--p-faint); margin-bottom: 6px; }
+  .c-msg .c-body { font-size: 15.5px; color: var(--p-soft); }
+  .c-meta { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--p-line); font: 400 12.5px/1.6 var(--ui); color: var(--p-faint); overflow-wrap: anywhere; }
+  .c-foot { flex: none; display: flex; align-items: center; min-height: 30px; margin-top: 8px; }
+  .c-more { font: 500 12.5px/1 var(--ui); color: var(--p-soft); padding: 6px 8px; margin-left: -8px; border-radius: 8px; }
+  .c-more:hover { background: rgba(0, 0, 0, .06); color: var(--p-ink); }
+
+  /* how a card arrives in the slot */
+  #slot[data-enter="flip"] > .enter { animation: flipIn .34s .09s var(--ease) both; }
+  #fx .back { position: fixed; margin: 0; }
+  #slot[data-enter="rise"] > .enter, .words.enter, .back.enter { animation: riseIn .28s var(--ease) both; }
+  #slot[data-enter="drop"] > .enter { animation: dropIn .4s var(--ease) both; }
+  @keyframes flipIn { from { transform: perspective(1400px) rotateY(-86deg) scale(.97); filter: brightness(.55); } to { transform: perspective(1400px) rotateY(0); filter: none; } }
+  @keyframes riseIn { from { opacity: 0; transform: translateY(12px) scale(.975); } }
+  @keyframes dropIn { from { transform: scale(1.05); box-shadow: 0 0 0 1px rgba(230, 184, 119, .5), 0 0 90px -10px rgba(230, 184, 119, .4); } }
+  @keyframes fade { from { opacity: 0; } }
+
+  /* a card in the hand, and one in flight */
+  #fx { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+  #fx .card { position: fixed; margin: 0; max-height: none; min-height: 0; animation: none; will-change: transform; }
+  #fx .card.held { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 50px 80px -30px rgba(0, 0, 0, .95), 0 6px 14px rgba(0, 0, 0, .35); }
+
+  /* when the middle has only words */
+  .words { text-align: center; padding: 0 12px; max-width: 520px; }
+  .words h1 { font: 500 46px/1.05 var(--ui); letter-spacing: -.03em; }
+  .words p { margin-top: 14px; font: 400 16px/1.5 var(--ui); color: var(--soft); overflow-wrap: anywhere; }
+  .words .late { color: var(--late); }
+  .pill {
+    display: inline-flex; align-items: center; margin-top: 24px; height: 46px; padding: 0 20px; border-radius: 999px;
+    font: 500 15px/1 var(--ui); color: var(--text); background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
+    transition: background .15s;
+  }
+  .pill:hover { background: rgba(255, 255, 255, .12); }
+  .pill.warm { background: var(--paper); color: var(--p-ink); box-shadow: none; }
+  .pill.warm:hover { background: #fff; }
+  .pill.warm kbd { color: var(--p-faint); border-color: var(--p-line); }
+  .pill[disabled] { opacity: .3; pointer-events: none; }
+
+  /* under the pile: the few words that help, and the calm undo line */
+  #below { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 64px; margin-top: 12px; }
+  body.reading #below { display: none; }
+  .hint { font: 400 13px/1.3 var(--ui); color: var(--faint); }
+  .hint kbd { margin: 0 8px 0 0; }
+  .q-row { display: flex; gap: 2px; }
+  .q { font: 500 13px/1 var(--ui); color: var(--faint); padding: 8px 10px; border-radius: 9px; transition: color .15s, background .15s; }
+  .q:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
+  .undo { display: flex; align-items: center; gap: 4px; font: 400 13px/1 var(--ui); color: var(--soft); }
+  .undo .q { color: var(--warm); }
+  .undo .q kbd { color: inherit; opacity: .6; border-color: rgba(230, 184, 119, .3); }
+
+  /* ───────── inside a bucket: the square grown to fill the screen ───────── */
+  #zoom {
+    position: fixed; inset: 0; z-index: 20; display: none;
+    background: radial-gradient(110% 92% at 50% 42%, hsl(var(--h) 26% 17%) 0%, hsl(var(--h) 24% 11%) 55%, hsl(var(--h) 24% 7%) 100%);
+  }
+  #zoom.on { display: block; }
+  #zoom.closing { pointer-events: none; }
+  #zoom.opening #zhead, #zoom.opening #zmid { animation: zin .42s .06s var(--ease) both; }
+  #zoom.closing #zhead, #zoom.closing #zmid { opacity: 0; transition: opacity .16s; }
+  @keyframes zin { from { opacity: 0; transform: scale(.965); } }
+  #zhead { position: absolute; top: 0; left: 0; right: 0; height: var(--top); display: flex; align-items: center; justify-content: center; }
+  .z-back { position: absolute; left: var(--edge); top: 50%; translate: 0 -50%; color: hsl(var(--h) 30% 72%); }
+  .z-title { font: 500 24px/1 var(--ui); letter-spacing: -.015em; color: hsl(var(--h) 45% 87%); max-width: 50vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #zmid { position: absolute; top: var(--top); bottom: var(--bottom); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+  .deck { position: relative; width: var(--cardw); }
+  .deck.reading { width: var(--cardw-x); }
+  .deck.reading .card.expanded { max-height: calc(100vh - var(--top) - var(--bottom) - 96px); }
+  .deck.reading .edge { opacity: 0; pointer-events: none; }
+  .deck .front { z-index: 2; }
+  .edge { position: absolute; top: 7%; bottom: 7%; width: 130px; border-radius: 18px; background: var(--paper); opacity: .3; transition: opacity .2s, transform .25s var(--ease); }
+  .edge.prev { left: -40px; } .edge.next { right: -40px; }
+  .edge.far { top: 14%; bottom: 14%; opacity: .13; } .edge.prev.far { left: -74px; } .edge.next.far { right: -74px; }
+  button.edge.prev:hover { opacity: .48; transform: translateX(-6px); } button.edge.next:hover { opacity: .48; transform: translateX(6px); }
+  body.docks-up .edge { opacity: 0; pointer-events: none; }
+  #zdeck[data-dir="1"] .deck.enter .front { animation: fromRight .3s var(--ease) both; }
+  #zdeck[data-dir="-1"] .deck.enter .front { animation: fromLeft .3s var(--ease) both; }
+  #zdeck[data-dir="0"] .deck.enter .front { animation: riseIn .28s var(--ease) both; }
+  @keyframes fromRight { from { opacity: 0; transform: translateX(70px) rotate(2deg) scale(.96); } }
+  @keyframes fromLeft { from { opacity: 0; transform: translateX(-70px) rotate(-2deg) scale(.96); } }
+  #zfoot { display: flex; flex-direction: column; align-items: center; gap: 12px; height: 150px; }   /* fixed, so the card never shifts when the choices under it change */
+  #zfoot.reading { height: 64px; }
+  #zfoot.reading .undo { display: none; }
+  .dots { display: flex; align-items: center; gap: 3px; height: 16px; }
+  .dots.count { font: 500 12.5px/1 var(--ui); color: hsl(var(--h) 26% 70%); }
+  .dot { width: 13px; height: 16px; display: grid; place-items: center; }
+  .dot::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: hsl(var(--h) 30% 80% / .26); transition: background .2s, scale .2s; }
+  .dot:hover::before { background: hsl(var(--h) 30% 80% / .6); }
+  .dot.on::before { background: hsl(var(--h) 50% 90%); scale: 1.35; }
+  .acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: calc(100vw - 2 * var(--side) - 24px); }
+  .act {
+    display: inline-flex; align-items: center; height: 44px; padding: 0 16px; border-radius: 14px; font: 500 15px/1 var(--ui);
+    background: hsl(var(--h) 24% 20%); color: hsl(var(--h) 40% 91%); box-shadow: inset 0 0 0 1px hsl(var(--h) 40% 72% / .16); transition: background .15s;
+  }
+  .act:hover { background: hsl(var(--h) 28% 27%); }
+  .act kbd { color: inherit; opacity: .5; border-color: hsl(var(--h) 30% 75% / .25); }
+  .act.go { background: var(--paper); color: var(--p-ink); box-shadow: none; }
+  .act.go:hover { background: #fff; }
+  .acts .chip { height: 36px; padding: 0 12px 0 7px; font-size: 13.5px; border-radius: 12px; }
+  .z-hint { font: 400 14px/1.4 var(--ui); color: hsl(var(--h) 30% 76%); height: 44px; display: flex; align-items: center; gap: 4px; text-align: center; }
+  #zoom .q { color: hsl(var(--h) 26% 66%); } #zoom .q:hover { color: hsl(var(--h) 40% 92%); }
+  #zoom .undo { color: hsl(var(--h) 26% 72%); } #zoom .undo .q { color: var(--warm); }
+  #zoom .words p { color: hsl(var(--h) 26% 72%); }
+
+  /* ───────── things that take the whole table: reply, arrival, waiting ───────── */
+  .veil {
+    position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 24px;
+    background: rgba(6, 8, 12, .9); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  }
+  /* the table dims: bright paper must not glow through the veil */
+  body.veiled #slot .card, body.veiled .deck .card, body.veiled .edge { opacity: .3; }
+  .veil.enter { animation: fade .3s ease both; }
+  .veil.compose { background: rgba(6, 8, 12, .66); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+  body.composing #slot .card, body.composing .deck .front, body.composing .edge { visibility: hidden; }
+
+  .composer { width: var(--cardw-x); max-width: 100%; height: auto; min-height: var(--cardh); max-height: calc(100vh - 80px); padding-bottom: 18px; }
+  .veil.enter .composer { animation: flipIn .36s var(--ease) both; }
+  .cm-quote { margin-top: 10px; padding-left: 12px; border-left: 2px solid var(--p-line); font: 400 14.5px/1.45 var(--read); color: var(--p-soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .composer textarea {
+    flex: 1; width: 100%; min-height: 150px; margin-top: 14px; resize: none; border: 0; outline: 0; background: none;
+    font: 400 17px/1.55 var(--read); color: var(--p-ink); caret-color: #b06a1f;
+  }
+  .composer textarea::placeholder { color: var(--p-faint); }
+  .cm-row { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+  .send { display: inline-flex; align-items: center; height: 44px; padding: 0 20px; border-radius: 999px; background: var(--p-ink); color: var(--paper); font: 500 15px/1 var(--ui); transition: opacity .15s, background .15s; }
+  .send:hover { background: #000; }
+  .send.idle { opacity: .35; }
+  .send kbd { color: #b8b0a0; border-color: #57514a; }
+
+  .after { width: min(640px, 100%); text-align: center; }
+  .after h1 { font: 500 46px/1.05 var(--ui); letter-spacing: -.03em; }
+  .after > p { margin: 12px 0 26px; color: var(--soft); font-size: 16px; }
+  .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; }
+  .trio button {
+    position: relative; min-width: 0; min-height: 92px; padding: 13px 15px; border-radius: 18px; text-align: left;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .11); transition: background .15s;
+  }
+  .trio button:hover { background: rgba(255, 255, 255, .11); }
+  .trio .t-n { display: block; font: 500 17px/1.15 var(--ui); padding-right: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trio .t-s { display: block; margin-top: 10px; font: 400 12.5px/1.3 var(--ui); color: var(--soft); }
+  .trio kbd { position: absolute; top: 12px; right: 12px; margin: 0; }
+  .trio .go { background: var(--paper); color: var(--p-ink); box-shadow: none; }
+  .trio .go:hover { background: #fff; }
+  .trio .go .t-s { color: var(--p-soft); } .trio .go kbd { color: var(--p-faint); border-color: var(--p-line); }
+
+  .arr { display: flex; flex-direction: column; align-items: center; gap: 20px; width: var(--cardw-x); max-width: 100%; }
+  .arr-line { display: flex; align-items: center; gap: 10px; font: 500 15px/1 var(--ui); color: var(--warm); }
+  .arr-line .ring { width: 20px; height: 20px; } .arr-line .ring::before { width: 8px; height: 8px; }
+  .arr .card { height: auto; min-height: 180px; max-height: min(48vh, 440px); box-shadow: 0 0 0 1px rgba(230, 184, 119, .55), 0 0 100px -14px rgba(230, 184, 119, .42), 0 30px 60px -30px #000; }
+  .veil.enter .arr .card { animation: drop .75s cubic-bezier(.22, 1, .3, 1) both; }
+  .veil.enter .arr-line, .veil.enter .arr .trio { animation: fade .5s .35s ease both; }
+  @keyframes drop { 0% { transform: translateY(-80vh) rotate(-6deg); } 62% { transform: translateY(6px) rotate(.6deg); } 100% { transform: none; } }
+  .arr-more { font: 400 13px/1 var(--ui); color: var(--faint); }
+
+  .w-in { width: min(700px, 100%); max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; align-items: center; scrollbar-width: none; }
+  .w-form { width: 100%; display: flex; flex-direction: column; align-items: center; }
+  .w-form .ring { width: 40px; height: 40px; color: var(--soft); margin-bottom: 18px; } .w-form .ring::before { width: 18px; height: 18px; }
+  .w-form input { width: 100%; text-align: center; background: none; border: 0; outline: 0; color: var(--text); caret-color: var(--warm); }
+  .w-form input::placeholder { color: #838b9d; }
+  .w-big { font: 500 36px/1.2 var(--ui); letter-spacing: -.025em; padding: 6px 0; }
+  .w-note { font: 400 18px/1.3 var(--ui); padding: 8px 0; color: var(--soft) !important; }
+  .w-go { display: flex; align-items: center; gap: 8px; }
+  .w-go .pill { margin-top: 18px; } .w-go .q { margin-top: 18px; }
+  .w-cap { margin: 40px 0 12px; font: 500 13px/1 var(--ui); color: var(--faint); }
+  .tokens { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 210px)); justify-content: center; gap: 12px; width: 100%; }
+  .token { min-height: 128px; padding: 15px 16px 10px; border-radius: 18px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09); }
+  .tk-who { font: 500 19px/1.15 var(--ui); letter-spacing: -.01em; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .tk-note { margin-top: 5px; font: 400 13.5px/1.35 var(--ui); color: var(--soft); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .tk-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 10px; font: 400 12px/1 var(--ui); color: var(--faint); }
+  .tk-foot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tk-foot .q { flex: none; margin-right: -8px; white-space: nowrap; font-size: 12.5px; }
+
+  /* ───────── accounts: not there until reached for ───────── */
+  #edge { position: fixed; left: 0; top: var(--top); bottom: var(--bottom); width: 9px; z-index: 50; }
+  #side {
+    position: fixed; left: 0; top: 0; bottom: 0; width: 300px; max-width: 86vw; z-index: 70; padding: 22px 12px;
+    background: #171c28; display: flex; flex-direction: column; gap: 4px;
+    transform: translateX(-104%); visibility: hidden; transition: transform .3s var(--ease), visibility 0s .3s;
+  }
+  #side.open { transform: none; visibility: visible; transition: transform .3s var(--ease), visibility 0s; box-shadow: 1px 0 0 rgba(255, 255, 255, .06), 30px 0 80px -30px rgba(0, 0, 0, .9); }
+  .s-cap { font: 500 12px/1 var(--ui); color: var(--faint); padding: 2px 12px 14px; }
+  .acct { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 16px; text-align: left; transition: background .15s; }
+  .acct:hover { background: rgba(255, 255, 255, .06); }
+  .acct.on { background: rgba(255, 255, 255, .09); }
+  .acct .av { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; font: 600 15px/1 var(--ui); background: hsl(var(--h) 26% 24%); color: hsl(var(--h) 50% 85%); box-shadow: inset 0 0 0 1px hsl(var(--h) 45% 70% / .22); }
+  .acct.all .av { background: #232a39; color: var(--text); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); font-size: 19px; }
+  .acct .tx { flex: 1; min-width: 0; }
+  .acct .l { display: block; font: 500 16px/1.25 var(--ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .s { display: block; font: 400 12.5px/1.3 var(--ui); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .new { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--warm); }
+  .acct kbd { margin: 0; }
+
+  /* ───────── keys ───────── */
+  .veil.keys { z-index: 90; }
+  .k-box { width: min(760px, 100%); max-height: 100%; overflow-y: auto; padding: 28px 30px; border-radius: 22px; background: #171c28; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+  .k-box h3 { margin: 0 0 18px; font: 500 22px/1 var(--ui); letter-spacing: -.01em; }
+  .k-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 36px; }
+  .k-grp h4 { margin: 12px 0 8px; font: 500 12px/1 var(--ui); color: var(--faint); }
+  .k-grp dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font: 400 14px/1.3 var(--ui); color: var(--soft); align-items: baseline; }
+  .k-grp dt { white-space: nowrap; } .k-grp dd { margin: 0; }
+  .k-grp kbd { margin: 0 3px 0 0; color: var(--text); }
+  .k-foot { margin-top: 20px; font: 400 13px/1.4 var(--ui); color: var(--faint); }
+
+  #date { position: fixed; left: 50%; top: 42%; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  @media (max-width: 760px) {
+    .k-cols { grid-template-columns: 1fr; }
+    .trio { grid-template-columns: 1fr; } .trio button { min-height: 64px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body class="rest">
+
+<button id="puck" data-act="side"></button>
+<button id="beacon" data-act="wait-open" aria-label="Waiting on"><span class="ring" id="bring"></span><span class="b-l">Waiting on<kbd>W</kbd></span></button>
+<button id="keysbtn" data-act="help" aria-label="Keys" title="Keys (?)">?</button>
+
+<div id="docks"></div>
+
+<main id="centre">
+  <div id="pile"><div id="under" aria-hidden="true"></div><div id="slot"></div></div>
+  <div id="below"></div>
+</main>
+
+<section id="zoom" aria-label="Bucket">
+  <div id="zhead"></div>
+  <div id="zmid"><div id="zdeck"></div><div id="zfoot"></div></div>
+</section>
+
+<div id="fx" aria-hidden="true"></div>
+<div id="edge"></div>
+<aside id="side" aria-label="Accounts"></aside>
+<div id="layer"></div>
+<div id="help"></div>
+<input type="date" id="date" tabindex="-1" aria-hidden="true">
+
+<script src="../shared/seed.sample.js"></script>
+<script src="../shared/seed.local.js"></script>
+<script src="../shared/core.js"></script>
+<script src="../shared/demo.js"></script>
+<script>
+(function () {
+  'use strict';
+  RE.init({ mockup: 'compass' });
+
+  var esc = RE.esc, fmt = RE.fmt;
+  function $(id) { return document.getElementById(id); }
+  var el = {
+    puck: $('puck'), beacon: $('beacon'), bring: $('bring'), keysbtn: $('keysbtn'), docks: $('docks'), centre: $('centre'),
+    pile: $('pile'), under: $('under'), slot: $('slot'), below: $('below'),
+    zoom: $('zoom'), zhead: $('zhead'), zdeck: $('zdeck'), zfoot: $('zfoot'),
+    fx: $('fx'), edge: $('edge'), side: $('side'), layer: $('layer'), help: $('help'), date: $('date'),
+    done: null, bin: null
+  };
+  var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function calm() { return motion.matches; }
+  var MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl ';
+  var MAX_BUCKETS = 8;
+  var HOT = 0.4;             // how far into a dock's pull a held card must be to land there
+
+  // ───────── what is on the table right now ─────────
+  var V = {
+    mode: 'table',           // 'table' | 'bucket'
+    faceUp: false,           // is the top card of the pile turned over
+    cardId: null,            // the card in play. It stays in play even if newer mail lands on the pile.
+    expanded: false,         // the card in focus is opened up to read all of it
+    skipped: {},             // ids set aside with Skip: they come back when the rest of the pile is done
+    landed: null,            // { threadId, bucketId }: the dock that just caught a card and is open for a date
+    dateArmed: false,        // D was pressed: the next digit picks a date for the landed card
+    said: null,              // { bucketId, text }: a moment of confirmation on a dock
+    bucketId: null, idx: 0, frontId: null, dir: 0,   // inside a bucket
+    moving: false,           // the front card is picked up and the docks are back
+    dating: false,           // choosing a date for the front card
+    reply: null,             // { threadId, origin, stage: 'write' | 'sent' }
+    draft: '', drafts: {},
+    wait: false, waitWho: '', waitNote: '', waitFocus: 'who', waitAll: false,
+    side: false, help: false, newBucket: false, nbName: '',
+    local: null,             // { kind: 'skip', id }: the last thing done that only this view knows about
+    lastThrow: null,         // { threadId, target }
+    thrown: 0,
+    enter: null,             // how the next card enters the slot: flip | rise | drop | back
+    backFrom: null, pickFor: null, afterglow: 0,
+    seenNew: {}, seenDeck: null
+  };
+  var renders = 0;
+  var drag = null;           // the hand: a press or a drag in progress
+  var saidTimer = 0;
+
+  /** Run a view change. RE actions emit synchronously and re-render; if nothing emitted, render once here. */
+  function act(fn) { var n = renders; fn(); if (renders === n) render(); }
+
+  // ───────── reading the pile and the buckets ─────────
+  function fresh() { return RE.untriaged().filter(function (t) { return !V.skipped[t.id]; }); }
+  function skippedList() { return RE.untriaged().filter(function (t) { return V.skipped[t.id]; }); }
+
+  /** The face-up card, or null. Settles V.faceUp / V.cardId when the card in play has gone. */
+  function cardInPlay() {
+    if (!V.faceUp) return null;
+    var q = fresh();
+    var t = q.filter(function (x) { return x.id === V.cardId; })[0] || q[0] || null;
+    V.cardId = t ? t.id : null;
+    if (!t) V.faceUp = false;
+    return t;
+  }
+  function deck() { return RE.inBucket(V.bucketId); }
+  /** The card at the front of the open bucket. It stays in front when the order under it changes. */
+  function frontCard() {
+    var list = deck();
+    if (!list.length) { V.frontId = null; V.idx = 0; return null; }
+    var i = -1;
+    list.forEach(function (t, j) { if (t.id === V.frontId) i = j; });
+    if (i === -1) i = Math.min(V.idx, list.length - 1);
+    V.idx = i; V.frontId = list[i].id;
+    return list[i];
+  }
+  function focusThread() { return V.mode === 'bucket' ? frontCard() : cardInPlay(); }
+  function liveCard() { return (V.mode === 'bucket' ? el.zdeck : el.slot).querySelector('.card.live'); }
+  function leadOf(t) {
+    var theirs = t.messages.filter(function (m) { return !m.mine; });
+    return theirs.length ? theirs[theirs.length - 1] : t.messages[t.messages.length - 1];
+  }
+  /** Waited-on mail to put front and centre. Held back while a reply is being written or a card is in the hand. */
+  function arrivalNow() {
+    if (V.reply || (drag && drag.dragging)) return null;
+    return RE.arrived()[0] || null;
+  }
+  function idSet(list) { var o = {}; list.forEach(function (t) { o[t.id] = true; }); return o; }
+  function dueText(d) { return d.days < -1 ? d.label : 'Due ' + (d.days >= 2 ? d.label : d.label.toLowerCase()); }
+
+  // ───────── painting ─────────
+  var painted = new WeakMap();
+  /** Replace a region's HTML only when it changed. A new `key` means a new thing arrived: it gets `.enter`. */
+  function paint(node, html, key) {
+    var was = painted.get(node);
+    if (was && was.html === html) return false;
+    node.innerHTML = html;
+    painted.set(node, { html: html, key: key });
+    if ((!was || was.key !== key) && node.firstElementChild) node.firstElementChild.classList.add('enter');
+    return true;
+  }
+
+  function cardHtml(t, o) {
+    var lead = leadOf(t);
+    var earlier = t.messages.filter(function (m) { return m !== lead; });
+    var due = o.showDue && t.due ? fmt.due(t.due) : null;
+    var html = '<article class="card' + (o.live ? ' live' : '') + (o.expanded ? ' expanded' : '') + (o.cls ? ' ' + o.cls : '') + '">' +
+      '<header class="c-head"><div class="c-from"><span class="c-name">' + esc(t.from.name) + '</span>' +
+        (RE.scope() === 'all' ? '<span class="c-acct">' + esc(RE.accountOf(t).short) + '</span>' : '') +
+        '<span class="c-when">' + esc(fmt.when(t.date)) + '</span></div>' +
+      '<h2 class="c-subj">' + esc(t.subject) + '</h2>' +
+      (due ? '<span class="c-due ' + due.tone + '">' + esc(dueText(due)) + '</span>' : '') + '</header>';
+    if (o.expanded) {
+      html += '<div class="c-scroll" tabindex="0"><div class="c-body">' + RE.bodyHtml(lead.body) + '</div>';
+      if (earlier.length) {
+        html += '<div class="c-earlier">' + earlier.slice().reverse().map(function (m) {
+          return '<div class="c-msg"><div class="c-by">' + esc(m.mine ? 'You' : m.from.name) + ' · ' + esc(fmt.when(m.date)) + '</div>' +
+            '<div class="c-body">' + RE.bodyHtml(m.body) + '</div></div>';
+        }).join('') + '</div>';
+      }
+      html += '<div class="c-meta"><div>From ' + esc(lead.from.name) + ' · ' + esc(lead.from.email) + '</div>' +
+        '<div>To ' + esc(lead.to.map(function (p) { return p.name || p.email; }).join(', ')) + '</div>' +
+        '<div>' + esc(fmt.full(lead.date)) + '</div>' +
+        (t.attachments.length ? '<div>Attached: ' + esc(t.attachments.join(', ')) + '</div>' : '') + '</div></div>';
+    } else {
+      // a face-up card is a glance: the first few hundred characters, clamped by the card itself
+      html += '<div class="c-body clamped">' + RE.bodyHtml(lead.body.slice(0, 700)) + '</div>';
+    }
+    if (o.live) {
+      html += '<footer class="c-foot"><button class="c-more" data-act="expand">' +
+        (o.expanded ? 'Show less' : 'Read all' + (earlier.length ? ' · ' + earlier.length + ' earlier' : '')) + '<kbd>space</kbd></button></footer>';
+    }
+    return html + '</article>';
+  }
+
+  function undoHtml() {
+    var label = V.local ? 'Skipped' : RE.undoLabel();
+    return label ? '<div class="undo"><span>' + esc(label) + '</span><button class="q" data-act="undo">Undo<kbd>Z</kbd></button></div>' : '';
+  }
+  function wordsHtml(h, p, btn) {
+    return '<div class="words"><h1>' + h + '</h1>' + (p ? '<p>' + p + '</p>' : '') + (btn || '') + '</div>';
+  }
+  function trioBtn(actName, name, sub, key, go) {
+    return '<button' + (go ? ' class="go"' : '') + ' data-act="' + actName + '"><span class="t-n">' + esc(name) + '</span>' +
+      '<span class="t-s">' + esc(sub) + '</span><kbd>' + key + '</kbd></button>';
+  }
+
+  // ── chrome
+  function renderChrome() {
+    var a = RE.account();
+    paint(el.puck, '<span class="p-i">' + esc(a.initials) + '</span><span class="p-l">' + esc(a.short) + '<kbd>A</kbd></span>', 'puck');
+    el.puck.style.setProperty('--h', a.hue);
+    el.puck.classList.toggle('all', a.id === 'all');
+    el.puck.setAttribute('aria-label', 'Accounts. You are in ' + a.short);
+    el.bring.classList.toggle('has', RE.waiting().length > 0);
+  }
+
+  // ── docks. Homes never move: 1 2 3 down the left, 4 5 6 down the right, then 7 left and 8 right.
+  var dockEls = {}, dockSig = '';
+  function goesLeft(i) { return i < 3 || (i >= 6 && i % 2 === 0); }
+
+  function buildDocks(bs) {
+    var cols = { left: '', right: '' }, n = { left: 0, right: 0 };
+    bs.forEach(function (b, i) {
+      var side = goesLeft(i) ? 'left' : 'right';
+      n[side]++;
+      cols[side] += '<div class="slot" style="--h:' + b.hue + '">' +
+        '<button class="dock" data-act="dock" data-kind="bucket" data-id="' + esc(b.id) + '">' +
+          '<span class="d-key">' + (i + 1) + '</span><span class="d-count"></span>' +
+          '<span class="d-label"><span class="d-name">' + esc(b.name) + '</span><span class="d-hint"></span></span></button>' +
+        '<div class="trayhost"></div></div>';
+    });
+    var ghost = bs.length >= MAX_BUCKETS ? '' : V.newBucket
+      ? '<div class="newb on"><input id="nb" maxlength="18" placeholder="Name it" aria-label="New bucket name" autocomplete="off"></div>'
+      : '<button class="newb" data-act="new-bucket">New bucket<kbd>N</kbd></button>';
+    var ghostSide = goesLeft(bs.length) ? 'left' : 'right';
+    el.docks.innerHTML =
+      '<div class="col left"><div class="stack">' + cols.left + (ghostSide === 'left' ? ghost : '') + '</div></div>' +
+      '<div class="col right"><div class="stack">' + cols.right + (ghostSide === 'right' ? ghost : '') + '</div></div>' +
+      '<button class="dock done" data-act="dock" data-kind="done" style="--h:42"><span class="d-name">Done</span><span class="d-sub">nothing to do</span><kbd>E</kbd></button>' +
+      '<button class="dock bin" data-act="dock" data-kind="bin" style="--h:222" aria-label="Bin" title="Bin">' +
+        '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 4h4M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/></svg><kbd>⌫</kbd></button>';
+    dockEls = {};
+    el.docks.querySelectorAll('.dock[data-kind="bucket"]').forEach(function (btn) {
+      dockEls[btn.dataset.id] = {
+        btn: btn, count: btn.querySelector('.d-count'), hint: btn.querySelector('.d-hint'),
+        tray: btn.parentNode.querySelector('.trayhost')
+      };
+    });
+    el.done = el.docks.querySelector('.dock.done');
+    el.bin = el.docks.querySelector('.dock.bin');
+    document.documentElement.style.setProperty('--rows', Math.max(n.left, n.right, 1));
+  }
+
+  function trayHtml(b) {
+    if (V.landed && V.landed.bucketId === b.id) {
+      var pre = V.dateArmed ? '' : '⇧';
+      return '<div class="tray' + (V.dateArmed ? ' armed' : '') + '"><div class="t-cap">Due?<span>' + (V.dateArmed ? 'press 1 – 4' : 'optional') + '</span></div>' +
+        fmt.dueChoices().map(function (c, i) {
+          return '<button class="chip" data-act="due" data-date="' + c.date + '" title="' + esc(c.sub) + '"><kbd>' + pre + (i + 1) + '</kbd>' + esc(c.label) + '</button>';
+        }).join('') +
+        '<button class="chip" data-act="due-pick"><kbd>' + pre + 'P</kbd>Pick a day</button></div>';
+    }
+    if (V.said && V.said.bucketId === b.id) return '<div class="tray said">' + esc(V.said.text) + '</div>';
+    return '';
+  }
+
+  /** The date chips sit beside their dock, but never spill out of the column into the top or bottom edge. */
+  function keepInColumn(host) {
+    var tray = host.firstElementChild;
+    if (!tray) return;
+    tray.style.marginTop = '';
+    var col = host.closest('.col').getBoundingClientRect();
+    var h = tray.offsetHeight, mid = host.getBoundingClientRect().top;
+    var shift = Math.max(col.top - (mid - h / 2), 0) - Math.max((mid + h / 2) - col.bottom, 0);
+    if (shift) tray.style.marginTop = shift + 'px';
+  }
+
+  function renderDocks(playing, docksUp) {
+    var bs = RE.buckets();
+    var sig = bs.map(function (b) { return b.id + '\u0001' + b.name + '\u0001' + b.hue; }).join('\u0002') + (V.newBucket ? '+' : '');
+    if (sig !== dockSig) { buildDocks(bs); dockSig = sig; }
+    bs.forEach(function (b, i) {
+      var d = dockEls[b.id];
+      d.btn.classList.toggle('empty', !b.count);
+      d.btn.classList.toggle('due', b.dueToday + b.overdue > 0);
+      d.btn.classList.toggle('here', V.mode === 'bucket' && V.bucketId === b.id);
+      d.btn.classList.toggle('open', !!V.landed && V.landed.bucketId === b.id);
+      d.count.textContent = b.count ? b.count : '';
+      var hint = b.overdue ? '<span class="late">' + b.overdue + ' late</span>' : b.dueToday ? b.dueToday + ' today' : b.count ? '' : 'empty';
+      if (d.hint.innerHTML !== hint) d.hint.innerHTML = hint;
+      d.btn.setAttribute('aria-label', b.name + ', ' + fmt.count(b.count, 'email') + '. Key ' + (i + 1));
+      paint(d.tray, trayHtml(b), V.landed && V.landed.bucketId === b.id ? 'due:' + V.landed.threadId : 'said');
+      keepInColumn(d.tray);
+    });
+    el.done.disabled = el.bin.disabled = !(playing || docksUp);
+  }
+
+  // ── the middle of the table
+  function renderCentre(t) {
+    var f = fresh(), sk = skippedList(), s = RE.summary();
+    var html, key, below = '', under = 0, words = false;
+    if (t) {
+      under = Math.min(3, f.length - 1);
+      html = cardHtml(t, { live: true, expanded: V.expanded }); key = 'card:' + t.id;
+      below = (V.thrown ? '' : '<p class="hint">Throw it at a bucket, or press its number</p>') +
+        '<div class="q-row"><button class="q" data-act="skip">Skip<kbd>S</kbd></button>' +
+        '<button class="q" data-act="reply">Reply<kbd>R</kbd></button>' +
+        '<button class="q" data-act="putback">Put it back<kbd>esc</kbd></button></div>';
+    } else if (f.length) {
+      under = Math.min(3, f.length - 1);
+      html = '<button class="back" data-act="turn" aria-label="' + f.length + ' new. Turn the top one over">' +
+        '<span class="b-n">' + f.length + '</span><span class="b-l">new</span></button>'; key = 'back';
+      below = '<p class="hint"><kbd>↵</kbd>turn the top one over</p>';
+    } else if (sk.length) {
+      words = true; key = 'skipped';
+      html = wordsHtml('That is the pile', (sk.length === 1 ? 'The one you skipped is' : 'The ' + sk.length + ' you skipped are') + ' still here.',
+        '<button class="pill" data-act="unskip">Go through ' + (sk.length === 1 ? 'it' : 'them') + '<kbd>↵</kbd></button>');
+    } else if (RE.filed().length) {
+      words = true; key = 'nothing';
+      var dueB = RE.buckets().filter(function (b) { return b.overdue + b.dueToday > 0; })[0];
+      var parts = [];
+      if (s.dueToday) parts.push(s.dueToday + ' due today');
+      if (s.overdue) parts.push('<span class="late">' + s.overdue + ' late</span>');
+      html = wordsHtml('Nothing new', parts.length ? parts.join(' · ') : 'Everything has a place. Open a bucket when you are ready.',
+        dueB ? '<button class="pill" data-act="open-due">Open ' + esc(dueB.name) + '<kbd>↵</kbd></button>' : '');
+    } else {
+      words = true; key = 'clear';
+      html = wordsHtml('All clear', 'Nothing new and nothing in a bucket' + (RE.scope() === 'all' ? '.' : ' for ' + esc(RE.account().short) + '.'));
+    }
+    if (!(drag && drag.dragging && V.mode === 'table')) {
+      el.slot.dataset.enter = V.enter || 'rise';
+      el.pile.classList.toggle('words', words);
+      paint(el.under, new Array(under + 1).join('<i></i>'), 'under');
+      paint(el.slot, html, key);
+      V.enter = null;
+    }
+    paint(el.below, below + undoHtml(), 'below');
+  }
+
+  // ── inside a bucket
+  function renderZoom() {
+    var z = el.zoom;
+    if (V.mode !== 'bucket') { if (!z.classList.contains('closing')) z.classList.remove('on'); return; }
+    var b = RE.bucket(V.bucketId), list = deck(), t = frontCard();
+    z.style.setProperty('--h', b.hue);
+    z.classList.add('on');
+    paint(el.zhead, '<button class="q z-back" data-act="zoom-out">Table<kbd>esc</kbd></button><h1 class="z-title">' + esc(b.name) + '</h1>', 'head');
+    if (!t) {
+      paint(el.zdeck, wordsHtml(esc(b.name) + ' is empty', 'Nothing left in here.',
+        '<button class="pill" data-act="zoom-out">Back to the table<kbd>↵</kbd></button>'), 'empty');
+      paint(el.zfoot, undoHtml(), 'foot');
+      return;
+    }
+    var i = V.idx, n = list.length;
+    if (!(drag && drag.dragging)) {
+      el.zdeck.dataset.dir = V.dir;
+      paint(el.zdeck, '<div class="deck' + (V.expanded ? ' reading' : '') + '">' +
+        (i > 1 ? '<span class="edge prev far"></span>' : '') +
+        (i > 0 ? '<button class="edge prev" data-act="prev" aria-label="Previous"></button>' : '') +
+        (i < n - 2 ? '<span class="edge next far"></span>' : '') +
+        (i < n - 1 ? '<button class="edge next" data-act="next" aria-label="Next"></button>' : '') +
+        cardHtml(t, { live: true, expanded: V.expanded, showDue: true, cls: 'front' }) + '</div>', 'card:' + t.id);
+    }
+    var foot = '';
+    if (n > 24 && !V.expanded) {
+      foot += '<div class="dots count">' + (i + 1) + ' of ' + n + '</div>';      // too many for dots to mean anything
+    } else if (n > 1 && !V.expanded) {
+      foot += '<div class="dots">' + list.map(function (x, j) {
+        return '<button class="dot' + (j === i ? ' on' : '') + '" data-act="goto" data-i="' + j + '" aria-label="' + (j + 1) + ' of ' + n + '"></button>';
+      }).join('') + '</div>';
+    }
+    if (V.moving) {
+      foot += '<div class="z-hint">Throw it at a bucket, or press its number<button class="q" data-act="cancel-mode">Put it back<kbd>esc</kbd></button></div>';
+    } else if (V.dating) {
+      foot += '<div class="acts">' + fmt.dueChoices().map(function (c, j) {
+        return '<button class="chip" data-act="bdue" data-date="' + c.date + '" title="' + esc(c.sub) + '"><kbd>' + (j + 1) + '</kbd>' + esc(c.label) + '</button>';
+      }).join('') + '<button class="chip" data-act="bdue-pick"><kbd>P</kbd>Pick a day</button>' +
+        (t.due ? '<button class="chip" data-act="bdue" data-date=""><kbd>0</kbd>No date</button>' : '') +
+        '<button class="q" data-act="cancel-mode">Never mind<kbd>esc</kbd></button></div>';
+    } else {
+      foot += '<div class="acts"><button class="act go" data-act="reply">Reply<kbd>R</kbd></button>' +
+        '<button class="act" data-act="done">Done<kbd>E</kbd></button>' +
+        '<button class="act" data-act="date">Date<kbd>D</kbd></button>' +
+        '<button class="act" data-act="move" title="Or press and hold the card">Move<kbd>M</kbd></button></div>';
+    }
+    el.zfoot.classList.toggle('reading', V.expanded);
+    paint(el.zfoot, foot + undoHtml(), 'foot');
+  }
+
+  // ── reply, arrival, waiting
+  function composeHtml() {
+    var t = RE.thread(V.reply.threadId), lead = leadOf(t);
+    return '<div class="veil compose"><div class="card composer">' +
+      '<div class="c-from"><span class="c-name">Reply to ' + esc(t.from.name) + '</span></div>' +
+      '<div class="cm-quote">' + esc(lead.body.replace(/\s+/g, ' ').slice(0, 260)) + '</div>' +
+      '<textarea id="draft" placeholder="Write your reply" aria-label="Your reply"></textarea>' +
+      '<div class="cm-row"><button class="send" id="send" data-act="send">Send<kbd>' + MOD + '↵</kbd></button>' +
+      '<button class="c-more" data-act="cancel-reply">Back<kbd>esc</kbd></button></div></div></div>';
+  }
+  function sentHtml() {
+    var t = RE.thread(V.reply.threadId);
+    var stays = t.status === 'bucket' ? 'stays in ' + RE.bucket(t.bucketId).name : 'stays in the pile';
+    return '<div class="veil compose"><div class="after"><h1>Sent</h1><p>What now for this one?</p><div class="trio">' +
+      trioBtn('sent-wait', 'Wait for ' + fmt.first(t.from.name), 'front and centre when they reply', 'W', true) +
+      trioBtn('sent-done', 'Done', 'nothing more to do', 'E') +
+      trioBtn('sent-keep', 'Keep it here', stays, 'K') + '</div></div></div>';
+  }
+  function arrivalHtml(a) {
+    var t = a.thread, more = RE.arrived().length - 1;
+    return '<div class="veil arrival"><div class="arr">' +
+      '<p class="arr-line"><span class="ring"></span>You were waiting on this</p>' +
+      cardHtml(t, {}) +
+      '<div class="trio">' + trioBtn('arr-reply', 'Reply', 'write back now', 'R', true) +
+        trioBtn('arr-sort', 'Sort it', 'ready to throw', '↵') +
+        trioBtn('arr-got', 'Got it', 'leave it in new', 'esc') + '</div>' +
+      (more > 0 ? '<p class="arr-more">' + more + ' more after this</p>' : '') + '</div></div>';
+  }
+  function waitHtml() {
+    var ws = RE.waiting().slice().reverse();   // the one just added comes first
+    var shown = V.waitAll ? ws : ws.slice(0, 3);
+    return '<div class="veil waitv" data-veil="wait-close"><div class="w-in">' +
+      '<form class="w-form" data-form="wait" autocomplete="off"><span class="ring" id="wring"></span>' +
+        '<input id="who" class="w-big" placeholder="Who are you waiting on?" aria-label="Who are you waiting on?" autocomplete="off">' +
+        '<input id="note" class="w-note" placeholder="About what? (optional)" aria-label="About what? Optional" autocomplete="off">' +
+        '<div class="w-go"><button class="pill warm" id="wgo" type="submit">Put it in front of me when it arrives<kbd>↵</kbd></button>' +
+        '<button class="q" type="button" data-act="wait-close">Close<kbd>esc</kbd></button></div></form>' +
+      (ws.length ? '<p class="w-cap">Still waiting on</p><div class="tokens">' + shown.map(function (w) {
+        return '<div class="token"><div><div class="tk-who">' + esc(w.who) + '</div>' + (w.note ? '<div class="tk-note">' + esc(w.note) + '</div>' : '') + '</div>' +
+          '<div class="tk-foot"><span>since ' + esc(fmt.when(w.createdAt)) + (RE.scope() === 'all' ? ' · ' + esc(RE.accountOf(w).short) : '') + '</span>' +
+          '<button class="q" data-act="stop-wait" data-id="' + esc(w.id) + '">Stop waiting</button></div></div>';
+      }).join('') + '</div>' + (ws.length > shown.length ? '<button class="q" style="margin-top:12px" data-act="wait-more">and ' + (ws.length - shown.length) + ' more</button>' : '') : '') +
+      '</div></div>';
+  }
+  function helpHtml() {
+    var n = RE.buckets().length;
+    var groups = [
+      ['The table', [['↵', 'Turn the top card over'], ['1 – ' + n, 'Open a bucket'], ['N', 'New bucket'], ['W', 'Who are you waiting on?'], ['A', 'Accounts']]],
+      ['A card in play', [['drag', 'Throw it at a bucket'], ['1 – ' + n, 'Throw it at that bucket'], ['E', 'Done (or drag it down)'], ['⌫', 'Bin'], ['S', 'Skip for now (it comes back at the end)'],
+        ['space', 'Read all'], ['R', 'Reply'], ['⇧1 – ⇧4', 'A date for the card that just landed (or D, then 1 – 4)'], ['esc', 'Put it back']]],
+      ['In a bucket', [['← →', 'Flick through (or swipe)'], ['R', 'Reply'], ['E', 'Done'], ['D', 'Date'], ['M', 'Move: pick it up (or hold the card), then throw'], ['space', 'Read all'], ['esc', 'Back to the table']]],
+      ['Anywhere', [['Z', 'Undo the last thing'], ['?', 'These keys']]]
+    ];
+    function grp(g) {
+      return '<div class="k-grp"><h4>' + g[0] + '</h4><dl>' + g[1].map(function (r) { return '<dt><kbd>' + r[0] + '</kbd></dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl></div>';
+    }
+    return '<div class="veil keys" data-veil="help-close"><div class="k-box"><h3>Keys</h3><div class="k-cols">' +
+      '<div>' + grp(groups[0]) + grp(groups[2]) + '</div><div>' + grp(groups[1]) + grp(groups[3]) + '</div></div>' +
+      '<p class="k-foot">Everything can be undone. Any key closes this.</p></div></div>';
+  }
+  function renderLayer(a) {
+    var html = '', key = '';
+    if (a) { html = arrivalHtml(a); key = 'arrival:' + a.wait.id; }
+    else if (V.reply) { html = V.reply.stage === 'sent' ? sentHtml() : composeHtml(); key = 'reply:' + V.reply.threadId + ':' + V.reply.stage; }
+    else if (V.wait) { html = waitHtml(); key = 'wait'; }
+    paint(el.layer, html, key);
+    paint(el.help, V.help ? helpHtml() : '', V.help ? 'help' : '');
+  }
+  function renderSide() {
+    paint(el.side, '<div class="s-cap">Accounts</div>' + [RE.allAccount()].concat(RE.accounts()).map(function (x, i) {
+      var isNew = x.counts.untriaged + x.counts.arrived > 0;
+      return '<button class="acct' + (x.active ? ' on' : '') + (x.id === 'all' ? ' all' : '') + '" style="--h:' + x.hue + '" data-act="acct" data-id="' + esc(x.id) + '">' +
+        '<span class="av">' + esc(x.initials) + '</span><span class="tx"><span class="l">' + esc(x.short) + '</span>' +
+        (x.id === 'all' ? '<span class="s">all accounts together</span>' : x.short !== x.email ? '<span class="s">' + esc(x.email) + '</span>' : '') + '</span>' +
+        (isNew && !x.active ? '<span class="new" title="Something new"></span>' : '') + '<kbd>' + (i + 1) + '</kbd></button>';
+    }).join(''), 'side');
+    el.side.classList.toggle('open', V.side);
+  }
+
+  /** Inputs survive a repaint: their text lives in V, and focus comes back only if the repaint took it. */
+  function restoreFields() {
+    var lost = !document.activeElement || document.activeElement === document.body;
+    var draft = $('draft');
+    if (draft) {
+      if (draft.value !== V.draft) draft.value = V.draft;
+      $('send').classList.toggle('idle', !V.draft.trim());
+      if (lost && !V.help) { draft.focus(); draft.setSelectionRange(draft.value.length, draft.value.length); }
+    }
+    var who = $('who');
+    if (who) {
+      var note = $('note');
+      if (who.value !== V.waitWho) who.value = V.waitWho;
+      if (note.value !== V.waitNote) note.value = V.waitNote;
+      $('wgo').disabled = !V.waitWho.trim();
+      if (lost && !V.help) (V.waitFocus === 'note' ? note : who).focus();
+    }
+    var nb = $('nb');
+    if (nb) { if (nb.value !== V.nbName) nb.value = V.nbName; if (document.activeElement !== nb) nb.focus(); }
+  }
+
+  function render() {
+    renders++;
+    var t = cardInPlay();
+    var a = arrivalNow();
+    if (a) V.side = false;
+    var docksUp = V.moving || Date.now() < V.afterglow;
+    var cls = [t ? 'play' : fresh().length ? 'rest' : 'clear'];
+    if (V.mode === 'bucket') cls.push('in-bucket');
+    if (docksUp) cls.push('docks-up');
+    if (drag && drag.dragging && drag.free) cls.push('held');
+    if (V.reply && !a && V.reply.origin !== 'arrival') cls.push('composing');   // the card in focus has become the composer
+    if (a || V.wait || V.help || (V.reply && V.reply.origin === 'arrival')) cls.push('veiled');
+    if (V.expanded && V.mode === 'table') cls.push('reading');
+    document.body.className = cls.join(' ');
+
+    renderChrome(); renderDocks(!!t, docksUp); renderCentre(t); renderZoom(); renderLayer(a); renderSide();
+    restoreFields();
+    // fade the foot of a clamped body only when there is more of it than fits
+    document.querySelectorAll('.c-body.clamped').forEach(function (b) { b.classList.toggle('over', b.scrollHeight > b.clientHeight + 2); });
+
+    // keep Tab out of whatever is covered
+    var veiled = !!(a || V.reply || V.wait || V.help);
+    var covered = V.mode === 'bucket';
+    el.centre.inert = veiled || covered;
+    el.docks.inert = veiled || (covered && !docksUp);
+    el.puck.inert = el.beacon.inert = el.keysbtn.inert = veiled || covered;
+    el.zoom.inert = veiled;
+    el.layer.inert = V.help;
+
+    V.seenNew = idSet(RE.untriaged());
+    V.seenDeck = V.mode === 'bucket' ? idSet(deck()) : null;
+  }
+
+  // ───────── motion: flights, the pulse of a catch, the spring back ─────────
+  function T(x, y, r, k) { return 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + r.toFixed(2) + 'deg) scale(' + k.toFixed(3) + ')'; }
+  function targetEl(target) { return target.kind === 'bucket' ? dockEls[target.id].btn : target.kind === 'done' ? el.done : el.bin; }
+
+  /** A copy of a card that can leave the table on its own while the real slot moves on. */
+  function ghostOf(card) {
+    var r = card.getBoundingClientRect();
+    var g = card.cloneNode(true);
+    g.classList.remove('live', 'lifted', 'enter');
+    g.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
+    el.fx.appendChild(g);
+    return { clone: g, rect: r, ox: r.width / 2, oy: r.height / 2, tx: 0, ty: 0, rot: 0, scale: 1 };
+  }
+  function catchPulse(node) {
+    node.classList.remove('caught'); void node.offsetWidth; node.classList.add('caught');
+    setTimeout(function () { node.classList.remove('caught'); }, 850);
+  }
+  /** Fly a card (ghost or the one in the hand) into a dock. */
+  function fly(g, node) {
+    if (calm()) { g.clone.remove(); catchPulse(node); return; }
+    var tr = node.getBoundingClientRect(), r = g.rect;
+    var k = Math.min(tr.width * 0.72 / r.width, tr.height * 0.8 / r.height);
+    // the transform origin is where the card was grabbed, so solve for its centre landing on the dock's centre
+    var tx = tr.left + tr.width / 2 - (r.left + g.ox) - k * (r.width / 2 - g.ox);
+    var ty = tr.top + tr.height / 2 - (r.top + g.oy) - k * (r.height / 2 - g.oy);
+    var dist = Math.hypot(tx - g.tx, ty - g.ty);
+    var dur = Math.max(260, Math.min(460, 220 + dist * 0.35));
+    var spin = g.rot + (tx - g.tx > 0 ? 7 : -7);
+    g.clone.animate([
+      { transform: T(g.tx, g.ty, g.rot, g.scale), opacity: 1 },
+      { transform: T(tx, ty, spin, k), opacity: 1, offset: 0.8 },
+      { transform: T(tx, ty, spin, k * 0.8), opacity: 0 }
+    ], { duration: dur, easing: 'cubic-bezier(.3,.75,.25,1)', fill: 'forwards' }).onfinish = function () { g.clone.remove(); };
+    setTimeout(function () { catchPulse(node); }, dur * 0.62);
+  }
+  /** A card leaving with no dock to go to. dx 0: it sinks away (Done inside a bucket, Skip on the table). Otherwise it slides off sideways (a flick through the deck). */
+  function sink(g, dx) {
+    if (calm()) { g.clone.remove(); return; }
+    g.clone.animate([
+      { transform: T(g.tx, g.ty, g.rot, g.scale), opacity: 1 },
+      { transform: T(g.tx + dx, g.ty + (dx ? 0 : 56), g.rot + (dx ? dx / 60 : 1.5), g.scale * 0.94), opacity: 0 }
+    ], { duration: 240, easing: dx ? 'ease-out' : 'ease-in', fill: 'forwards' }).onfinish = function () { g.clone.remove(); };
+  }
+  /** Released over nothing: the card springs back to where it lives. */
+  function settle(d, vx, vy) {
+    function finish() {
+      d.clone.remove();
+      var c = d.el.isConnected ? d.el : liveCard();
+      if (c) c.classList.remove('lifted');
+    }
+    render();
+    if (calm()) { finish(); return; }
+    var lim = function (v) { return Math.max(-2600, Math.min(2600, v * 1000)); };
+    var s = { x: d.tx, y: d.ty, r: d.rot, k: d.scale }, v = { x: lim(vx), y: lim(vy), r: 0, k: 0 }, goal = { x: 0, y: 0, r: 0, k: 1 };
+    var last = performance.now();
+    function step(now) {
+      var dt = Math.min(0.034, Math.max(0.001, (now - last) / 1000)); last = now;
+      var busy = false;
+      Object.keys(goal).forEach(function (key) {
+        v[key] += (-190 * (s[key] - goal[key]) - 20 * v[key]) * dt;
+        s[key] += v[key] * dt;
+        var eps = key === 'k' ? 0.003 : 0.4;
+        if (Math.abs(s[key] - goal[key]) > eps || Math.abs(v[key]) > eps * 14) busy = true;
+      });
+      d.clone.style.transform = T(s.x, s.y, s.r, s.k);
+      if (busy) requestAnimationFrame(step); else finish();
+    }
+    requestAnimationFrame(step);
+  }
+
+  // ───────── the throw ─────────
+  /** File the card in focus: target is { kind: 'bucket', id } | { kind: 'done' } | { kind: 'bin' }. `held` is the card in the hand, if any. */
+  function throwTo(target, held) {
+    var t = focusThread();
+    if (!t || (target.kind === 'bucket' && V.mode === 'bucket' && target.id === V.bucketId)) { if (held) settle(held, 0, 0); return; }
+    var card = liveCard();
+    var g = held || (card && !calm() ? ghostOf(card) : null);
+    var docksShown = V.mode === 'table' || V.moving;
+    if (g && docksShown) fly(g, targetEl(target));
+    else if (g) sink(g, 0);
+    else if (docksShown) catchPulse(targetEl(target));
+
+    V.lastThrow = { threadId: t.id, target: target }; V.thrown++;
+    V.expanded = false; V.dateArmed = false; V.local = null;
+    if (V.mode === 'table') {
+      V.cardId = null; V.enter = 'rise';
+      // the dock stays open for a date, but nothing waits: the next card is already up
+      V.landed = target.kind === 'bucket' ? { threadId: t.id, bucketId: target.id } : null;
+    } else {
+      if (V.moving) { V.afterglow = Date.now() + 480; setTimeout(render, 500); }   // let the card land before the docks go
+      V.moving = false; V.dating = false; V.dir = 0;
+    }
+    act(function () {
+      if (target.kind === 'bucket') RE.triage(t.id, target.id, V.mode === 'bucket' ? t.due : null);
+      else if (target.kind === 'done') RE.done(t.id);
+      else RE.trash(t.id);
+    });
+  }
+  function closeTray() { V.landed = null; V.dateArmed = false; }
+  function dueLanded(date) {
+    var L = V.landed; if (!L) return;
+    closeTray();
+    V.said = { bucketId: L.bucketId, text: dueText(fmt.due(date)) };
+    clearTimeout(saidTimer);
+    saidTimer = setTimeout(function () { V.said = null; render(); }, 1900);
+    catchPulse(dockEls[L.bucketId].btn);
+    RE.setDue(L.threadId, date);
+  }
+  function pickDay(threadId) {
+    V.pickFor = threadId;
+    el.date.value = ''; el.date.min = RE.today();
+    if (el.date.showPicker) el.date.showPicker(); else el.date.click();
+  }
+  el.date.addEventListener('change', function () {
+    var id = V.pickFor, date = el.date.value;
+    if (!id || !date) return;
+    V.pickFor = null;
+    if (V.landed && V.landed.threadId === id) { dueLanded(date); return; }
+    V.dating = false;
+    RE.setDue(id, date);
+  });
+
+  // ───────── the table ─────────
+  function turn() {
+    var f = fresh();
+    if (!f.length || V.faceUp) return;
+    var back = el.slot.querySelector('.back');
+    if (back && !calm()) {
+      // the top card turns: its back swings away (a ghost, so nothing waits on it) and its face swings in
+      var g = ghostOf(back).clone;
+      g.animate([{ transform: 'perspective(1400px) rotateY(0)' }, { transform: 'perspective(1400px) rotateY(86deg) scale(.97)' }],
+        { duration: 100, easing: 'ease-in', fill: 'forwards' }).onfinish = function () { g.remove(); };
+    }
+    act(function () { V.faceUp = true; V.cardId = f[0].id; V.expanded = false; V.enter = 'flip'; });
+  }
+  /** The obvious next thing when no card is up. */
+  function primary() {
+    if (fresh().length) { turn(); return; }
+    if (skippedList().length) { actions.unskip(); return; }
+    actions['open-due']();
+  }
+
+  // ───────── buckets: the square grows to fill the screen ─────────
+  var zoomAnim = null;
+  function zoomTo(rect, opening) {
+    var z = el.zoom;
+    if (zoomAnim) { zoomAnim.cancel(); zoomAnim = null; }
+    z.classList.remove('opening', 'closing');
+    if (calm()) return;
+    var small = 'inset(' + rect.top + 'px ' + (innerWidth - rect.right) + 'px ' + (innerHeight - rect.bottom) + 'px ' + rect.left + 'px round 24px)';
+    var full = 'inset(0px 0px 0px 0px round 0px)';
+    z.classList.add(opening ? 'opening' : 'closing', 'on');
+    zoomAnim = z.animate([{ clipPath: opening ? small : full }, { clipPath: opening ? full : small }],
+      { duration: opening ? 440 : 320, easing: 'cubic-bezier(.3,.85,.25,1)' });
+    zoomAnim.onfinish = function () {
+      zoomAnim = null;
+      z.classList.remove('opening', 'closing');
+      if (!opening && V.mode !== 'bucket') z.classList.remove('on');
+    };
+  }
+  function openBucket(id) {
+    var from = dockEls[id].btn.getBoundingClientRect();
+    V.mode = 'bucket'; V.bucketId = id; V.idx = 0; V.frontId = null; V.dir = 0;
+    V.faceUp = false; V.cardId = null; V.expanded = false; V.moving = false; V.dating = false; V.newBucket = false; V.local = null;
+    closeTray();
+    render();
+    zoomTo(from, true);
+  }
+  function closeBucket() {
+    if (V.mode !== 'bucket') return;
+    var to = dockEls[V.bucketId].btn.getBoundingClientRect();
+    V.mode = 'table'; V.moving = false; V.dating = false; V.expanded = false; V.afterglow = 0;
+    zoomTo(to, false);       // marks the square as closing before the table re-renders underneath
+    render();
+  }
+  function flick(dir, held) {
+    var list = deck(), i = V.idx + dir;
+    if (i < 0 || i >= list.length) {
+      if (held) settle(held, 0, 0);
+      else { var c = liveCard(); if (c && !calm()) c.animate([{ transform: 'none' }, { transform: 'translateX(' + (-dir * 12) + 'px)' }, { transform: 'none' }], { duration: 240, easing: 'ease-out' }); }
+      return;
+    }
+    // the card in front leaves the way it was pushed while the next one comes in from the other side
+    var out = held || (liveCard() && !calm() ? ghostOf(liveCard()) : null);
+    if (out) sink(out, -dir * 240);
+    act(function () { V.idx = i; V.frontId = list[i].id; V.expanded = false; V.dating = false; V.moving = false; V.dir = dir; });
+  }
+
+  // ───────── reply ─────────
+  function startReply(t, origin) {
+    V.reply = { threadId: t.id, origin: origin, stage: 'write' };
+    V.draft = V.drafts[t.id] || '';   // a draft left earlier on this thread; none is normal
+    closeTray();
+  }
+  function endReply() {
+    var r = V.reply;
+    V.reply = null; V.draft = '';
+    if (r.origin === 'table') V.enter = 'rise';
+    V.dir = 0;
+    return r.threadId;
+  }
+  function pingBeacon() {
+    var ring = $('wring') || el.bring;
+    ring.classList.remove('ping'); void ring.offsetWidth; ring.classList.add('ping');
+  }
+
+  // ───────── everything a click can do ─────────
+  var actions = {
+    turn: turn,
+    dock: function (b) {
+      var target = { kind: b.dataset.kind, id: b.dataset.id };
+      if (V.mode === 'bucket') { if (V.moving) throwTo(target); return; }
+      if (cardInPlay()) { throwTo(target); return; }
+      if (target.kind === 'bucket') openBucket(target.id);
+    },
+    expand: function () {
+      var t = focusThread(); if (!t) return;
+      act(function () { V.expanded = !V.expanded; if (V.expanded) RE.markRead(t.id); });
+    },
+    skip: function () {
+      var t = cardInPlay(); if (!t) return;
+      var card = liveCard();
+      if (card && !calm()) sink(ghostOf(card), 0);
+      act(function () {
+        V.skipped[t.id] = true; V.cardId = null; V.expanded = false; V.enter = 'rise';
+        closeTray(); V.local = { kind: 'skip', id: t.id };
+      });
+    },
+    unskip: function () { V.skipped = {}; V.local = null; render(); turn(); },
+    putback: function () { act(function () { V.faceUp = false; V.cardId = null; V.expanded = false; closeTray(); }); },
+    'open-due': function () {
+      var b = RE.buckets().filter(function (x) { return x.overdue + x.dueToday > 0; })[0];
+      if (b) openBucket(b.id);
+    },
+    'new-bucket': function () { if (RE.buckets().length < MAX_BUCKETS) act(function () { V.newBucket = true; V.nbName = ''; }); },
+    due: function (b) { dueLanded(b.dataset.date); },
+    'due-pick': function () { if (V.landed) pickDay(V.landed.threadId); },
+    undo: function () {
+      if (V.local) {
+        var id = V.local.id;
+        act(function () { delete V.skipped[id]; V.local = null; V.cardId = id; V.faceUp = true; V.expanded = false; V.enter = 'rise'; closeTray(); });
+        return;
+      }
+      if (RE.canUndo()) RE.undo();
+    },
+
+    'zoom-out': closeBucket,
+    prev: function () { flick(-1); },
+    next: function () { flick(1); },
+    goto: function (b) {
+      var list = deck(), i = +b.dataset.i;
+      if (i === V.idx || !list[i]) return;
+      act(function () { V.dir = i > V.idx ? 1 : -1; V.idx = i; V.frontId = list[i].id; V.expanded = false; V.dating = false; V.moving = false; });
+    },
+    done: function () { throwTo({ kind: 'done' }); },
+    date: function () { if (frontCard()) act(function () { V.dating = true; V.moving = false; }); },
+    move: function () { if (frontCard()) act(function () { V.moving = true; V.dating = false; V.expanded = false; }); },
+    'cancel-mode': function () { act(function () { V.moving = false; V.dating = false; }); },
+    bdue: function (b) {
+      var t = frontCard(); if (!t) return;
+      V.dating = false; RE.setDue(t.id, b.dataset.date || null);
+    },
+    'bdue-pick': function () { var t = frontCard(); if (t) pickDay(t.id); },
+
+    reply: function () {
+      var t = focusThread(); if (!t) return;
+      act(function () { startReply(t, V.mode); V.moving = false; V.dating = false; });
+    },
+    send: function () {
+      var text = V.draft.trim();
+      if (!text) return;
+      var id = V.reply.threadId;
+      V.reply.stage = 'sent'; V.draft = ''; delete V.drafts[id];
+      RE.reply(id, text);
+    },
+    'cancel-reply': function () {
+      act(function () { var id = V.reply.threadId; V.drafts[id] = V.draft; V.reply = null; V.draft = ''; });
+    },
+    'sent-wait': function () {
+      var id = endReply();
+      V.cardId = V.cardId === id ? null : V.cardId;
+      RE.waitOnThread(id); RE.done(id);
+      pingBeacon();
+    },
+    'sent-done': function () { var id = endReply(); V.cardId = V.cardId === id ? null : V.cardId; RE.done(id); },
+    'sent-keep': function () { act(endReply); },
+
+    'arr-reply': function () {
+      var a = arrivalNow(); if (!a) return;
+      startReply(a.thread, 'arrival');
+      RE.ackArrival(a.wait.id);
+    },
+    'arr-sort': function () {
+      var a = arrivalNow(); if (!a) return;
+      var t = a.thread;
+      el.zoom.classList.remove('on', 'opening', 'closing');
+      V.expanded = false; V.moving = false; V.dating = false; closeTray();
+      if (t.status === 'bucket') {
+        // already filed: open that bucket with it picked up, ready to throw somewhere else
+        V.mode = 'bucket'; V.bucketId = t.bucketId; V.frontId = t.id; V.dir = 0; V.moving = true; V.faceUp = false; V.cardId = null;
+      } else {
+        V.mode = 'table'; V.faceUp = true; V.cardId = t.id; V.enter = 'drop'; delete V.skipped[t.id];
+      }
+      RE.ackArrival(a.wait.id);
+      if (t.status !== 'inbox' && t.status !== 'bucket') RE.untriage(t.id);
+    },
+    'arr-got': function () { var a = arrivalNow(); if (a) RE.ackArrival(a.wait.id); },
+
+    'wait-open': function () { act(function () { V.wait = true; V.waitFocus = 'who'; V.waitAll = false; V.side = false; }); },
+    'wait-close': function () { act(function () { V.wait = false; }); },
+    'wait-more': function () { act(function () { V.waitAll = true; }); },
+    'stop-wait': function (b) { RE.removeWaiting(b.dataset.id); },
+
+    side: function () { act(function () { V.side = !V.side; }); },
+    acct: function (b) { pickAccount(b.dataset.id); },
+    help: function () { act(function () { V.help = true; }); },
+    'help-close': function () { act(function () { V.help = false; }); }
+  };
+  function resetView() {
+    V.mode = 'table'; V.faceUp = false; V.cardId = null; V.expanded = false; V.skipped = {}; V.local = null;
+    V.bucketId = null; V.frontId = null; V.idx = 0; V.moving = false; V.dating = false; V.newBucket = false; V.afterglow = 0;
+    closeTray();
+    if (zoomAnim) { zoomAnim.cancel(); zoomAnim = null; }
+    el.zoom.classList.remove('on', 'opening', 'closing');
+  }
+  function pickAccount(id) { V.side = false; resetView(); RE.setAccount(id); }
+
+  document.addEventListener('click', function (e) {
+    if (e.target.dataset && e.target.dataset.veil) { actions[e.target.dataset.veil](); return; }
+    var b = e.target.closest('[data-act]');
+    if (!b || b.disabled) return;
+    // a mouse click must not leave focus on a button, or Space and Enter would press it again
+    if (e.detail > 0 && b.tagName === 'BUTTON') b.blur();
+    actions[b.dataset.act](b);
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'draft') { V.draft = e.target.value; $('send').classList.toggle('idle', !V.draft.trim()); }
+    if (e.target.id === 'who') { V.waitWho = e.target.value; $('wgo').disabled = !V.waitWho.trim(); }
+    if (e.target.id === 'note') V.waitNote = e.target.value;
+    if (e.target.id === 'nb') V.nbName = e.target.value;
+  });
+  document.addEventListener('scroll', function (e) {
+    var t = e.target;
+    if (t.classList && t.classList.contains('c-scroll')) t.classList.toggle('scrolled', t.scrollTop > 2);
+  }, true);
+  document.addEventListener('focusin', function (e) {
+    if (e.target.id === 'who' || e.target.id === 'note') V.waitFocus = e.target.id;
+  });
+  document.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (e.target.dataset.form !== 'wait' || !V.waitWho.trim()) return;
+    var who = V.waitWho.trim(), note = V.waitNote.trim();
+    V.waitWho = ''; V.waitNote = ''; V.waitFocus = 'who';
+    RE.addWaiting({ who: who, note: note });
+    pingBeacon();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target.id === 'nb') {
+      if (e.key === 'Enter' && V.nbName.trim()) { var name = V.nbName; V.newBucket = false; V.nbName = ''; RE.addBucket(name); }
+      else if (e.key === 'Escape') { V.newBucket = false; render(); }
+      e.stopPropagation();
+    }
+    if (e.target.id === 'draft' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); actions.send(); }
+  }, true);
+  document.addEventListener('focusout', function (e) {
+    if (e.target.id !== 'nb') return;
+    setTimeout(function () {
+      var nb = $('nb');
+      if (V.newBucket && !(nb && nb.matches(':focus'))) { V.newBucket = false; render(); }
+    }, 0);
+  });
+
+  // ───────── the hand: pick a card up, feel the docks pull, throw ─────────
+  function targets() {
+    var out = [];
+    RE.buckets().forEach(function (b) {
+      if (V.mode === 'bucket' && b.id === V.bucketId) return;
+      out.push({ kind: 'bucket', id: b.id, el: dockEls[b.id].btn, reach: 120, lean: 12 });
+    });
+    out.push({ kind: 'done', el: el.done, reach: 100, lean: 6 });
+    out.push({ kind: 'bin', el: el.bin, reach: 80, lean: 5 });
+    out.forEach(function (tg) { tg.rect = tg.el.getBoundingClientRect(); tg.shown = 0; });
+    return out;
+  }
+  /** 0 to 1: how strongly a dock pulls on a point. 1 is inside it. */
+  function pullOf(tg, x, y) {
+    var r = tg.rect;
+    var dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom);
+    return Math.max(0, 1 - Math.hypot(dx, dy) / tg.reach);
+  }
+  function hotAt(d, x, y) {
+    var best = null, bp = HOT;
+    d.targets.forEach(function (tg) { var p = pullOf(tg, x, y); if (p >= bp) { bp = p; best = tg; } });
+    return best;
+  }
+  /** A flick counts: follow the throw a little way and see whether it reaches a dock. */
+  function thrownAt(d, vx, vy) {
+    if (Math.hypot(vx, vy) < 0.6) return null;
+    for (var ms = 60; ms <= 300; ms += 60) {
+      var hit = hotAt(d, d.x + vx * ms, d.y + vy * ms);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function beginDrag(d) {
+    var r = d.el.getBoundingClientRect();
+    d.dragging = true; d.rect = r; d.ox = d.x0 - r.left; d.oy = d.y0 - r.top;
+    var c = d.el.cloneNode(true);
+    c.classList.remove('live', 'enter'); c.classList.add('held');
+    c.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;transform-origin:' + d.ox.toFixed(1) + 'px ' + d.oy.toFixed(1) + 'px;';
+    el.fx.appendChild(c);
+    var scrolled = d.el.querySelector('.c-scroll');
+    if (scrolled) c.querySelector('.c-scroll').scrollTop = scrolled.scrollTop;
+    d.clone = c;
+    d.el.classList.add('lifted');
+    if (d.free) { d.targets = targets(); closeTray(); }   // acting on the next card closes the date chips
+    else { d.hasPrev = V.idx > 0; d.hasNext = V.idx < deck().length - 1; }
+    render();
+    d.raf = requestAnimationFrame(function () { tick(d); });
+  }
+  function tick(d) {
+    if (drag !== d) return;
+    var dx = d.x - d.x0, dy = d.y - d.y0;
+    var idle = performance.now() - d.t > 70;
+    var lean = idle ? 0 : Math.max(-13, Math.min(13, d.vx * 15));    // the card tilts with how fast it is moving
+    var tx, ty, scale = 1.03;
+    if (d.free) {
+      var best = null, bp = 0;
+      d.targets.forEach(function (tg) { tg.p = pullOf(tg, d.x, d.y); if (tg.p > bp) { bp = tg.p; best = tg; } });
+      d.targets.forEach(function (tg) {
+        var want = tg === best ? tg.p : 0;                             // only the nearest dock pulls
+        tg.shown += (want - tg.shown) * 0.28;
+        if (tg.shown < 0.004) tg.shown = 0;
+        var cx = (tg.rect.left + tg.rect.right) / 2, cy = (tg.rect.top + tg.rect.bottom) / 2;
+        var ang = Math.atan2(d.y - cy, d.x - cx);
+        tg.el.style.setProperty('--pull', tg.shown.toFixed(3));
+        tg.el.style.setProperty('--px', (Math.cos(ang) * tg.lean * tg.shown).toFixed(1));
+        tg.el.style.setProperty('--py', (Math.sin(ang) * tg.lean * tg.shown).toFixed(1));
+        tg.el.classList.toggle('near', tg === best && tg.p >= HOT);
+      });
+      var m = best ? bp * bp * (3 - 2 * bp) : 0;                       // smoothstep
+      tx = dx; ty = dy;
+      if (best) {
+        tx += ((best.rect.left + best.rect.right) / 2 - d.x) * m * 0.4;
+        ty += ((best.rect.top + best.rect.bottom) / 2 - d.y) * m * 0.4;
+      }
+      // and shrinks until it would fit the dock that has hold of it
+      if (best) scale = 1.03 + (Math.max(0.25, Math.min(0.6, best.rect.width * 0.9 / d.rect.width)) - 1.03) * m;
+      lean *= 1 - m;
+    } else {
+      var can = dx < 0 ? d.hasNext : d.hasPrev;
+      tx = can ? dx : dx * 0.22; ty = dy * 0.06;
+      lean = lean * 0.4 + tx * 0.012;
+    }
+    d.rot += (lean - d.rot) * 0.2;
+    d.scale += (scale - d.scale) * 0.28;
+    d.tx = tx; d.ty = ty;
+    d.clone.style.transform = T(tx, ty, d.rot, d.scale);
+    d.raf = requestAnimationFrame(function () { tick(d); });
+  }
+
+  function onDown(e) {
+    if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    var card = e.target.closest('.card.live');
+    if (!card || e.target.closest('button, a, input, textarea, .c-scroll')) return;
+    var d = drag = {
+      el: card, pid: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t: e.timeStamp,
+      vx: 0, vy: 0, dragging: false, free: V.mode === 'table' || V.moving,
+      tx: 0, ty: 0, rot: 0, scale: 1, targets: [], raf: 0, hold: 0
+    };
+    // inside a bucket a quick sideways drag flicks through the deck; holding still picks the card up to move it
+    if (!d.free) {
+      d.hold = setTimeout(function () {
+        if (drag !== d || d.dragging) return;
+        d.free = true; V.moving = true; V.dating = false;
+        beginDrag(d);
+      }, 240);
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  }
+  function onMove(e) {
+    var d = drag;
+    if (!d || e.pointerId !== d.pid) return;
+    var dt = Math.max(1, e.timeStamp - d.t);
+    d.vx = d.vx * 0.55 + ((e.clientX - d.x) / dt) * 0.45;
+    d.vy = d.vy * 0.55 + ((e.clientY - d.y) / dt) * 0.45;
+    d.x = e.clientX; d.y = e.clientY; d.t = e.timeStamp;
+    if (!d.dragging && Math.hypot(d.x - d.x0, d.y - d.y0) > 6) { clearTimeout(d.hold); beginDrag(d); }
+  }
+  function onUp(e) { release(e, false); }
+  function onCancel(e) { release(e, true); }
+  function release(e, cancelled) {
+    var d = drag;
+    if (!d || e.pointerId !== d.pid) return;
+    drag = null;
+    clearTimeout(d.hold); cancelAnimationFrame(d.raf);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    if (!d.dragging) { if (!cancelled) actions.expand(); return; }     // a tap: open the card up
+    d.targets.forEach(function (tg) {
+      tg.el.classList.remove('near');
+      tg.el.style.removeProperty('--pull'); tg.el.style.removeProperty('--px'); tg.el.style.removeProperty('--py');
+    });
+    var moving = e.timeStamp - d.t < 90;
+    var vx = moving ? d.vx : 0, vy = moving ? d.vy : 0;
+    var dx = d.x - d.x0, dy = d.y - d.y0;
+    if (d.free) {
+      var hit = cancelled ? null : (hotAt(d, d.x, d.y) || thrownAt(d, vx, vy));
+      // dragged well down the table and let go: that is Done
+      if (!hit && !cancelled && dy > innerHeight * 0.2 && dy > Math.abs(dx) * 1.4) hit = d.targets.filter(function (x) { return x.kind === 'done'; })[0];
+      if (hit) throwTo({ kind: hit.kind, id: hit.id }, d); else settle(d, vx, vy);
+    } else {
+      var dir = cancelled ? 0 : ((dx < -70 || vx < -0.5) && d.hasNext) ? 1 : ((dx > 70 || vx > 0.5) && d.hasPrev) ? -1 : 0;
+      if (dir) flick(dir, d); else settle(d, vx, vy);
+    }
+  }
+  document.addEventListener('pointerdown', onDown);
+
+  // ───────── accounts: reach for the left edge ─────────
+  var sideTimer = 0;
+  el.edge.addEventListener('mouseenter', function () { if (!drag && !V.side) act(function () { V.side = true; }); });
+  el.side.addEventListener('mouseenter', function () { clearTimeout(sideTimer); });
+  el.side.addEventListener('mouseleave', function () {
+    clearTimeout(sideTimer);
+    sideTimer = setTimeout(function () { if (V.side) act(function () { V.side = false; }); }, 320);
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (V.side && !el.side.contains(e.target) && !el.puck.contains(e.target)) act(function () { V.side = false; });
+    if (V.landed && !e.target.closest('.tray, .dock, .card, #re-demo')) act(closeTray);
+  });
+
+  // ───────── keys ─────────
+  function tableKeys(k, num, e) {
+    var t = cardInPlay(), bs = RE.buckets();
+    if (V.landed) {
+      // the dock that just caught a card is still open for a date: Shift+digit, or D then a digit
+      if (num && (e.shiftKey || V.dateArmed)) { var c = fmt.dueChoices()[num - 1]; if (c) dueLanded(c.date); return true; }
+      if (k === 'p' && (e.shiftKey || V.dateArmed)) { pickDay(V.landed.threadId); return true; }
+      if (k === 'd') { act(function () { V.dateArmed = !V.dateArmed; }); return true; }
+      if (k === 'Escape') { act(closeTray); return true; }
+    }
+    if (e.shiftKey && num !== null) return true;
+    if (!t) {
+      if (k === 'Enter' || k === ' ') { primary(); return true; }
+      if (num && num <= bs.length) { openBucket(bs[num - 1].id); return true; }
+      if (k === 'n') { actions['new-bucket'](); return true; }
+      return;
+    }
+    if (num) { if (num <= bs.length) throwTo({ kind: 'bucket', id: bs[num - 1].id }); return true; }
+    if (k === 'e') { throwTo({ kind: 'done' }); return true; }
+    if (k === 'Backspace' || k === 'Delete') { throwTo({ kind: 'bin' }); return true; }
+    if (k === 's') { actions.skip(); return true; }
+    if (k === 'r') { actions.reply(); return true; }
+    if (k === ' ' || k === 'Enter') { actions.expand(); return true; }
+    if (k === 'Escape') { if (V.expanded) actions.expand(); else actions.putback(); return true; }
+    return scrollKeys(k);
+  }
+  function bucketKeys(k, num, e) {
+    var t = frontCard(), bs = RE.buckets();
+    if (!t) { if (k === 'Enter' || k === 'Escape' || k === ' ') { closeBucket(); return true; } return; }
+    if (V.dating) {
+      if (k === 'Escape' || k === 'd') { actions['cancel-mode'](); return true; }
+      var c = num ? fmt.dueChoices()[num - 1] : null;
+      if (c) { V.dating = false; RE.setDue(t.id, c.date); return true; }
+      if (num === 0 && t.due) { V.dating = false; RE.setDue(t.id, null); return true; }
+      if (k === 'p') { pickDay(t.id); return true; }
+      return;
+    }
+    if (V.moving) {
+      if (k === 'Escape' || k === 'm') { actions['cancel-mode'](); return true; }
+      if (num && !e.shiftKey && num <= bs.length) { throwTo({ kind: 'bucket', id: bs[num - 1].id }); return true; }
+      if (k === 'e') { throwTo({ kind: 'done' }); return true; }
+      if (k === 'Backspace' || k === 'Delete') { throwTo({ kind: 'bin' }); return true; }
+      return;
+    }
+    if (k === 'Escape') { if (V.expanded) actions.expand(); else closeBucket(); return true; }
+    if (k === 'ArrowRight') { flick(1); return true; }
+    if (k === 'ArrowLeft') { flick(-1); return true; }
+    if (k === 'r') { actions.reply(); return true; }
+    if (k === 'e') { actions.done(); return true; }
+    if (k === 'd') { actions.date(); return true; }
+    if (k === 'm') { actions.move(); return true; }
+    if (k === ' ' || k === 'Enter') { actions.expand(); return true; }
+    return scrollKeys(k);
+  }
+  /** With a card opened up, the arrow keys read down it. */
+  function scrollKeys(k) {
+    var sc = V.expanded && liveCard() && liveCard().querySelector('.c-scroll');
+    if (!sc) return;
+    var by = k === 'ArrowDown' ? 80 : k === 'ArrowUp' ? -80 : k === 'PageDown' ? sc.clientHeight * 0.85 : k === 'PageUp' ? -sc.clientHeight * 0.85 : 0;
+    if (!by) return;
+    sc.scrollBy({ top: by, behavior: calm() ? 'auto' : 'smooth' });
+    return true;
+  }
+
+  RE.keys(function (key, e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (drag) return;                                    // the hand is busy
+    var k = key.length === 1 ? key.toLowerCase() : key;
+    var dm = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+    var num = dm ? +dm[1] : null;                        // by position, so Shift+1 is still 1
+
+    if (V.help) { actions['help-close'](); return true; }
+    if (key === '?') { actions.help(); return true; }
+    // a focused button is a button: let Enter and Space press it
+    if ((k === 'Enter' || k === ' ') && e.target.closest && e.target.closest('button, a')) return;
+
+    var a = arrivalNow();
+    if (a) {
+      if (k === 'r') actions['arr-reply']();
+      else if (k === 'Enter') actions['arr-sort']();
+      else if (k === 'Escape') actions['arr-got']();
+      else return;
+      return true;
+    }
+    if (V.reply) {
+      if (V.reply.stage === 'write') { if (k === 'Escape') { actions['cancel-reply'](); return true; } return; }
+      if (k === 'w') actions['sent-wait']();
+      else if (k === 'e') actions['sent-done']();
+      else if (k === 'k' || k === 'Escape') actions['sent-keep']();
+      else return;
+      return true;
+    }
+    if (V.wait) { if (k === 'Escape') { actions['wait-close'](); return true; } return; }
+    if (V.side) {
+      if (k === 'Escape' || k === 'a') { actions.side(); return true; }
+      var list = [RE.allAccount()].concat(RE.accounts());
+      if (num && num <= list.length) { pickAccount(list[num - 1].id); return true; }
+      return;
+    }
+    if (k === 'a') { actions.side(); return true; }
+    if (k === 'w') { actions['wait-open'](); return true; }
+    if (k === 'z') { actions.undo(); return true; }
+    return V.mode === 'bucket' ? bucketKeys(k, num, e) : tableKeys(k, num, e);
+  });
+
+  // ───────── the world changes ─────────
+  /** After an undo, show what came back: the card returns to the middle (or the front of the deck). */
+  function cameBack() {
+    if (V.mode === 'table') {
+      var back = RE.untriaged().filter(function (t) { return !V.seenNew[t.id]; })[0];
+      if (!back) return;
+      delete V.skipped[back.id];
+      V.cardId = back.id; V.faceUp = true; V.expanded = false; V.enter = 'back';
+      V.backFrom = V.lastThrow && V.lastThrow.threadId === back.id ? V.lastThrow.target : null;
+      closeTray();
+    } else if (V.seenDeck) {
+      var b = deck().filter(function (t) { return !V.seenDeck[t.id]; })[0];
+      if (b) { V.frontId = b.id; V.dir = 0; }
+    }
+  }
+  function flyBack() {
+    var target = V.backFrom, card = el.slot.querySelector('.card');
+    V.backFrom = null;
+    if (!target || !card || calm()) return;
+    var r = card.getBoundingClientRect(), tr = targetEl(target).getBoundingClientRect();
+    var k = Math.min(tr.width * 0.72 / r.width, tr.height * 0.8 / r.height);
+    card.animate([
+      { transform: T(tr.left + tr.width / 2 - r.left - r.width / 2, tr.top + tr.height / 2 - r.top - r.height / 2, 0, k), opacity: 0.2 },
+      { transform: 'none', opacity: 1 }
+    ], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+
+  /** New mail arrived: the pile takes it with a small bump. Nothing else moves. */
+  function landOnPile() {
+    if (calm() || (drag && drag.dragging)) return;
+    el.pile.animate([{ transform: 'none' }, { transform: 'translateY(5px) scale(.992)' }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+
+  RE.on(function (evt) {
+    var before = evt.type === 'change' && !evt.label ? Object.keys(V.seenNew).length : -1;
+    if (evt.type === 'account') resetView();
+    if (evt.type === 'undo') { V.local = null; cameBack(); }
+    if (evt.type === 'change' && evt.label) V.local = null;   // a real action takes over the undo line
+    render();
+    if (evt.type === 'undo') flyBack();
+    if (before !== -1 && RE.untriaged().length > before) landOnPile();
+  });
+  window.addEventListener('resize', function () { if (!drag) render(); });
+  render();
+})();
+</script>
+</body>
+</html>

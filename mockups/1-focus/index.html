@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reemail · Focus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f4efe6;
+    --card: #fffdf8;
+    --ink: #27231d;
+    --soft: #6f675b;
+    --faint: #a59c8d;
+    --line: #e4dccd;
+    --accent: #b0502a;
+    --late: #a8321f;
+    --serif: 'Newsreader', 'Iowan Old Style', Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--paper); color: var(--ink);
+    font: 400 19px/1.55 var(--serif);
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  kbd {
+    font: 500 11px/1 var(--sans); color: var(--faint); border: 1px solid var(--line);
+    border-radius: 5px; padding: 3px 5px; margin-left: 8px; background: rgba(255,255,255,.5);
+  }
+
+  #app { height: 100%; overflow-y: auto; display: flex; flex-direction: column; align-items: center; padding: 0 24px; }
+
+  /* ── quiet corner: which account am I in ── */
+  .who {
+    position: fixed; top: 18px; left: 22px; z-index: 5;
+    font: 500 13px/1 var(--sans); color: var(--faint); letter-spacing: .01em;
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+  }
+  .who:hover { color: var(--soft); background: rgba(0,0,0,.04); }
+  .who i { width: 8px; height: 8px; border-radius: 50%; background: hsl(var(--h) 45% 55%); }
+
+  /* ── home ── */
+  .home { width: 100%; max-width: 640px; margin: auto; padding: 72px 0 64px; text-align: center; }
+  .home h1 { font-size: 64px; line-height: 1.05; font-weight: 500; letter-spacing: -.02em; margin: 0; }
+  .home .sub { color: var(--soft); margin: 14px 0 0; font-size: 20px; }
+  .home .sub .late { color: var(--late); }
+  .primary {
+    display: inline-flex; align-items: center; margin-top: 30px; padding: 15px 30px;
+    background: var(--ink); color: var(--paper); border-radius: 999px; font-size: 20px; font-weight: 500;
+    transition: transform .15s var(--ease), background .15s;
+  }
+  .primary:hover { transform: translateY(-1px); background: #000; }
+  .primary kbd { color: #b9b0a0; border-color: #5a5348; background: transparent; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 64px; }
+  .sq {
+    aspect-ratio: 1; border-radius: 22px; padding: 18px; text-align: left; position: relative;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: hsl(var(--h) 42% 90%); color: hsl(var(--h) 38% 22%);
+    transition: transform .18s var(--ease), box-shadow .18s;
+  }
+  .sq:hover { transform: translateY(-3px); box-shadow: 0 10px 24px -12px hsl(var(--h) 40% 30% / .5); }
+  .sq .name { font-size: 26px; font-weight: 500; line-height: 1.1; }
+  .sq .n { font: 500 15px/1.3 var(--sans); opacity: .72; }
+  .sq .n b { font-weight: 600; }
+  .sq .n .late { color: var(--late); opacity: 1; }
+  .sq .k { position: absolute; top: 16px; right: 16px; font: 500 12px/1 var(--sans); opacity: .4; }
+  .sq.empty { opacity: .5; }
+  .sq.add { background: none; border: 1.5px dashed var(--line); color: var(--faint); align-items: center; justify-content: center; font-size: 17px; }
+  .sq.add:hover { color: var(--soft); border-color: var(--faint); box-shadow: none; }
+  .sq.add input { width: 100%; font: inherit; font-size: 22px; text-align: center; border: 0; background: none; color: var(--ink); outline: none; }
+  .foot { margin-top: 44px; }
+  .quiet { font: 500 14px/1 var(--sans); color: var(--faint); padding: 8px 10px; border-radius: 8px; }
+  .quiet:hover { color: var(--ink); background: rgba(0,0,0,.05); }
+
+  /* ── flow: one email at a time ── */
+  .flow { width: 100%; max-width: 700px; margin: 0 auto; padding: clamp(64px, 13vh, 150px) 0 90px; }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; min-height: 30px; }
+  .top .where { font: 500 14px/1 var(--sans); color: var(--faint); }
+  .card {
+    background: var(--card); border-radius: 22px; padding: 34px 38px 30px;
+    box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 24px 48px -28px rgba(70, 50, 20, .35);
+  }
+  .card.enter { animation: rise .32s var(--ease) both; }
+  .card.leave { animation: sink .14s ease-in both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes sink { to { opacity: 0; transform: translateY(-10px) scale(.985); } }
+  .from { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .from .name { font: 600 15px/1.2 var(--sans); color: var(--soft); letter-spacing: .01em; }
+  .from .when { font: 500 13px/1 var(--sans); color: var(--faint); white-space: nowrap; }
+  .card h2 { font-size: 31px; line-height: 1.18; font-weight: 500; letter-spacing: -.012em; margin: 8px 0 0; }
+  .due { display: inline-block; margin-top: 14px; font: 600 13px/1 var(--sans); padding: 6px 10px; border-radius: 999px; background: #efe8da; color: var(--soft); }
+  .due.today, .due.soon { background: #f6e3c8; color: #7a4a12; }
+  .due.late { background: #f6d6cc; color: var(--late); }
+  .body { margin-top: 20px; color: #3a352d; }
+  .body p { margin: 0 0 .8em; overflow-wrap: anywhere; }
+  .body.clamped { max-height: 9.2em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+  .more { margin-top: 10px; margin-left: -10px; }
+  .earlier { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px; }
+  .earlier .msg { margin-bottom: 18px; }
+  .earlier .msg .by { font: 600 13px/1.2 var(--sans); color: var(--faint); margin-bottom: 6px; }
+  .earlier .msg .body { margin-top: 0; font-size: 17px; color: var(--soft); }
+  .meta { margin-top: 18px; font: 400 13px/1.5 var(--sans); color: var(--faint); overflow-wrap: anywhere; }
+
+  .ask { margin: 26px 0 10px; font: 500 14px/1 var(--sans); color: var(--faint); text-align: center; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 12px; }
+  .choices .sq { aspect-ratio: auto; height: 104px; border-radius: 18px; padding: 14px; }
+  .choices .sq .name { font-size: 20px; white-space: nowrap; }
+  .choices.acts .sq .name { white-space: normal; }
+  .choices .sq .k { top: auto; bottom: 13px; right: 13px; }
+  .choices .sq.plain { background: #ebe4d6; color: var(--soft); }
+  .choices .sq .hint { font: 500 12.5px/1.2 var(--sans); opacity: .65; padding-right: 20px; }
+  .choices.when .sq { background: #ece5d7; color: var(--ink); }
+  .choices.when .sq.none { background: var(--ink); color: var(--paper); }
+  .choices.acts .sq { background: #ebe4d6; color: var(--ink); }
+  .choices.acts .sq.go { background: var(--ink); color: var(--paper); }
+  .minor { display: flex; justify-content: center; gap: 6px; margin-top: 16px; }
+  .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 54px; height: 54px; border-radius: 50%; font-size: 24px; color: var(--faint); }
+  .nav:hover { background: rgba(0,0,0,.05); color: var(--ink); }
+  .nav.prev { left: max(18px, calc(50% - 440px)); } .nav.next { right: max(18px, calc(50% - 440px)); }
+  .nav[disabled] { visibility: hidden; }
+  #date { position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0; }
+
+  /* composer */
+  .card textarea {
+    width: 100%; min-height: 190px; margin-top: 16px; resize: vertical; border: 0; outline: 0; background: none;
+    font: inherit; color: var(--ink); line-height: 1.55;
+  }
+  .card textarea::placeholder { color: var(--faint); }
+  .sendrow { display: flex; align-items: center; gap: 14px; margin-top: 6px; }
+  .sendrow .primary { margin-top: 0; padding: 12px 24px; font-size: 18px; }
+
+  /* ── end of a flow ── */
+  .end { margin: auto; text-align: center; padding: 60px 0; }
+  .end h1 { font-size: 54px; font-weight: 500; letter-spacing: -.02em; margin: 0; }
+  .end p { color: var(--soft); margin: 12px 0 0; }
+
+  /* ── waiting ── */
+  .waitv { width: 100%; max-width: 640px; margin: auto; padding: 70px 0 80px; }
+  .waitv h1 { font-size: 44px; font-weight: 500; letter-spacing: -.02em; margin: 6px 0 26px; }
+  .waits { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  .wait { background: var(--card); border-radius: 18px; padding: 18px; min-height: 150px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 14px 30px -24px rgba(70,50,20,.4); }
+  .wait .w { font-size: 23px; line-height: 1.15; font-weight: 500; }
+  .wait .about { font-size: 16px; color: var(--soft); margin-top: 6px; line-height: 1.35; }
+  .wait .since { font: 500 12.5px/1 var(--sans); color: var(--faint); display: flex; justify-content: space-between; align-items: center; }
+  .wait .stop { opacity: 0; margin: -8px -10px -8px 0; }
+  .wait:hover .stop, .wait:focus-within .stop { opacity: 1; }
+  .addwait { margin-top: 26px; background: var(--card); border-radius: 18px; padding: 20px 22px; }
+  .addwait input { width: 100%; border: 0; outline: 0; background: none; font: inherit; color: var(--ink); padding: 4px 0; }
+  .addwait input.big { font-size: 26px; }
+  .addwait input::placeholder { color: var(--faint); }
+  .addwait .primary { margin-top: 14px; padding: 11px 22px; font-size: 17px; }
+  .addwait .primary[disabled] { opacity: .3; pointer-events: none; }
+
+  /* ── arrival: front and centre ── */
+  .arrival {
+    position: fixed; inset: 0; z-index: 20; background: var(--paper); overflow-y: auto;
+    display: flex; animation: fade .35s ease both;
+  }
+  @keyframes fade { from { opacity: 0; } }
+  .arrival .in { width: 100%; max-width: 700px; margin: auto; padding: 60px 24px 80px; }
+  .eyebrow { font: 600 13px/1 var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--accent); margin: 0 0 14px; }
+  .arrival h1 { font-size: 54px; line-height: 1.06; font-weight: 500; letter-spacing: -.02em; margin: 0 0 28px; }
+
+  /* ── undo line ── */
+  .undo {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 6;
+    font: 500 14px/1 var(--sans); color: var(--soft); background: var(--card); box-shadow: 0 8px 24px -12px rgba(70,50,20,.35);
+    border: 1px solid var(--line); border-radius: 999px; padding: 9px 8px 9px 16px; display: flex; align-items: center; gap: 6px;
+    animation: rise .25s var(--ease) both;
+  }
+  .undo button { font: 600 14px/1 var(--sans); color: var(--accent); padding: 5px 9px; border-radius: 999px; }
+  .undo button:hover { background: rgba(176,80,42,.1); }
+
+  /* ── the sidebar that is not there until you reach for it ── */
+  #edge { position: fixed; left: 0; top: 0; bottom: 0; width: 12px; z-index: 30; }
+  #side {
+    position: fixed; left: 0; top: 0; bottom: 0; width: 280px; z-index: 31; padding: 26px 16px;
+    background: #2a2620; color: #efe8da; transform: translateX(-102%); transition: transform .28s var(--ease);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  #side.open { transform: none; box-shadow: 20px 0 60px -30px rgba(0,0,0,.5); }
+  #side .t { font: 600 11.5px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: #8d8474; padding: 0 10px 12px; }
+  .acct { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 14px; text-align: left; width: 100%; }
+  .acct:hover { background: rgba(255,255,255,.07); }
+  .acct.on { background: rgba(255,255,255,.12); }
+  .acct .av { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; font: 600 15px/1 var(--sans); background: hsl(var(--h) 40% 46%); color: #fff; }
+  .acct.all .av { background: #4a443a; }
+  .acct .l { display: block; font-size: 18px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .s { display: block; font: 400 12.5px/1.3 var(--sans); color: #9a917f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .txt { min-width: 0; flex: 1; }
+  .acct .dot { width: 8px; height: 8px; border-radius: 50%; background: #e2a35b; flex: none; }
+
+  /* ── keys overlay ── */
+  .help { position: fixed; inset: 0; z-index: 40; background: rgba(39,35,29,.5); display: grid; place-items: center; animation: fade .15s both; }
+  .help .box { background: var(--card); border-radius: 20px; padding: 28px 32px; width: min(440px, 90vw); }
+  .help h3 { margin: 0 0 12px; font-size: 24px; font-weight: 500; }
+  .help dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 18px; margin: 0; font: 400 15px/1.3 var(--sans); color: var(--soft); }
+  .help dt kbd { margin: 0 3px 0 0; }
+
+  @media (max-width: 640px) {
+    body { font-size: 17px; }
+    .home h1 { font-size: 46px; } .grid { grid-template-columns: repeat(2, 1fr); }
+    .card { padding: 24px 22px; } .card h2 { font-size: 25px; }
+    .nav { display: none; } kbd { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="layer"></div>
+<div id="edge"></div>
+<aside id="side" aria-label="Accounts"></aside>
+<input type="date" id="date" tabindex="-1" aria-hidden="true">
+
+<script src="../shared/seed.sample.js"></script>
+<script src="../shared/seed.local.js"></script>
+<script src="../shared/core.js"></script>
+<script src="../shared/demo.js"></script>
+<script>
+(function () {
+  'use strict';
+  RE.init({ mockup: 'focus' });
+
+  var esc = RE.esc, fmt = RE.fmt;
+  var app = document.getElementById('app');
+  var layer = document.getElementById('layer');
+  var side = document.getElementById('side');
+  var datePick = document.getElementById('date');
+
+  // Buckets where a date makes no sense are filed in one keystroke.
+  function asksDate(bucketId) { return bucketId !== 'read' && bucketId !== 'keep'; }
+
+  var V = {
+    name: 'home',          // home | triage | walk | reply | sent | waiting | end
+    step: 'pick',          // triage: pick | when     walk: act | move | when
+    walk: null,            // { kind: 'bucket', id } | { kind: 'due' }
+    idx: 0,
+    threadId: null,        // the thread on screen in reply / sent
+    pin: null,             // a thread to triage first (came from an arrival)
+    pending: null,         // bucket chosen, waiting on "when?"
+    skipped: {},
+    open: false,           // is the card expanded to the full thread
+    draft: '',
+    returnTo: null,
+    newBucket: false,
+    waitWho: '', waitNote: '',
+    arrivalOff: false,     // arrival takeover dismissed while replying etc.
+    help: false,
+    actedAt: 0,
+    animate: true
+  };
+
+  // ───────── helpers ─────────
+  function triageQueue() {
+    var q = RE.untriaged().filter(function (t) { return !V.skipped[t.id]; });
+    if (V.pin) {
+      var pinned = q.filter(function (t) { return t.id === V.pin; });
+      if (pinned.length) q = pinned.concat(q.filter(function (t) { return t.id !== V.pin; }));
+    }
+    return q;
+  }
+  function walkList() {
+    return V.walk.kind === 'due' ? RE.dueWithin(0) : RE.inBucket(V.walk.id);
+  }
+  function walkTitle() {
+    return V.walk.kind === 'due' ? 'Due today' : RE.bucket(V.walk.id).name;
+  }
+  function current() {
+    if (V.name === 'triage') return triageQueue()[0] || null;
+    if (V.name === 'walk') { var l = walkList(); return l[Math.min(V.idx, l.length - 1)] || null; }
+    if (V.threadId) return RE.thread(V.threadId);
+    return null;
+  }
+  function go(name, patch) {
+    V.name = name; V.step = name === 'walk' ? 'act' : 'pick'; V.pending = null; V.open = false; V.animate = true;
+    if (patch) Object.keys(patch).forEach(function (k) { V[k] = patch[k]; });
+    render();
+    app.scrollTop = 0;
+  }
+  /** Let the card leave before the next one arrives. */
+  function leaveThen(fn) {
+    var card = app.querySelector('.card');
+    if (!card) { fn(); return; }
+    card.classList.remove('enter'); card.classList.add('leave');
+    setTimeout(fn, 140);
+  }
+
+  // ───────── pieces ─────────
+  function cardHtml(t, opts) {
+    opts = opts || {};
+    var msgs = t.messages;
+    var theirs = msgs.filter(function (m) { return !m.mine; });
+    var lead = theirs.length ? theirs[theirs.length - 1] : msgs[msgs.length - 1];
+    var earlier = msgs.filter(function (m) { return m !== lead; });
+    var due = opts.showDue && t.due ? fmt.due(t.due) : null;
+    var long = lead.body.length > 420 || lead.body.split('\n').length > 7;
+    var html = '<article class="card' + (V.animate ? ' enter' : '') + '">' +
+      '<div class="from"><span class="name">' + esc(t.from.name) +
+        (RE.scope() === 'all' ? ' · ' + esc(RE.accountOf(t).short) : '') + '</span>' +
+        '<span class="when">' + esc(fmt.when(t.date)) + '</span></div>' +
+      '<h2>' + esc(t.subject) + '</h2>' +
+      (due ? '<span class="due ' + due.tone + '">' + esc(due.days < -1 ? due.label : 'Due ' + (due.days >= 2 ? due.label : due.label.toLowerCase())) + '</span>' : '') +
+      '<div class="body' + (long && !V.open ? ' clamped' : '') + '">' + RE.bodyHtml(lead.body) + '</div>';
+    if (V.open) {
+      if (earlier.length) {
+        html += '<div class="earlier">' + earlier.slice().reverse().map(function (m) {
+          return '<div class="msg"><div class="by">' + esc(m.mine ? 'You' : m.from.name) + ' · ' + esc(fmt.when(m.date)) + '</div>' +
+            '<div class="body">' + RE.bodyHtml(m.body) + '</div></div>';
+        }).join('') + '</div>';
+      }
+      html += '<div class="meta">' + esc(t.from.email) + ' · ' + esc(fmt.full(t.date)) +
+        (t.attachments.length ? '<br>Attached: ' + esc(t.attachments.join(', ')) : '') + '</div>';
+    }
+    if (long || earlier.length || t.attachments.length) {
+      html += '<button class="quiet more" data-act="toggle-open">' +
+        (V.open ? 'Show less' : (long ? 'Read all' : earlier.length ? fmt.count(earlier.length, 'earlier message') : 'Details')) +
+        '<kbd>space</kbd></button>';
+    }
+    return html + '</article>';
+  }
+
+  function bucketChoices(withDone) {
+    var bs = RE.buckets();
+    var html = '<div class="choices">' + bs.map(function (b, i) {
+      return '<button class="sq" style="--h:' + b.hue + '" data-act="pick-bucket" data-id="' + esc(b.id) + '">' +
+        '<span class="k">' + (i + 1) + '</span><span class="name">' + esc(b.name) + '</span><span></span></button>';
+    }).join('');
+    if (withDone) {
+      html += '<button class="sq plain" data-act="done"><span class="k">E</span><span class="name">Done</span>' +
+        '<span class="hint">nothing to do</span></button>';
+    }
+    return html + '</div>';
+  }
+
+  function whenChoices() {
+    var html = '<div class="choices when">' +
+      '<button class="sq none" data-act="pick-when" data-date=""><span class="k">↵</span><span class="name">No date</span><span></span></button>';
+    fmt.dueChoices().forEach(function (c, i) {
+      html += '<button class="sq" data-act="pick-when" data-date="' + c.date + '"><span class="k">' + (i + 1) + '</span>' +
+        '<span class="name">' + esc(c.label) + '</span><span class="hint">' + esc(c.sub) + '</span></button>';
+    });
+    return html + '<button class="sq" data-act="pick-date"><span class="k">P</span><span class="name">Pick</span><span class="hint">any day</span></button></div>';
+  }
+
+  // ───────── views ─────────
+  var views = {};
+
+  views.home = function () {
+    var s = RE.summary();
+    var bs = RE.buckets();
+    var head, sub = [], primary = '';
+    if (s.untriaged) {
+      head = s.untriaged + ' new.';
+      primary = '<button class="primary" data-act="start-triage">Sort them<kbd>↵</kbd></button>';
+    } else if (s.dueToday + s.overdue) {
+      head = 'Nothing new.';
+      primary = '<button class="primary" data-act="start-due">Do what is due<kbd>↵</kbd></button>';
+    } else {
+      head = 'All clear.';
+    }
+    if (s.dueToday) sub.push(s.dueToday + ' due today');
+    if (s.overdue) sub.push('<span class="late">' + s.overdue + ' late</span>');
+    var grid = bs.map(function (b, i) {
+      var note = b.overdue ? '<span class="late">' + b.overdue + ' late</span>' : b.dueToday ? b.dueToday + ' today' : '';
+      return '<button class="sq' + (b.count ? '' : ' empty') + '" style="--h:' + b.hue + '" data-act="open-bucket" data-id="' + esc(b.id) + '">' +
+        '<span class="k">' + (i + 1) + '</span><span class="name">' + esc(b.name) + '</span>' +
+        '<span class="n"><b>' + b.count + '</b>' + (note ? ' · ' + note : '') + '</span></button>';
+    }).join('');
+    grid += V.newBucket
+      ? '<div class="sq add"><input id="nb" placeholder="Name it" maxlength="18" aria-label="New bucket name"></div>'
+      : '<button class="sq add" data-act="new-bucket">New bucket</button>';
+    return '<main class="home">' +
+      '<h1>' + head + '</h1>' +
+      (sub.length ? '<p class="sub">' + sub.join(' · ') + '</p>' : '') + primary +
+      '<div class="grid">' + grid + '</div>' +
+      '<div class="foot"><button class="quiet" data-act="waiting">' +
+        (s.waiting ? 'Waiting on ' + s.waiting : 'Waiting on someone?') + '<kbd>W</kbd></button></div>' +
+      '</main>';
+  };
+
+  views.triage = function () {
+    var q = triageQueue();
+    var t = q[0];
+    if (!t) return endHtml('Sorted.', Object.keys(V.skipped).length ? 'The ones you skipped are still waiting.' : 'Nothing new is left.');
+    var html = '<main class="flow"><div class="top"><button class="quiet" data-act="home">Home<kbd>esc</kbd></button>' +
+      '<span class="where">' + (q.length === 1 ? 'Last one' : q.length + ' left') + '</span></div>' + cardHtml(t);
+    if (V.step === 'when') {
+      html += '<p class="ask">' + esc(RE.bucket(V.pending).name) + '. By when?</p>' + whenChoices();
+    } else {
+      html += '<p class="ask">Where does it go?</p>' + bucketChoices(true) +
+        '<div class="minor"><button class="quiet" data-act="skip">Skip<kbd>S</kbd></button>' +
+        '<button class="quiet" data-act="bin">Bin<kbd>⌫</kbd></button></div>';
+    }
+    return html + '</main>';
+  };
+
+  views.walk = function () {
+    var list = walkList();
+    if (!list.length) return endHtml(V.walk.kind === 'due' ? 'Nothing else is due.' : walkTitle() + ' is empty.', 'Nicely done.');
+    V.idx = Math.min(V.idx, list.length - 1);
+    var t = list[V.idx];
+    var html = '<main class="flow"><div class="top"><button class="quiet" data-act="home">Home<kbd>esc</kbd></button>' +
+      '<span class="where">' + esc(walkTitle()) + ' · ' + (V.idx + 1) + ' of ' + list.length + '</span></div>' +
+      cardHtml(t, { showDue: true });
+    if (V.step === 'move') {
+      html += '<p class="ask">Move it where?</p>' + bucketChoices(false);
+    } else if (V.step === 'when') {
+      html += '<p class="ask">By when?</p>' + whenChoices();
+    } else {
+      html += '<p class="ask">&nbsp;</p><div class="choices acts">' +
+        '<button class="sq go" data-act="reply"><span class="k">R</span><span class="name">Reply</span><span></span></button>' +
+        '<button class="sq" data-act="done"><span class="k">E</span><span class="name">Done</span><span></span></button>' +
+        '<button class="sq" data-act="ask-when"><span class="k">D</span><span class="name">Date</span><span></span></button>' +
+        '<button class="sq" data-act="ask-move"><span class="k">M</span><span class="name">Move</span><span></span></button></div>';
+    }
+    html += '<button class="nav prev" data-act="prev" aria-label="Previous"' + (V.idx === 0 ? ' disabled' : '') + '>←</button>' +
+      '<button class="nav next" data-act="next" aria-label="Next"' + (V.idx >= list.length - 1 ? ' disabled' : '') + '>→</button>';
+    return html + '</main>';
+  };
+
+  views.reply = function () {
+    var t = RE.thread(V.threadId);
+    return '<main class="flow"><div class="top"><button class="quiet" data-act="cancel-reply">Back<kbd>esc</kbd></button>' +
+      '<span class="where">' + esc(t.subject) + '</span></div>' +
+      '<article class="card enter"><div class="from"><span class="name">Reply to ' + esc(t.from.name) + '</span></div>' +
+      '<textarea id="draft" placeholder="Write your reply"></textarea>' +
+      '<div class="sendrow"><button class="primary" data-act="send">Send<kbd>⌘↵</kbd></button></div></article></main>';
+  };
+
+  views.sent = function () {
+    var t = RE.thread(V.threadId);
+    var keep = t.status === 'bucket' ? 'Keep in ' + RE.bucket(t.bucketId).name : 'Leave it in new';
+    return '<main class="flow"><div class="end" style="padding:0 0 30px"><h1>Sent.</h1><p>What now for this one?</p></div>' +
+      '<div class="choices acts">' +
+      '<button class="sq go" data-act="sent-wait"><span class="k">W</span><span class="name">Wait for ' + esc(fmt.first(t.from.name)) + '</span>' +
+        '<span class="hint">front and centre when they reply</span></button>' +
+      '<button class="sq" data-act="sent-done"><span class="k">E</span><span class="name">Done</span><span class="hint">nothing more to do</span></button>' +
+      '<button class="sq" data-act="sent-keep"><span class="k">K</span><span class="name">' + esc(keep) + '</span><span></span></button>' +
+      '</div></main>';
+  };
+
+  views.waiting = function () {
+    var ws = RE.waiting();
+    return '<main class="waitv"><div class="top"><button class="quiet" data-act="home">Home<kbd>esc</kbd></button></div>' +
+      '<h1>' + (ws.length ? 'Waiting on' : 'Not waiting on anyone.') + '</h1>' +
+      '<div class="waits">' + ws.map(function (w) {
+        return '<div class="wait"><div><div class="w">' + esc(w.who) + '</div>' +
+          (w.note ? '<div class="about">' + esc(w.note) + '</div>' : '') + '</div>' +
+          '<div class="since"><span>since ' + esc(fmt.when(w.createdAt)) +
+          (RE.scope() === 'all' ? ' · ' + esc(RE.accountOf(w).short) : '') + '</span>' +
+          '<button class="quiet stop" data-act="stop-wait" data-id="' + esc(w.id) + '">Stop</button></div></div>';
+      }).join('') + '</div>' +
+      '<form class="addwait" data-form="wait">' +
+        '<input class="big" id="who" placeholder="Who are you waiting on?" autocomplete="off">' +
+        '<input id="note" placeholder="About what? (optional)" autocomplete="off">' +
+        '<button class="primary" type="submit"' + (V.waitWho.trim() ? '' : ' disabled') + '>Put it in front of me when it arrives</button>' +
+      '</form></main>';
+  };
+
+  function endHtml(title, line) {
+    return '<main class="end"><h1>' + esc(title) + '</h1><p>' + esc(line) + '</p>' +
+      '<button class="primary" data-act="home">Home<kbd>↵</kbd></button></main>';
+  }
+
+  function arrivalHtml(a) {
+    var t = a.thread;
+    var lead = t.messages.filter(function (m) { return !m.mine; }).pop() || t.messages[t.messages.length - 1];
+    return '<div class="arrival"><div class="in"><p class="eyebrow">You were waiting on this</p>' +
+      '<h1>' + esc(a.wait.who) + ' wrote back.</h1>' +
+      '<article class="card"><div class="from"><span class="name">' + esc(t.from.name) + '</span>' +
+        '<span class="when">' + esc(fmt.when(t.date)) + '</span></div><h2>' + esc(t.subject) + '</h2>' +
+        '<div class="body">' + RE.bodyHtml(lead.body) + '</div></article>' +
+      '<p class="ask">&nbsp;</p><div class="choices acts">' +
+        '<button class="sq go" data-act="arr-reply"><span class="k">R</span><span class="name">Reply</span><span></span></button>' +
+        '<button class="sq" data-act="arr-sort"><span class="k">↵</span><span class="name">Sort it</span><span class="hint">pick a bucket</span></button>' +
+        '<button class="sq" data-act="arr-later"><span class="k">esc</span><span class="name">Got it</span><span class="hint">leave it in new</span></button>' +
+      '</div></div></div>';
+  }
+
+  function helpHtml() {
+    var rows = [
+      ['A', 'Accounts'], ['1 – 9', 'Open or file into a bucket'], ['↵', 'The obvious next thing'],
+      ['E', 'Done'], ['S', 'Skip'], ['R', 'Reply'], ['D / M', 'Date / move (in a bucket)'],
+      ['← →', 'Previous / next'], ['space', 'Read all'], ['W', 'Waiting on'], ['Z', 'Undo'], ['esc', 'Back']
+    ];
+    return '<div class="help" data-act="close-help"><div class="box"><h3>Keys</h3><dl>' + rows.map(function (r) {
+      return '<dt><kbd>' + r[0] + '</kbd></dt><dd>' + r[1] + '</dd>';
+    }).join('') + '</dl></div></div>';
+  }
+
+  // ───────── render ─────────
+  function arrival() {
+    if (V.arrivalOff || V.name === 'reply' || V.name === 'sent') return null;
+    return RE.arrived()[0] || null;
+  }
+
+  function render() {
+    var acct = RE.account();
+    var html = views[V.name]();
+    html = '<button class="who" data-act="side" style="--h:' + acct.hue + '" title="Switch account (A)"><i></i>' + esc(acct.short) + '</button>' + html;
+    var undo = RE.undoLabel();
+    var inFlow = V.name === 'triage' || V.name === 'walk';
+    if (undo && V.name !== 'reply' && (inFlow || Date.now() - V.actedAt < 6000)) {
+      html += '<div class="undo">' + esc(undo) + '<button data-act="undo">Undo<kbd>Z</kbd></button></div>';
+    }
+    app.innerHTML = html;
+    V.animate = false;
+
+    var a = arrival();
+    layer.innerHTML = (a ? arrivalHtml(a) : '') + (V.help ? helpHtml() : '');
+
+    side.innerHTML = '<div class="t">Accounts</div>' + [RE.allAccount()].concat(RE.accounts()).map(function (x) {
+      var needs = x.counts.untriaged + x.counts.arrived > 0;
+      return '<button class="acct' + (x.active ? ' on' : '') + (x.id === 'all' ? ' all' : '') + '" style="--h:' + x.hue + '" data-act="acct" data-id="' + esc(x.id) + '">' +
+        '<span class="av">' + esc(x.initials) + '</span><span class="txt"><span class="l">' + esc(x.short) + '</span>' +
+        (x.id === 'all' ? '<span class="s">all accounts together</span>' : (x.short !== x.email ? '<span class="s">' + esc(x.email) + '</span>' : '')) +
+        '</span>' + (needs && !x.active ? '<span class="dot" title="Something new"></span>' : '') + '</button>';
+    }).join('');
+
+    // restore fields that survive re-renders
+    var draft = document.getElementById('draft');
+    if (draft) { draft.value = V.draft; draft.focus(); draft.setSelectionRange(draft.value.length, draft.value.length); }
+    var who = document.getElementById('who'), note = document.getElementById('note');
+    if (who) { who.value = V.waitWho; note.value = V.waitNote; (V.waitFocus === 'note' ? note : who).focus(); }
+    var nb = document.getElementById('nb');
+    if (nb) nb.focus();
+  }
+
+  // ───────── actions ─────────
+  function file(threadId, bucketId, due) {
+    leaveThen(function () {
+      if (V.pin === threadId) V.pin = null;
+      V.step = V.name === 'walk' ? 'act' : 'pick'; V.pending = null; V.open = false; V.animate = true;
+      RE.triage(threadId, bucketId, due); // the change event re-renders
+    });
+  }
+
+  var actions = {
+    home: function () { V.skipped = {}; V.pin = null; go('home'); },
+    side: function () { toggleSide(true); },
+    acct: function (el) { RE.setAccount(el.dataset.id); toggleSide(false); V.skipped = {}; go('home'); },
+    'start-triage': function () { go('triage'); },
+    'start-due': function () { go('walk', { walk: { kind: 'due' }, idx: 0 }); },
+    'open-bucket': function (el) { go('walk', { walk: { kind: 'bucket', id: el.dataset.id }, idx: 0 }); },
+    'new-bucket': function () { V.newBucket = true; render(); },
+    waiting: function () { go('waiting'); },
+    'toggle-open': function () {
+      V.open = !V.open; var t = current(); if (t && V.open) RE.markRead(t.id); render();
+    },
+    'pick-bucket': function (el) {
+      var t = current(); if (!t) return;
+      var id = el.dataset.id;
+      if (asksDate(id)) { V.pending = id; V.step = 'when'; render(); }
+      else file(t.id, id, null);
+    },
+    'pick-when': function (el) {
+      var t = current(); if (!t) return;
+      var date = el.dataset.date || null;
+      if (V.pending) file(t.id, V.pending, date);
+      else { V.step = 'act'; RE.setDue(t.id, date); }
+    },
+    'pick-date': function () {
+      datePick.value = ''; datePick.min = RE.today();
+      if (datePick.showPicker) datePick.showPicker(); else datePick.click();
+    },
+    done: function () {
+      var t = current(); if (!t) return;
+      leaveThen(function () { V.open = false; V.animate = true; RE.done(t.id); });
+    },
+    bin: function () {
+      var t = current(); if (!t) return;
+      leaveThen(function () { V.open = false; V.animate = true; RE.trash(t.id); });
+    },
+    skip: function () {
+      var t = current(); if (!t) return;
+      leaveThen(function () { V.skipped[t.id] = true; V.open = false; V.animate = true; render(); });
+    },
+    'ask-when': function () { V.pending = null; V.step = 'when'; render(); },
+    'ask-move': function () { V.step = 'move'; render(); },
+    prev: function () { if (V.idx > 0) { V.idx--; V.open = false; V.step = 'act'; V.animate = true; render(); } },
+    next: function () { if (V.idx < walkList().length - 1) { V.idx++; V.open = false; V.step = 'act'; V.animate = true; render(); } },
+    reply: function () {
+      var t = current(); if (!t) return;
+      V.returnTo = { name: V.name, walk: V.walk, idx: V.idx };
+      V.draft = ''; go('reply', { threadId: t.id });
+    },
+    'cancel-reply': function () { var r = V.returnTo; V.threadId = null; go(r.name, { walk: r.walk, idx: r.idx }); },
+    send: function () {
+      if (!V.draft.trim()) return;
+      RE.reply(V.threadId, V.draft.trim()); V.draft = ''; go('sent');
+    },
+    'sent-wait': function () { RE.waitOnThread(V.threadId); RE.done(V.threadId); afterSent(); },
+    'sent-done': function () { RE.done(V.threadId); afterSent(); },
+    'sent-keep': function () { afterSent(); },
+    'stop-wait': function (el) { RE.removeWaiting(el.dataset.id); },
+    undo: function () { RE.undo(); },
+    'arr-reply': function () {
+      var a = arrival(); if (!a) return;
+      RE.ackArrival(a.wait.id);
+      V.returnTo = { name: 'home', walk: null, idx: 0 }; V.draft = ''; go('reply', { threadId: a.thread.id });
+    },
+    'arr-sort': function () {
+      var a = arrival(); if (!a) return;
+      RE.ackArrival(a.wait.id); go('triage', { pin: a.thread.id });
+    },
+    'arr-later': function () { var a = arrival(); if (a) RE.ackArrival(a.wait.id); },
+    'close-help': function () { V.help = false; render(); }
+  };
+  function afterSent() { var r = V.returnTo; V.threadId = null; go(r.name, { walk: r.walk, idx: r.idx }); }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    actions[el.dataset.act](el);
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'draft') V.draft = e.target.value;
+    if (e.target.id === 'who') {
+      V.waitWho = e.target.value;
+      e.target.form.querySelector('.primary').disabled = !V.waitWho.trim();
+    }
+    if (e.target.id === 'note') V.waitNote = e.target.value;
+  });
+  document.addEventListener('focusin', function (e) {
+    if (e.target.id === 'who' || e.target.id === 'note') V.waitFocus = e.target.id;
+  });
+  document.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (e.target.dataset.form === 'wait' && V.waitWho.trim()) {
+      var who = V.waitWho.trim(), note = V.waitNote.trim();
+      V.waitWho = ''; V.waitNote = ''; V.waitFocus = 'who';
+      RE.addWaiting({ who: who, note: note });
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target.id === 'nb') {
+      if (e.key === 'Enter' && e.target.value.trim()) { V.newBucket = false; RE.addBucket(e.target.value); }
+      else if (e.key === 'Escape') { V.newBucket = false; render(); }
+      e.stopPropagation();
+    }
+    if (e.target.id === 'draft' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) actions.send();
+  }, true);
+  document.addEventListener('focusout', function (e) {
+    if (e.target.id === 'nb' && V.newBucket) { V.newBucket = false; setTimeout(render, 0); }
+  });
+  datePick.addEventListener('change', function () {
+    var t = current();
+    if (!t || !datePick.value) return;
+    if (V.pending) file(t.id, V.pending, datePick.value);
+    else { V.step = 'act'; RE.setDue(t.id, datePick.value); }
+  });
+
+  // ───────── sidebar: appears when you reach for the left edge ─────────
+  var sideTimer = null;
+  function toggleSide(open) {
+    clearTimeout(sideTimer);
+    side.classList.toggle('open', open === undefined ? !side.classList.contains('open') : open);
+  }
+  document.getElementById('edge').addEventListener('mouseenter', function () { toggleSide(true); });
+  side.addEventListener('mouseenter', function () { clearTimeout(sideTimer); });
+  side.addEventListener('mouseleave', function () { sideTimer = setTimeout(function () { toggleSide(false); }, 280); });
+  document.addEventListener('pointerdown', function (e) {
+    if (side.classList.contains('open') && !side.contains(e.target) && !e.target.closest('.who')) toggleSide(false);
+  });
+
+  // ───────── keyboard ─────────
+  RE.keys(function (key) {
+    var k = key.length === 1 ? key.toLowerCase() : key;
+    if (V.help) { V.help = false; render(); return true; }
+    if (k === '?') { V.help = true; render(); return true; }
+    if (k === 'a') { toggleSide(); return true; }
+    if (side.classList.contains('open')) {
+      if (k === 'Escape') { toggleSide(false); return true; }
+      var list = [RE.allAccount()].concat(RE.accounts());
+      var n = +k;
+      if (n >= 1 && n <= list.length) { actions.acct({ dataset: { id: list[n - 1].id } }); return true; }
+      return;
+    }
+    if (k === 'z' && RE.canUndo()) { RE.undo(); return true; }
+
+    if (arrival()) {
+      if (k === 'r') actions['arr-reply']();
+      else if (k === 'Enter') actions['arr-sort']();
+      else if (k === 'Escape') actions['arr-later']();
+      else return;
+      return true;
+    }
+
+    var bs = RE.buckets();
+    var num = +k;
+    var isNum = k.length === 1 && num >= 1 && num <= bs.length;
+
+    if (V.name === 'home') {
+      if (k === 'Enter') { var p = app.querySelector('.primary'); if (p) p.click(); return true; }
+      if (isNum) { actions['open-bucket']({ dataset: { id: bs[num - 1].id } }); return true; }
+      if (k === 'w') { actions.waiting(); return true; }
+      return;
+    }
+    if (V.name === 'reply') { if (k === 'Escape') { actions['cancel-reply'](); return true; } return; }
+    if (V.name === 'sent') {
+      if (k === 'w') actions['sent-wait'](); else if (k === 'e') actions['sent-done'](); else if (k === 'k' || k === 'Escape') actions['sent-keep'](); else return;
+      return true;
+    }
+    if (V.name === 'waiting') { if (k === 'Escape') { actions.home(); return true; } return; }
+
+    // triage and walk
+    if (!current()) { if (k === 'Enter' || k === 'Escape') { actions.home(); return true; } return; }
+    if (V.step === 'when') {
+      if (k === 'Escape') { V.step = V.name === 'walk' ? 'act' : 'pick'; V.pending = null; render(); return true; }
+      if (k === 'Enter') { actions['pick-when']({ dataset: { date: '' } }); return true; }
+      if (k === 'p') { actions['pick-date'](); return true; }
+      var choice = fmt.dueChoices()[+k - 1]; // same digits as the buckets: "1 1" is Reply, today
+      if (choice) { actions['pick-when']({ dataset: { date: choice.date } }); return true; }
+      return;
+    }
+    if (V.step === 'move') {
+      if (k === 'Escape') { V.step = 'act'; render(); return true; }
+      if (isNum) { actions['pick-bucket']({ dataset: { id: bs[num - 1].id } }); return true; }
+      return;
+    }
+    if (k === 'Escape') { actions.home(); return true; }
+    if (k === ' ') { actions['toggle-open'](); return true; }
+    if (k === 'e') { actions.done(); return true; }
+    if (V.name === 'triage') {
+      if (isNum) { actions['pick-bucket']({ dataset: { id: bs[num - 1].id } }); return true; }
+      if (k === 's') { actions.skip(); return true; }
+      if (k === 'Backspace' || k === 'Delete') { actions.bin(); return true; }
+      return;
+    }
+    if (k === 'r') { actions.reply(); return true; }
+    if (k === 'd') { actions['ask-when'](); return true; }
+    if (k === 'm') { actions['ask-move'](); return true; }
+    if (k === 'ArrowRight' || k === 'j') { actions.next(); return true; }
+    if (k === 'ArrowLeft' || k === 'k') { actions.prev(); return true; }
+  });
+
+  var undoFade = null;
+  RE.on(function (evt) {
+    if (evt.type === 'arrival') V.arrivalOff = false;
+    if (evt.type === 'change' && evt.label) {
+      V.actedAt = Date.now();
+      clearTimeout(undoFade);
+      undoFade = setTimeout(render, 6100);
+    }
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

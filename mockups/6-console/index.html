@@ -1,0 +1,1389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reemail · Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Console: the ten-foot inbox. One row, one tile in focus. Everything is sized in rem and the
+     root font-size follows the screen (see fit() below), so the whole thing scales like a TV UI. */
+  :root {
+    --ink: #f3f4f8;
+    --soft: rgba(243, 244, 248, .7);
+    --faint: rgba(243, 244, 248, .4);
+    --hair: rgba(243, 244, 248, .14);
+    --late: #ff9f8c;
+    --gold: hsl(42 92% 74%);
+    --font: 'Outfit', 'Avenir Next', 'Century Gothic', 'Segoe UI', system-ui, sans-serif;
+    --spring: cubic-bezier(.3, 1.4, .42, 1);
+    --ease: cubic-bezier(.2, .8, .2, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    overflow: hidden; color: var(--ink); background: #0b0c10;
+    font: 400 1.25rem/1.5 var(--font); -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button:focus-visible { outline: .125rem solid rgba(255, 255, 255, .6); outline-offset: .2rem; }
+  .c1, .c2, .c3, .c6 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .c1 { -webkit-line-clamp: 1; } .c2 { -webkit-line-clamp: 2; } .c3 { -webkit-line-clamp: 3; } .c6 { -webkit-line-clamp: 6; }
+
+  /* ── the room: deep charcoal, with a slow ambient tint from whatever is in focus ── */
+  #bg { position: fixed; inset: 0; background: linear-gradient(168deg, #191a21 0%, #101116 48%, #08090c 100%); }
+  .amb {
+    position: absolute; inset: 0; opacity: 0; transition: opacity 1.5s ease;
+    background:
+      radial-gradient(70% 62% at 50% 44%, hsl(var(--h) var(--s) 34% / .5), transparent 72%),
+      radial-gradient(60% 40% at 50% 108%, hsl(var(--h) var(--s) 46% / .22), transparent 70%);
+  }
+  #bg::before {
+    content: ''; position: absolute; inset: 0; z-index: 1; opacity: .07; mix-blend-mode: overlay; pointer-events: none;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+  #bg::after { content: ''; position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, .5) 100%); }
+
+  /* ── stage and scenes: home sits above, everything else rises from below ── */
+  #stage { position: fixed; inset: 0; overflow: hidden; transition: transform .45s var(--ease), opacity .35s ease; }
+  #stage.veil { opacity: 0; transform: scale(.955); pointer-events: none; }
+  #stage.pushed { opacity: .3; transform: translateX(5rem) scale(.97); }
+  .scene { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: transform .5s var(--ease), opacity .32s ease; }
+  .scene.above { transform: translateY(-44vh) scale(.92); }
+  .scene.below { transform: translateY(44vh) scale(.92); }
+  .scene.on { opacity: 1; transform: none; pointer-events: auto; }
+
+  .cap {
+    position: absolute; top: 2rem; left: 0; right: 0; text-align: center; pointer-events: none;
+    font-size: 1.15rem; font-weight: 500; letter-spacing: .03em; color: var(--faint); transition: opacity .3s ease;
+  }
+  .cap b { font-weight: 600; color: var(--soft); }
+  .cap span::before { content: '·'; margin: 0 .6em; }
+  .cap.big { top: 15vh; font-size: 1.5rem; letter-spacing: 0; }
+  .cap.big b { display: block; font-size: 4rem; line-height: 1.1; font-weight: 500; letter-spacing: -.025em; color: var(--ink); }
+  .cap.big span::before { content: none; }
+
+  /* ── rows and tiles ── */
+  .row { position: absolute; left: 0; right: 0; top: 50%; height: 0; transform-origin: 50% 0; transition: transform .34s var(--spring); }
+  .tile {
+    position: absolute; left: 50%; top: 0; width: var(--w); height: var(--ht);
+    margin: calc(var(--ht) / -2) 0 0 calc(var(--w) / -2);
+    border-radius: 1.9rem; overflow: hidden; cursor: pointer; user-select: none; -webkit-user-select: none;
+    background: linear-gradient(158deg, hsl(var(--h) var(--s) 31%) 0%, hsl(var(--h) var(--s) 20%) 50%, hsl(var(--h) var(--s) 13%) 100%);
+    box-shadow: inset 0 1px 0 hsl(var(--h) 60% 90% / .2), inset 0 0 0 1px hsl(var(--h) 40% 85% / .07), 0 1.6rem 3rem -1.6rem rgba(0, 0, 0, .7);
+    transition: transform .3s var(--spring), opacity .3s ease, box-shadow .3s ease,
+      width .36s var(--ease), height .36s var(--ease), margin .36s var(--ease);
+    will-change: transform, opacity;
+  }
+  .tile:not(.focus):hover { filter: brightness(1.18); }
+  /* the soft inner light */
+  .tile::before {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, .1) 0%, rgba(255, 255, 255, .02) 34%, transparent 58%),
+      radial-gradient(110% 80% at 0% 0%, hsl(var(--h) 85% 82% / .16), transparent 56%);
+  }
+  .tile.focus {
+    box-shadow: inset 0 1px 0 hsl(var(--h) 70% 92% / .36), inset 0 0 0 1px hsl(var(--h) 60% 88% / .14),
+      0 0 0 .125rem hsl(var(--h) 75% 84% / .42), 0 2.4rem 5rem -1.8rem hsl(var(--h) 80% 45% / .62), 0 0 5.5rem -1rem hsl(var(--h) 85% 62% / .26);
+  }
+
+  /* home tiles: a name, and when in focus one line about what is inside */
+  .k-home .orb {
+    position: absolute; right: -5rem; top: -5rem; width: 17rem; height: 17rem; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 38% 38%, hsl(var(--h) 85% 78% / .3), transparent 66%);
+  }
+  .k-home .in, .k-choice .in { position: absolute; inset: 0; padding: 2.3rem 2.5rem; display: flex; flex-direction: column; justify-content: flex-end; }
+  .k-home .nm {
+    font-weight: 500; letter-spacing: -.03em; line-height: 1.02; overflow-wrap: anywhere;
+    transform: translateY(3rem); transition: transform .3s var(--spring);
+  }
+  .k-home .ln, .k-choice .ln {
+    height: 2.6rem; margin-top: .5rem; font-size: 1.9rem; line-height: 2.6rem; white-space: nowrap;
+    color: hsl(var(--h) 45% 90% / .82); opacity: 0; transition: opacity .22s ease;
+  }
+  .k-home.focus .nm { transform: none; }
+  .k-home.focus .ln, .k-choice.focus .ln { opacity: 1; }
+  .k-home .ln .late { color: var(--late); }
+  .tile.ghost { background: rgba(255, 255, 255, .025); box-shadow: inset 0 0 0 .125rem rgba(255, 255, 255, .13); }
+  .tile.ghost::before { content: none; }
+  .tile.ghost.focus { box-shadow: inset 0 0 0 .125rem rgba(255, 255, 255, .5), 0 2rem 4rem -2rem rgba(0, 0, 0, .8); }
+  .ghost .in { padding: 1.6rem 1.7rem; }
+  .ghost .nm { transform: translateY(2.3rem); color: var(--soft); }
+  .ghost.focus .nm { color: var(--ink); }
+  .ghost .ln { font-size: 1.1rem; height: 1.7rem; line-height: 1.7rem; }
+  #nb {
+    width: 100%; background: none; border: 0; outline: 0; padding: 0; color: var(--ink); caret-color: var(--gold);
+    font: 500 2.2rem/1.2 var(--font); letter-spacing: -.02em; user-select: text; -webkit-user-select: text;
+  }
+  #nb::placeholder, .wform input::placeholder, .compose textarea::placeholder { color: var(--faint); }
+
+  /* choice tiles (after sending) */
+  .k-choice .nm { font-size: 2.5rem; font-weight: 500; line-height: 1.08; letter-spacing: -.025em; }
+  .k-choice .ln { font-size: 1.2rem; height: 1.8rem; line-height: 1.8rem; }
+
+  /* email cards: out of focus, a sender name and nothing else */
+  .tile .dim, .tile .lit { position: absolute; inset: 0; transition: opacity .22s ease; }
+  .tile .dim { display: flex; align-items: center; padding: 0 3.4rem; }
+  .tile .dim .who { font-size: 3.5rem; font-weight: 500; line-height: 1.08; letter-spacing: -.025em; }
+  .tile .dim .who.long { font-size: 2.6rem; }
+  .tile.before .dim { justify-content: flex-end; text-align: right; }
+  .tile .lit { padding: 2.5rem 3rem 2.3rem; display: flex; flex-direction: column; opacity: 0; }
+  .tile.focus .dim { opacity: 0; }
+  .tile.focus .lit { opacity: 1; transition-delay: .06s; }
+  .who-s { font-size: 1.4rem; font-weight: 600; letter-spacing: .01em; color: hsl(var(--h) 50% 86%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+  .subj { text-wrap: balance; margin: .65rem 0 0; font-size: 3.05rem; line-height: 1.08; font-weight: 500; letter-spacing: -.028em; flex: none; }
+  .subj.long { font-size: 2.3rem; line-height: 1.14; letter-spacing: -.022em; }
+  .snip { margin: 1.05rem 0 0; font-size: 1.32rem; line-height: 1.5; color: var(--soft); flex: none; }
+  .foot { margin-top: auto; padding-top: .8rem; display: flex; align-items: center; gap: .9rem; min-height: 2.2rem; }
+  .due { font-size: 1.08rem; font-weight: 600; padding: .4rem .95rem; border-radius: 99rem; background: rgba(255, 255, 255, .1); color: var(--soft); white-space: nowrap; }
+  .due.today, .due.soon { background: hsl(40 90% 62% / .16); color: var(--gold); }
+  .due.late { background: hsl(10 90% 66% / .15); color: var(--late); }
+  .snip, .foot { transition: opacity .2s ease; }
+  .tile.compact .snip, .tile.compact .foot { display: none; }
+  .tile.compact .lit { justify-content: center; padding-top: 2rem; padding-bottom: 2rem; }
+  .acct { font-size: 1.05rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* the end of a row */
+  .lit.end { align-items: center; justify-content: center; text-align: center; }
+  .end .t { font-size: 3.5rem; font-weight: 500; letter-spacing: -.03em; line-height: 1.08; }
+  .end .l { font-size: 1.45rem; color: var(--soft); margin-top: .7rem; }
+  .tick { width: 5.2rem; height: 5.2rem; margin-bottom: 1.6rem; fill: none; stroke: hsl(152 60% 76%); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .tick circle { stroke: hsl(152 50% 70% / .35); }
+  .tick path { stroke-dasharray: 40; stroke-dashoffset: 40; }
+  .tile.focus .tick path { animation: draw .7s var(--ease) .25s forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+
+  /* the card, opened: a reading view */
+  .tile.big { cursor: auto; border-radius: 2.1rem; }
+  .read, .compose, .wform { position: absolute; inset: 0; display: flex; flex-direction: column; animation: fade .32s ease .1s both; }
+  @keyframes fade { from { opacity: 0; } }
+  .read { user-select: text; -webkit-user-select: text; }
+  .read header { flex: none; padding: 2.4rem 3.2rem 1.2rem; }
+  .read header .top { display: flex; align-items: center; gap: 1rem; }
+  .read .when { font-size: 1.15rem; color: var(--faint); white-space: nowrap; flex: none; }
+  .read h2 { text-wrap: balance; margin: .55rem 0 0; font-size: 2.3rem; line-height: 1.14; font-weight: 500; letter-spacing: -.022em; }
+  .scroll {
+    position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 1rem 3.2rem 3.4rem; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .2) transparent;
+    -webkit-mask-image: linear-gradient(transparent 0, #000 1.1rem, #000 calc(100% - 3.2rem), transparent 100%);
+    mask-image: linear-gradient(transparent 0, #000 1.1rem, #000 calc(100% - 3.2rem), transparent 100%);
+  }
+  .body { max-width: 46rem; font-size: max(15px, 1.34rem); line-height: 1.62; color: rgba(243, 244, 248, .88); }
+  .body p { margin: 0 0 .9em; overflow-wrap: anywhere; }
+  .more { margin-top: 1.6rem; padding-top: 1.4rem; border-top: 1px solid var(--hair); max-width: 46rem; }
+  .more .lbl { font-size: .95rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); margin: 0 0 1rem; }
+  .more .msg { margin-bottom: 1.6rem; }
+  .more .by { font-size: 1.1rem; font-weight: 600; color: var(--soft); margin-bottom: .4rem; }
+  .more .msg .body { font-size: max(14px, 1.16rem); color: var(--soft); }
+  .more .meta { font-size: max(13px, 1.05rem); line-height: 1.6; color: var(--soft); overflow-wrap: anywhere; margin-bottom: 1rem; }
+
+  #measure { position: fixed; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+  #measure .read { position: static; animation: none; }
+  #measure .scroll { flex: none; overflow: visible; }
+
+  /* the card, as a composer */
+  .compose, .wform { padding: 2.4rem 3.2rem 2.1rem; }
+  .compose .re { margin-top: .3rem; font-size: 1.15rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .compose textarea {
+    flex: 1; min-height: 0; margin-top: 1.3rem; resize: none; background: none; border: 0; outline: 0; padding: 0;
+    color: var(--ink); caret-color: var(--gold); font: 400 max(16px, 1.7rem)/1.5 var(--font); user-select: text; -webkit-user-select: text;
+  }
+  .sendrow { display: flex; justify-content: flex-end; flex: none; margin-top: .8rem; }
+  .send { padding: .7rem 2rem; border-radius: 99rem; background: var(--ink); color: #14151a; font-size: 1.2rem; font-weight: 600; transition: transform .2s var(--spring), opacity .2s; }
+  .send:hover { transform: scale(1.04); }
+  .wform .sendrow { margin-top: auto; }
+  .wform input { width: 100%; background: none; border: 0; outline: 0; padding: 0; color: var(--ink); caret-color: var(--gold); font-family: var(--font); user-select: text; -webkit-user-select: text; }
+  .wform .f1 { margin-top: .6rem; font-size: 2.9rem; font-weight: 500; letter-spacing: -.025em; line-height: 1.2; }
+  .wform .f2 { margin-top: .7rem; font-size: 1.4rem; padding-bottom: .8rem; border-bottom: 1px solid var(--hair); }
+
+  /* chooser tiles: buckets and dates */
+  .k-pick { border-radius: 1.5rem; }
+  .pk { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 1.1rem; text-align: center; }
+  .pk .nm { font-size: 2rem; font-weight: 500; letter-spacing: -.02em; line-height: 1.1; transition: transform .3s var(--spring); }
+  .pk .nm.long { font-size: 1.4rem; letter-spacing: -.01em; }
+  .pk .ln { position: absolute; left: 0; right: 0; bottom: 1.05rem; font-size: 1rem; color: hsl(var(--h) 45% 90% / .78); opacity: 0; transition: opacity .2s ease; white-space: nowrap; }
+  .pk .dg { position: absolute; top: .75rem; left: 1rem; font-style: normal; font-size: 1.1rem; font-weight: 600; color: hsl(var(--h) 45% 92% / .6); transition: opacity .2s ease; }
+  .k-pick.focus .pk:not(.bare) .nm { transform: translateY(-.6rem); }
+  .k-pick.focus .ln { opacity: 1; }
+  .k-pick.chosen .pk:not(.bare) .nm { transform: none; }
+  .k-pick.chosen .ln, .k-pick.chosen .dg { opacity: 0; }
+
+  /* ── button prompts: a glyph and a word ── */
+  .prompts {
+    position: absolute; left: 0; right: 0; top: 50%; z-index: 5; height: 0; display: flex; justify-content: center; align-items: flex-start;
+    gap: .2rem 1.1rem; flex-wrap: wrap; padding: 0 2rem; transition: transform .34s var(--spring);
+  }
+  .pr { display: inline-flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: .4rem .9rem .4rem .45rem; border-radius: 99rem; font-size: 1.12rem; font-weight: 500; color: var(--soft); white-space: nowrap; transition: background .15s, color .15s; }
+  .pr > span { display: inline-block; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; }
+  .pr:hover, .pr.focus { color: var(--ink); background: rgba(255, 255, 255, .09); }
+  .pr.focus { box-shadow: 0 0 0 .1rem rgba(255, 255, 255, .45); }
+  .pr.quiet { color: var(--faint); }
+  .pr.bare { padding-left: .9rem; }
+  .g {
+    display: inline-grid; place-items: center; flex: none; min-width: 1.95rem; height: 1.95rem; padding: 0 .5rem; border-radius: .55rem;
+    font-style: normal; font-size: .92rem; font-weight: 600; line-height: 1; color: var(--ink); white-space: nowrap;
+    background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .22); box-shadow: inset 0 -.14rem 0 rgba(0, 0, 0, .28);
+  }
+  .g.face { width: 1.95rem; padding: 0; border-radius: 50%; box-shadow: inset 0 -.14rem 0 rgba(0, 0, 0, .22); }
+  .g.f-A { color: hsl(140 55% 76%); border-color: hsl(140 45% 62% / .6); }
+  .g.f-B { color: hsl(8 80% 78%); border-color: hsl(8 60% 66% / .6); }
+  .g.f-X { color: hsl(212 80% 80%); border-color: hsl(212 60% 68% / .6); }
+  .g.f-Y { color: hsl(46 85% 74%); border-color: hsl(46 65% 62% / .6); }
+  .pr.quiet .g { color: var(--soft); border-color: rgba(255, 255, 255, .14); }
+
+  /* ── quiet corners ── */
+  .corner { position: fixed; top: 1.4rem; z-index: 26; font-size: 1.05rem; font-weight: 500; letter-spacing: .02em; color: var(--faint); padding: .45rem .7rem; border-radius: .7rem; transition: color .2s, background .2s, opacity .3s; }
+  .corner:hover { color: var(--ink); background: rgba(255, 255, 255, .07); }
+  #who { left: 1.5rem; max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #keys { right: 1.5rem; }
+  body.takeover .corner { opacity: 0; pointer-events: none; }
+  #edge { position: fixed; left: 0; top: 0; bottom: 0; width: .6rem; z-index: 25; }
+  #date { position: fixed; left: 50%; top: 60%; width: 0; height: 0; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+
+  /* ── arrival: front and centre ── */
+  #arrival { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity .45s ease; }
+  #arrival.on { opacity: 1; pointer-events: auto; }
+  .arr { position: relative; width: min(54rem, 88vw); text-align: center; transform: translateY(1.2rem) scale(.97); transition: transform .5s var(--spring); }
+  #arrival.on .arr { transform: none; }
+  .arr .halo { position: absolute; left: 50%; top: 56%; width: 86rem; height: 52rem; transform: translate(-50%, -50%); pointer-events: none; background: radial-gradient(closest-side, hsl(42 90% 62% / .2), hsl(42 90% 60% / .07) 55%, transparent 100%); }
+  .arr .eyebrow { position: relative; margin: 0; font-size: 1.02rem; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--gold); }
+  .arr h1 { position: relative; margin: .7rem 0 2rem; font-size: 4.2rem; line-height: 1.06; font-weight: 500; letter-spacing: -.03em; }
+  .arr .card {
+    position: relative; text-align: left; padding: 2.3rem 2.8rem 2.2rem; border-radius: 2.1rem;
+    background: linear-gradient(158deg, hsl(42 20% 27%) 0%, hsl(42 16% 17%) 52%, hsl(42 14% 12%) 100%);
+    box-shadow: inset 0 1px 0 hsl(42 70% 92% / .34), inset 0 0 0 1px hsl(42 60% 88% / .12), 0 0 0 .125rem hsl(42 80% 82% / .36),
+      0 3rem 6rem -2rem rgba(0, 0, 0, .8), 0 0 9rem -1rem hsl(42 90% 60% / .3);
+  }
+  .arr .card::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(180deg, rgba(255, 255, 255, .09), transparent 46%); }
+  .arr .who-s { color: hsl(42 60% 86%); }
+  .arr .subj { font-size: 2.3rem; line-height: 1.14; }
+  .arr .body { margin-top: 1rem; font-size: max(15px, 1.3rem); color: var(--soft); }
+  .arr .body p:last-child { margin-bottom: 0; }
+  .arr .prompts { position: relative; top: auto; height: auto; margin-top: 1.9rem; }
+
+  /* ── blades: accounts, from the left, only when reached for ── */
+  #blades { position: fixed; left: 0; top: 0; bottom: 0; width: 31rem; z-index: 30; display: flex; flex-direction: column; gap: .55rem; padding: .55rem 0; pointer-events: none; }
+  #blades.on { pointer-events: auto; }
+  #blades::before { content: ''; position: absolute; inset: 0 -4rem 0 0; z-index: -1; opacity: 0; transition: opacity .35s ease; background: linear-gradient(90deg, #0b0c10 0%, #0b0c10 82%, transparent 100%); }
+  #blades.on::before { opacity: 1; }
+  .blade {
+    position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; cursor: pointer; padding: 0 2.6rem; border-radius: 0 2rem 2rem 0;
+    display: flex; flex-direction: column; justify-content: center; color: var(--soft); transform: translateX(-104%);
+    background: linear-gradient(100deg, hsl(var(--h) var(--s) 9%) 0%, hsl(var(--h) var(--s) 15%) 100%);
+    transition: transform .44s var(--ease) var(--d), flex-grow .3s var(--ease), color .25s ease, box-shadow .25s ease;
+  }
+  #blades.on .blade { transform: none; box-shadow: inset 0 1px 0 hsl(var(--h) 60% 90% / .16), 1.5rem 0 3rem -1.5rem rgba(0, 0, 0, .7); }
+  #blades.on .blade.focus {
+    flex-grow: 2.1; color: var(--ink);
+    background: linear-gradient(100deg, hsl(var(--h) var(--s) 16%) 0%, hsl(var(--h) var(--s) 29%) 100%);
+    box-shadow: inset 0 1px 0 hsl(var(--h) 70% 92% / .34), inset -.125rem 0 0 hsl(var(--h) 75% 84% / .4), 2rem 0 5rem -1.5rem hsl(var(--h) 80% 45% / .55);
+  }
+  .blade .nm { font-size: 2rem; font-weight: 500; letter-spacing: -.02em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform-origin: 0 50%; transition: transform .3s var(--spring); }
+  .blade.focus .nm { transform: scale(1.38); max-width: 72%; }
+  .blade .ln { height: 0; font-size: 1.3rem; color: hsl(var(--h) 45% 90% / .8); opacity: 0; white-space: nowrap; transition: opacity .2s ease, height .3s var(--ease), margin .3s var(--ease); }
+  .blade.focus .ln { height: 2rem; margin-top: 1rem; opacity: 1; }
+  .blade.cur::after { content: ''; position: absolute; right: 1.8rem; top: 50%; width: .6rem; height: .6rem; margin-top: -.3rem; border-radius: 50%; background: hsl(var(--h) 60% 86% / .8); }
+
+  /* ── keys and buttons ── */
+  #help { position: fixed; inset: 0; z-index: 40; display: none; place-items: center; background: rgba(8, 9, 12, .78); backdrop-filter: blur(.6rem); -webkit-backdrop-filter: blur(.6rem); }
+  #help.on { display: grid; animation: fade .2s ease both; }
+  .helpbox { width: min(50rem, 92vw); max-height: 92vh; overflow: auto; padding: 2.3rem 2.8rem 2rem; border-radius: 2rem; background: linear-gradient(160deg, #23252e, #16171d); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 3rem 6rem -2rem #000; }
+  .helpbox h3 { margin: 0 0 1.1rem; font-size: 2rem; font-weight: 500; letter-spacing: -.02em; }
+  .helpbox table { width: 100%; border-collapse: collapse; font-size: 1.08rem; }
+  .helpbox th { text-align: left; font-size: .85rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); padding: 0 0 .6rem; }
+  .helpbox td { padding: .36rem 0; border-top: 1px solid rgba(255, 255, 255, .07); color: var(--soft); white-space: nowrap; }
+  .helpbox td:first-child { color: var(--ink); padding-right: 1.5rem; }
+  .helpbox .g { margin-right: .3rem; }
+  .helpbox p { margin: 1.1rem 0 0; font-size: 1rem; color: var(--faint); }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .tick path { stroke-dashoffset: 0; } }
+</style>
+</head>
+<body>
+<div id="bg"><div class="amb"></div><div class="amb"></div></div>
+<main id="stage"></main>
+<div id="arrival" role="dialog" aria-label="The email you were waiting on"></div>
+<div id="edge"></div>
+<nav id="blades" aria-label="Accounts"></nav>
+<button class="corner" id="who" data-cmd="accounts" title="Switch account (A)"></button>
+<button class="corner" id="keys" data-cmd="help" title="Keys and buttons (?)">?</button>
+<div id="help"></div>
+<input type="date" id="date" tabindex="-1" aria-hidden="true">
+<div id="measure" aria-hidden="true"></div>
+
+<script src="../shared/seed.sample.js"></script>
+<script src="../shared/seed.local.js"></script>
+<script src="../shared/core.js"></script>
+<script src="../shared/demo.js"></script>
+<script>
+(function () {
+  'use strict';
+  RE.init({ mockup: 'console' });
+
+  var esc = RE.esc, fmt = RE.fmt;
+  function $(id) { return document.getElementById(id); }
+  function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+  var stage = $('stage'), arrEl = $('arrival'), bladesEl = $('blades'), helpEl = $('help'), whoEl = $('who'), datePick = $('date');
+  var ambs = document.querySelectorAll('.amb');
+  var MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+  var CALM = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  // Buckets where a date makes no sense are filed without asking for one.
+  function asksDate(bucketId) { return bucketId !== 'read' && bucketId !== 'keep'; }
+
+  // ───────── the screen is the unit: everything scales with it ─────────
+  var REM = 16, VW = 0, VH = 0;
+  function fit() {
+    VW = window.innerWidth; VH = window.innerHeight;
+    REM = 16 * clamp(Math.min(VW / 1440, VH / 900), .6, 1.5);
+    document.documentElement.style.fontSize = REM + 'px';
+  }
+
+  // Tile sizes in rem. s: scale of a tile that is not in focus. idle: scale of a chooser row nobody is in.
+  var KIND = {
+    home:   { w: 27.5, h: 25,   s: .56, gap: 2.2 },
+    card:   { w: 47.5, h: 27.5, s: .52, gap: 2.6 },
+    choice: { w: 22,   h: 19,   s: .78, gap: 1.4 },
+    pick:   { w: 15,   h: 8.5,  s: .7,  gap: 1,  idle: .7 }
+  };
+
+  var V = {
+    scene: 'home',              // home | bucket | sort | waiting
+    homeKey: null,              // the home tile in focus: new | b:<id> | waiting | add
+    newBucket: false, newBucketName: '',
+    bucketId: null,
+    fb: { id: null, idx: 0 },   // focus within a bucket (follows the email, not the position)
+    fs: { id: null, idx: 0 },   // focus within new mail; idx === length is the end tile
+    pin: null,                  // an email to sort first (it came from an arrival)
+    mode: 'row',                // row | open | reply | sent
+    zone: 'card',               // which row has the d-pad: card | buckets | date | pickday
+    pf: -1,                     // a button prompt in focus (down from a card), or -1
+    pickIdx: 0, dateIdx: 0, dayIdx: 0, pending: null, lastBucket: null,
+    details: false,
+    drafts: {}, replyId: null, sentIdx: 0, lastSent: null,
+    waitKey: null, waitIdx: 0, waitAdd: false, waitWho: '', waitNote: '', waitField: 'who',
+    blades: false, bladeIdx: 0, bladesByHover: false,
+    help: false,
+    pad: false,                 // show controller glyphs (the last thing touched was a gamepad)
+    refocus: null
+  };
+  var M = null;                 // the model of what is on screen, for the input handlers
+  var EXIT = null;              // which way the next removed tile leaves: 'up' | 'down'
+
+  // ───────── a row of tiles that keeps its elements, so focus changes can animate ─────────
+  function Row(el, scene, n) { this.el = el; this.scene = scene; this.n = n; this.map = {}; el._row = this; }
+  Row.prototype.clear = function () { this.el.textContent = ''; this.map = {}; };
+  Row.prototype.set = function (spec) {
+    var self = this, items = spec.items, n = items.length, f = spec.focus;
+    var k = KIND[spec.kind], g = k.gap * REM, state = spec.state || 'active';
+    function wOf(i) { var it = items[i]; return it.big ? it.big.w : (it.w || k.w) * REM; }
+    var pos = [], i, x, w, a;
+    var fit = spec.layout === 'fit', reach = spec.kind === 'pick' ? 3 : 2, fade = reach === 3 ? [1, .58, .34, .16] : [1, .5, .26];
+    var sc = items.map(function (it, j) { return state === 'active' ? (j === f ? 1 : k.s) : k.idle; });
+    var total = (n - 1) * g;
+    for (i = 0; i < n; i++) total += wOf(i) * sc[i];
+    var q = Math.min(1, VW * .93 / total);
+    if (fit && state === 'active' && q < .86) fit = false;   // too many to stay legible side by side: scroll them instead
+    if (fit) {
+      // a short menu: every tile stays on screen, the one in focus grows in place
+      x = -total * q / 2;
+      for (i = 0; i < n; i++) {
+        w = wOf(i) * sc[i] * q;
+        pos[i] = { x: x + w / 2, s: sc[i] * q, o: state === 'active' ? (i === f ? 1 : .62) : state === 'chosen' ? (i === f ? 1 : 0) : .8 };
+        x += w + g * q;
+      }
+      if (state === 'chosen' && pos[f]) { pos[f].x = 0; pos[f].s = k.idle; }   // the choice already made sits under the card
+    } else {
+      // a carousel centred on the tile in focus; a neighbour or two peek in from each side
+      for (i = 0; i < n; i++) pos[i] = { x: 0, s: i === f ? 1 : k.s, o: i === f ? 1 : 0 };
+      if (n) {
+        x = wOf(f) / 2;
+        for (i = f + 1; i < n; i++) { w = wOf(i) * k.s; a = i - f; pos[i].x = x + g + w / 2; x += g + w; pos[i].o = spec.solo ? 0 : fade[a] || 0; }
+        x = -wOf(f) / 2;
+        for (i = f - 1; i >= 0; i--) { w = wOf(i) * k.s; a = f - i; pos[i].x = x - g - w / 2; x -= g + w; pos[i].o = spec.solo ? 0 : fade[a] || 0; }
+      }
+    }
+    var seen = {};
+    items.forEach(function (it, j) {
+      var d = Math.abs(j - f), p = pos[j];
+      if (!fit && d > reach + 1) return;
+      seen[it.key] = true;
+      var el = self.map[it.key], fresh = !el;
+      if (fresh) { el = document.createElement('div'); el.dataset.key = it.key; self.map[it.key] = el; self.el.appendChild(el); }
+      var cls = 'tile k-' + spec.kind + (it.cls ? ' ' + it.cls : '') + (j === f && state !== 'idle' ? ' focus' : '') + (state === 'chosen' ? ' chosen' : '') + (j < f && !fit ? ' before' : '') + (it.big ? ' big' : '');
+      if (el.className !== cls) el.className = cls;
+      el.dataset.i = j;
+      el.style.setProperty('--h', it.hue);
+      el.style.setProperty('--s', it.sat + '%');
+      el.style.setProperty('--w', it.big ? it.big.w + 'px' : (it.w || k.w) + 'rem');
+      el.style.setProperty('--ht', it.big ? it.big.h + 'px' : (it.h || k.h) + 'rem');
+      if (el._html !== it.html) {
+        var was = el.querySelector('.scroll'), top = was ? was.scrollTop : 0;
+        el.innerHTML = it.html; el._html = it.html;
+        var now = el.querySelector('.scroll');
+        if (now && top) now.scrollTop = top;
+      }
+      if (fresh) {
+        el.style.opacity = 0;
+        el.style.transform = 'translate3d(' + p.x + 'px,' + 1.5 * REM + 'px,0) scale(' + p.s * .9 + ')';
+        el.getBoundingClientRect();   // commit the starting point so the entrance animates
+      }
+      el.style.transform = 'translate3d(' + p.x + 'px,0,0) scale(' + p.s + ')';
+      el.style.opacity = p.o;
+      el.style.zIndex = 20 - d;
+      el.style.pointerEvents = p.o ? '' : 'none';
+    });
+    Object.keys(self.map).forEach(function (key) {
+      if (seen[key]) return;
+      var el = self.map[key];
+      delete self.map[key];
+      el.style.pointerEvents = 'none';
+      el.style.opacity = 0;
+      if (EXIT) el.style.transform += ' translateY(' + (EXIT === 'down' ? 6 : -6) + 'rem) scale(.8)';
+      setTimeout(function () { el.remove(); }, 380);
+    });
+  };
+
+  var SC = {};
+  ['home', 'bucket', 'sort', 'waiting'].forEach(function (name) {
+    var el = RE.h('<section class="scene" id="sc-' + name + '"><div class="cap"></div><div class="row"></div><div class="row"></div><div class="row"></div><div class="prompts"></div></section>');
+    stage.appendChild(el);
+    SC[name] = {
+      el: el, cap: el.querySelector('.cap'), pr: el.querySelector('.prompts'),
+      rows: [].map.call(el.querySelectorAll('.row'), function (r, i) { return new Row(r, name, i); })
+    };
+  });
+  function setHtml(el, html) { if (el._html !== html) { el.innerHTML = html; el._html = html; } }
+
+  // ───────── button prompts ─────────
+  // [keyboard glyph, controller glyph]. An empty controller glyph means "reach it with the d-pad".
+  var GLYPH = {
+    select: ['↵', 'A'], back: ['esc', 'B'], done: ['X', 'X'], reply: ['R', 'Y'], date: ['D', ''], move: ['M', ''],
+    skip: ['S', '→'], bin: ['⌫', ''], undo: ['Z', 'LT'], details: ['space', 'RT'], send: [MAC ? '⌘ ↵' : 'ctrl ↵', 'A'],
+    down: ['↓', '↓'], scroll: ['↑ ↓', '↑ ↓'], accounts: ['A', 'LB']
+  };
+  function P(cmd, label, quiet) { return { cmd: cmd, label: label, quiet: !!quiet }; }
+  function withUndo(ps) {
+    if (RE.canUndo()) ps.push(P('undo', 'Undo: ' + RE.undoLabel(), true));
+    return ps;
+  }
+  function promptsHtml(ps, focus) {
+    return ps.map(function (p, i) {
+      var g = GLYPH[p.cmd][V.pad ? 1 : 0];
+      if (V.pad && p.cmd === 'date') g = '↓';   // down from the card lands here
+      var face = V.pad && /^[ABXY]$/.test(g);
+      return '<button class="pr' + (p.quiet ? ' quiet' : '') + (g ? '' : ' bare') + (i === focus ? ' focus' : '') + '" data-cmd="' + p.cmd + '">' +
+        (g ? '<i class="g' + (face ? ' face f-' + g : '') + '">' + esc(g) + '</i>' : '') + '<span>' + esc(p.label) + '</span></button>';
+    }).join('');
+  }
+
+  // ───────── what goes on a tile ─────────
+  function lead(t) {
+    var theirs = t.messages.filter(function (m) { return !m.mine; });
+    return theirs.length ? theirs[theirs.length - 1] : t.messages[t.messages.length - 1];
+  }
+  function subjectOf(t) { return t.subject.trim() || '(no subject)'; }
+  function dueChip(dateStr) {
+    var d = fmt.due(dateStr), l = d.label;
+    var text = d.days < -1 ? l : 'Due ' + (/^(Today|Tomorrow|Yesterday)$/.test(l) ? l.toLowerCase() : l);
+    return '<span class="due ' + d.tone + '">' + esc(text) + '</span>';
+  }
+  function acctTag(x) { return RE.scope() === 'all' ? '<span class="acct">' + esc(RE.accountOf(x).short) + '</span>' : ''; }
+  function dimHtml(name) { return '<div class="dim"><span class="who c3' + (name.length > 20 ? ' long' : '') + '">' + esc(name) + '</span></div>'; }
+
+  function cardItem(t, hue, sat) {
+    var subj = subjectOf(t);
+    return {
+      key: 't:' + t.id, hue: hue, sat: sat,
+      html: dimHtml(t.from.name) +
+        '<div class="lit"><div class="who-s">' + esc(t.from.name) + '</div>' +
+        '<h2 class="subj ' + (subj.length > 34 ? 'long c3' : 'c2') + '">' + esc(subj) + '</h2>' +
+        '<p class="snip c3">' + esc(lead(t).body.replace(/\s+/g, ' ').trim().slice(0, 420)) + '</p>' +
+        '<div class="foot">' + (t.due ? dueChip(t.due) : '') + acctTag(t) + '</div></div>'
+    };
+  }
+
+  var TICK = '<svg class="tick" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29"/><path d="M20 33.5l8.5 8.5L45 25"/></svg>';
+  function endItem(sort, left, bucket) {
+    var title, line;
+    if (!sort) { title = bucket.name + ' is clear'; line = 'Nothing is waiting in here.'; }
+    else if (left) { title = 'You have seen them all'; line = left === 1 ? 'One is still here for when you are ready.' : left + ' are still here for when you are ready.'; }
+    else { title = 'All sorted'; line = 'Nothing new is left.'; }
+    return {
+      key: 'end', hue: left ? 226 : 152, sat: left ? 10 : 18,
+      html: dimHtml('The end') + '<div class="lit end">' + (left ? '' : TICK) + '<div class="t">' + esc(title) + '</div><div class="l">' + esc(line) + '</div></div>'
+    };
+  }
+
+  function readHtml(t) {
+    var L = lead(t);
+    var earlier = t.messages.filter(function (m) { return m !== L; });
+    var html = '<div class="read"><header><div class="top"><span class="who-s">' + esc(t.from.name) + '</span>' +
+      '<span class="when">' + esc(fmt.when(L.date)) + '</span>' + (t.due && t.status === 'bucket' ? dueChip(t.due) : '') + '</div>' +
+      '<h2 class="c3">' + esc(subjectOf(t)) + '</h2></header>' +
+      '<div class="scroll" id="scroll"><div class="body">' + RE.bodyHtml(L.body) + '</div>';
+    if (V.details) {
+      html += '<div class="more" id="more">';
+      if (earlier.length) {
+        html += '<div class="lbl">Earlier</div>' + earlier.slice().reverse().map(function (m) {
+          return '<div class="msg"><div class="by">' + esc(m.mine ? 'You' : m.from.name) + ' · ' + esc(fmt.when(m.date)) + '</div>' +
+            '<div class="body">' + RE.bodyHtml(m.body) + '</div></div>';
+        }).join('');
+      }
+      html += '<div class="lbl">Details</div><div class="meta">From ' + esc(L.from.name) + ' &lt;' + esc(L.from.email) + '&gt;<br>' +
+        'To ' + L.to.map(function (p) { return esc(p.name || p.email); }).join(', ') + '<br>' + esc(fmt.full(L.date)) +
+        (t.attachments.length ? '<br>Attached: ' + esc(t.attachments.join(', ')) : '') +
+        (RE.scope() === 'all' ? '<br>In ' + esc(RE.accountOf(t).short) : '') + '</div></div>';
+    }
+    return html + '</div></div>';
+  }
+
+  /** How tall an opened email wants to be at this width (measured off screen). */
+  function naturalHeight(html, w) {
+    var box = $('measure');
+    box.style.width = w + 'px';
+    box.innerHTML = html.replace(/ id="[a-z]+"/g, '');
+    var h = box.offsetHeight;
+    box.textContent = '';
+    return h;
+  }
+
+  function composeHtml(t) {
+    return '<div class="compose"><div class="who-s">Reply to ' + esc(t.from.name) + '</div><div class="re">' + esc(subjectOf(t)) + '</div>' +
+      '<textarea id="draft" placeholder="Write your reply" aria-label="Your reply"></textarea>' +
+      '<div class="sendrow"><button class="send" data-cmd="send">Send</button></div></div>';
+  }
+
+  function pickTile(prefix, c) {
+    return {
+      key: prefix + c.key, hue: c.hue === undefined ? 226 : c.hue, sat: c.sat === undefined ? 10 : c.sat,
+      html: '<div class="pk' + (c.line ? '' : ' bare') + '">' + (c.digit !== undefined && !V.pad ? '<i class="dg">' + c.digit + '</i>' : '') +
+        '<span class="nm c2' + (c.name.length > 9 ? ' long' : '') + '">' + esc(c.name) + '</span>' +
+        (c.line ? '<span class="ln">' + esc(c.line) + '</span>' : '') + '</div>'
+    };
+  }
+
+  // ───────── choices offered under a card ─────────
+  function bucketChoices(sort) {
+    var out = RE.buckets().filter(function (b) { return sort || b.id !== V.bucketId; }).map(function (b, j) {
+      return { key: b.id, id: b.id, name: b.name, hue: b.hue, sat: 44, digit: j < 9 ? j + 1 : undefined, line: sort ? (asksDate(b.id) ? 'then a date' : 'straight in') : '' };
+    });
+    if (sort) out.push({ key: '~done', done: true, name: 'Done', hue: 152, sat: 14, digit: 'X', line: 'nothing to do' });
+    return out;
+  }
+  function dateChoices() {
+    var out = [{ key: 'none', name: 'No date', date: null, digit: 0 }];
+    fmt.dueChoices().forEach(function (c, j) { out.push({ key: c.key, name: c.label, line: c.sub, date: c.date, digit: j + 1 }); });
+    out.push({ key: 'pick', name: 'Pick', line: 'any day', pick: true, digit: 'P' });
+    return out;
+  }
+  function dayChoices() {
+    var out = [], n, p, d;
+    for (n = 2; n <= 30; n++) {
+      p = RE.addDays(n).split('-');
+      d = new Date(+p[0], +p[1] - 1, +p[2]);
+      out.push({ key: RE.addDays(n), name: WD[d.getDay()] + ' ' + d.getDate() + ' ' + MO[d.getMonth()], line: 'in ' + n + ' days', date: RE.addDays(n) });
+    }
+    if (!V.pad) out.push({ key: 'cal', name: 'Calendar', line: 'any other day', cal: true });   // the native picker needs a real key or click
+    return out;
+  }
+
+  // ───────── models: one function per scene, returning what should be on screen ─────────
+  var models = {};
+
+  function homeTiles() {
+    var s = RE.summary(), out = [];
+    out.push({ key: 'new', name: 'New', hue: 226, sat: 20, amb: 14, can: s.untriaged > 0, verb: 'Sort', line: s.untriaged ? s.untriaged + ' to sort' : 'nothing new' });
+    RE.buckets().forEach(function (b) {
+      out.push({
+        key: 'b:' + b.id, id: b.id, name: b.name, hue: b.hue, sat: 46, amb: 40, can: b.count > 0, verb: 'Open',
+        late: b.overdue ? b.overdue + ' late' : '',
+        line: (b.overdue && b.dueToday ? ', ' : '') + (b.dueToday ? b.dueToday + ' due today' : b.overdue ? '' : b.count ? b.count + ' inside' : 'nothing here')
+      });
+    });
+    out.push({ key: 'waiting', name: 'Waiting', hue: 172, sat: 34, amb: 32, can: true, verb: 'Open', line: s.waiting ? 'waiting on ' + s.waiting : 'not waiting on anyone' });
+    out.push({ key: 'add', name: '+ bucket', ghost: true, hue: 226, sat: 8, amb: 6, can: true, verb: 'Name it', line: 'a new place to put things' });
+    return out;
+  }
+  function homeDefault() {
+    var s = RE.summary(), bs = RE.buckets();
+    if (s.untriaged) return 'new';
+    var due = bs.filter(function (b) { return b.overdue + b.dueToday > 0; })[0];
+    if (due) return 'b:' + due.id;
+    var any = bs.filter(function (b) { return b.count > 0; })[0];
+    return any ? 'b:' + any.id : 'new';   // a quiet account rests on "nothing new"
+  }
+  function indexOfKey(list, key) { for (var i = 0; i < list.length; i++) if (list[i].key === key) return i; return -1; }
+  function nameSize(name) { var n = name.length; return n <= 5 ? 5.6 : n <= 7 ? 4.8 : n <= 10 ? 3.6 : n <= 14 ? 2.7 : 2.2; }
+
+  models.home = function () {
+    var tiles = homeTiles(), s = RE.summary();
+    if (V.homeKey === '~newest') V.homeKey = tiles[tiles.length - 3].key;   // the bucket just made
+    var i = indexOfKey(tiles, V.homeKey);
+    if (i < 0) { V.homeKey = homeDefault(); i = indexOfKey(tiles, V.homeKey); }
+    var cur = tiles[i];
+    var items = tiles.map(function (t) {
+      var naming = t.ghost && V.newBucket;
+      return {
+        key: t.key, hue: t.hue, sat: t.sat, cls: t.ghost ? 'ghost' : '', w: t.ghost ? 17 : 0, h: t.ghost ? 17 : 0,
+        html: naming
+          ? '<div class="in"><input id="nb" maxlength="18" placeholder="Name it" autocomplete="off" aria-label="New bucket name"><div class="ln">then press enter</div></div>'
+          : (t.ghost ? '' : '<div class="orb"></div>') + '<div class="in"><div class="nm" style="font-size:' + (t.ghost ? 2.2 : nameSize(t.name)) + 'rem">' + esc(t.name) + '</div>' +
+            '<div class="ln">' + (t.late ? '<span class="late">' + esc(t.late) + '</span>' : '') + esc(t.line) + '</div></div>'
+      };
+    });
+    var quiet = !s.untriaged && !RE.filed().length;
+    var prompts = V.newBucket ? [P('select', 'Make it'), P('back', 'Cancel')] : withUndo(cur.can ? [P('select', cur.verb)] : quiet ? [P('accounts', 'Accounts')] : []);
+    var y = -.02 * VH;
+    return {
+      hue: cur.hue, sat: cur.amb, prompts: prompts, py: y + KIND.home.h * REM / 2 + 2.2 * REM,
+      cap: !s.untriaged && !(s.dueToday + s.overdue) ? { a: 'All clear' } : null,
+      r0: { kind: 'home', items: items, focus: i, y: y }, tiles: tiles, i: i
+    };
+  };
+
+  function sortList() {
+    var q = RE.untriaged('oldest');   // oldest first, so mail that arrives while sorting joins the far end
+    if (V.pin) {
+      var p = q.filter(function (t) { return t.id === V.pin; });
+      if (p.length) q = p.concat(q.filter(function (t) { return t.id !== V.pin; }));
+    }
+    return q;
+  }
+  /** Keep the focus on the same email while the list changes underneath it. */
+  function sync(list, f, endOk) {
+    var i = -1, j;
+    if (V.refocus) {   // something just came back (undo): look at it
+      for (j = 0; j < list.length; j++) if (!V.refocus[list[j].id]) { f.id = list[j].id; break; }
+    }
+    if (f.id) for (j = 0; j < list.length; j++) if (list[j].id === f.id) { i = j; break; }
+    if (i < 0) i = clamp(f.idx, 0, endOk ? list.length : Math.max(0, list.length - 1));
+    f.idx = i;
+    f.id = list[i] ? list[i].id : null;
+    return i;
+  }
+
+  function cardScene() {
+    var sort = V.scene === 'sort';
+    var bucket = sort ? null : RE.bucket(V.bucketId);
+    var list = sort ? sortList() : RE.inBucket(V.bucketId);
+    var i = sync(list, sort ? V.fs : V.fb, sort);
+    var t = list[i] || null;
+    var hue = sort ? 226 : bucket.hue, sat = sort ? 12 : 22;
+    var ch = KIND.card.h * REM, ph = KIND.pick.h * REM, idle = KIND.pick.idle;
+    var m = { hue: hue, sat: sort ? 12 : 36, cap: null, prompts: [], t: t, list: list, i: i, pf: -1 };
+
+    if (V.mode === 'sent') {
+      var rt = RE.thread(V.replyId);
+      var opts = [
+        ['Wait for ' + fmt.first(rt.from.name), 'front and centre when they reply', 42],
+        ['Done', 'nothing more to do', 152],
+        ['Keep it here', 'it stays in ' + (rt.status === 'bucket' ? RE.bucket(rt.bucketId).name : 'New'), hue]
+      ];
+      var cy = 2.5 * REM;
+      m.cap = { a: 'Sent', b: 'What now?', big: true };
+      m.r0 = {
+        kind: 'choice', layout: 'fit', focus: V.sentIdx, y: cy,
+        items: opts.map(function (o, j) {
+          return { key: 'sent:' + j, hue: o[2], sat: 30, html: '<div class="in"><div class="nm c3">' + esc(o[0]) + '</div><div class="ln">' + esc(o[1]) + '</div></div>' };
+        })
+      };
+      m.py = cy + KIND.choice.h * REM / 2 + 2.2 * REM;
+      m.prompts = withUndo([P('select', 'Choose')]);
+      m.hue = opts[V.sentIdx][2]; m.sat = 30;
+      return m;
+    }
+
+    var items = list.map(function (x) { return cardItem(x, hue, sat); });
+    if (sort || !list.length) items.push(endItem(sort, list.length, bucket));
+
+    if (!t) {   // the end of the row
+      var ey = -.03 * VH;
+      m.r0 = { kind: 'card', items: items, focus: i, y: ey };
+      m.py = ey + ch / 2 + 2.2 * REM;
+      m.prompts = withUndo(sort && list.length ? [P('select', 'Back to the first'), P('back', 'Home')] : [P('select', 'Home')]);
+      if (!list.length) { m.hue = 152; m.sat = 24; }
+      return m;
+    }
+
+    if (V.mode === 'open' || V.mode === 'reply') {
+      var bw = Math.min(62 * REM, VW * .9), bh = VH - 11 * REM, by = -1.3 * REM;
+      var big = V.mode === 'open' ? readHtml(t) : composeHtml(t);
+      var natural = V.mode === 'open' ? naturalHeight(big, bw) : 0, room = bh;
+      bh = V.mode === 'reply' ? Math.min(bh, 33 * REM) : clamp(natural, Math.min(bh, 24 * REM), bh);
+      items[i] = { key: 't:' + t.id, hue: hue, sat: sat, big: { w: bw, h: bh }, html: big };
+      m.r0 = { kind: 'card', items: items, focus: i, y: by, solo: true };
+      m.py = by + bh / 2 + 1.5 * REM;
+      if (V.mode === 'reply') m.prompts = [P('send', 'Send'), P('back', 'Back, your draft is kept')];
+      else {
+        var n = t.messages.length - 1;
+        m.prompts = [P('back', 'Back')];
+        if (natural > room + 2) m.prompts.push(P('scroll', 'Scroll'));
+        m.prompts.push(P('details', V.details ? 'Hide details' : n ? (n === 1 ? '1 earlier message' : n + ' earlier messages') : 'Details'), P('reply', 'Reply'), P('done', 'Done'));
+        withUndo(m.prompts);
+      }
+      return m;
+    }
+
+    // Bands are stacked down the screen and centred as a group. While choosing from a row under the
+    // card, the card folds down to its sender and subject so the choice has the room.
+    var zone = V.zone, small = 15.5 * REM, cs = .8, bar = 2 * REM, ys;
+    if (zone !== 'card') { items[i].h = 15.5; items[i].cls = 'compact'; }
+    if (sort) {
+      var bcs = bucketChoices(true);
+      var bItems = bcs.map(function (c) { return pickTile('p:', c); });
+      if (zone === 'card') {
+        ys = stack([ch, bar, ph * idle], [2 * REM, 1.7 * REM]);
+        m.r1 = { kind: 'pick', layout: 'fit', state: 'idle', items: bItems, focus: -1, y: ys[2] };
+        m.prompts = [P('select', 'Open'), P('down', 'Choose a bucket'), P('skip', 'Skip')];
+        if (!V.pad) m.prompts.push(P('bin', 'Bin'));
+        withUndo(m.prompts);
+      } else if (zone === 'buckets') {
+        ys = stack([small * cs, ph, bar], [2.6 * REM, 2 * REM]);
+        m.r1 = { kind: 'pick', layout: 'fit', state: 'active', items: bItems, focus: V.pickIdx, y: ys[1] };
+        m.prompts = [P('select', bcs[V.pickIdx].done ? 'Done with it' : 'Put it in ' + bcs[V.pickIdx].name), P('back', 'Back')];
+        m.hue = bcs[V.pickIdx].hue; m.sat = 30;
+      } else {
+        ys = stack([small * cs, ph * idle, ph, bar], [1.7 * REM, 1.7 * REM, 2 * REM]);
+        m.r1 = { kind: 'pick', layout: 'fit', state: 'chosen', items: bItems, focus: indexOfKey(bcs, V.pending), y: ys[1] };
+        m.r2 = dateRow(zone, ys[2], RE.bucket(V.pending).hue);
+        m.prompts = [P('select', 'File it'), P('back', 'Back')];
+        m.hue = RE.bucket(V.pending).hue; m.sat = 30;
+      }
+      m.cap = { a: 'New', b: list.length === 1 ? 'the last one' : list.length + ' left' };
+    } else {
+      if (zone === 'card') {
+        ys = stack([ch, bar], [2.2 * REM]);
+        m.prompts = withUndo([P('select', 'Open'), P('done', 'Done'), P('reply', 'Reply'), P('date', 'Date'), P('move', 'Move')]);
+        m.pf = V.pf = Math.min(V.pf, m.prompts.length - 1);
+      } else {
+        ys = stack([small * cs, ph, bar], [2.6 * REM, 2 * REM]);
+        m.r1 = zone === 'buckets'
+          ? { kind: 'pick', layout: 'fit', state: 'active', items: bucketChoices(false).map(function (c) { return pickTile('p:', c); }), focus: V.pickIdx, y: ys[1] }
+          : dateRow(zone, ys[1], hue);
+        m.prompts = [P('select', zone === 'buckets' ? 'Move it here' : 'Set it'), P('back', 'Back')];
+      }
+      m.cap = { a: bucket.name, b: (i + 1) + ' of ' + list.length };
+    }
+    m.py = ys[ys.length - (sort && zone === 'card' ? 2 : 1)] - bar / 2;
+    m.r0 = { kind: 'card', items: items, focus: i, y: ys[0], scale: zone === 'card' ? 1 : cs, solo: zone !== 'card' };
+    return m;
+  }
+  /** Heights of the bands on screen and the gaps between them -> the middle of each, measured from the centre of the screen. */
+  function stack(heights, gaps) {
+    var total = 0, out = [], y;
+    heights.forEach(function (h) { total += h; });
+    gaps.forEach(function (gap) { total += gap; });
+    y = -total / 2 - .03 * VH;
+    heights.forEach(function (h, n) { out.push(y + h / 2); y += h + (gaps[n] || 0); });
+    return out;
+  }
+  function dateRow(zone, y, hue) {
+    function tile(prefix) { return function (c) { c.hue = hue; c.sat = 16; return pickTile(prefix, c); }; }
+    if (zone === 'pickday') return { kind: 'pick', focus: V.dayIdx, y: y, items: dayChoices().map(tile('y:')) };
+    return { kind: 'pick', layout: 'fit', state: 'active', focus: V.dateIdx, y: y, items: dateChoices().map(tile('d:')) };
+  }
+  models.bucket = cardScene;
+  models.sort = cardScene;
+
+  function since(ms) {
+    var w = fmt.when(ms);
+    if (w === 'now') return 'just now';
+    if (/^\d+[mh]$/.test(w)) return w + ' ago';
+    return 'since ' + (w === 'Yesterday' ? 'yesterday' : w);
+  }
+  models.waiting = function () {
+    var ws = RE.waiting();
+    var items = ws.map(function (w) {
+      return {
+        key: 'w:' + w.id, id: w.id, hue: 172, sat: 24, w: 38, h: 25,
+        html: dimHtml(w.who) + '<div class="lit"><div class="who-s">Waiting on</div>' +
+          '<h2 class="subj c2' + (w.who.length > 22 ? ' long' : '') + '">' + esc(w.who) + '</h2>' +
+          (w.note ? '<p class="snip c3">' + esc(w.note) + '</p>' : '') +
+          '<div class="foot"><span class="due">' + esc(since(w.createdAt)) + '</span>' + acctTag(w) + '</div></div>'
+      };
+    });
+    items.push({
+      key: 'add', hue: 172, sat: 10, w: 38, h: 25, cls: V.waitAdd ? '' : 'ghost',
+      html: V.waitAdd
+        ? '<form class="wform" id="wform"><div class="who-s">Waiting on</div>' +
+          '<input class="f1" id="who" placeholder="Who?" maxlength="60" autocomplete="off" aria-label="Who are you waiting on">' +
+          '<input class="f2" id="note" placeholder="About what? (optional)" maxlength="90" autocomplete="off" aria-label="About what">' +
+          '<div class="sendrow"><button class="send" type="submit">Wait for it</button></div></form>'
+        : dimHtml('Add') + '<div class="lit end"><div class="t">' + (ws.length ? 'Someone else?' : 'Waiting on someone?') + '</div>' +
+          '<div class="l">Say who. Their reply lands front and centre.</div></div>'
+    });
+    if (V.waitKey === '~newest' && ws.length) V.waitKey = items[ws.length - 1].key;
+    var i = indexOfKey(items, V.waitKey);
+    if (i < 0) { i = Math.min(V.waitIdx, items.length - 1); V.waitKey = items[i].key; }
+    V.waitIdx = i;
+    var onAdd = items[i].key === 'add';
+    var y = -.035 * VH;
+    return {
+      hue: 172, sat: 26, items: items, i: i, py: y + 25 * REM / 2 + 2.2 * REM,
+      cap: { a: 'Waiting', b: ws.length ? (onAdd ? 'on ' + ws.length : (i + 1) + ' of ' + ws.length) : '' },
+      r0: { kind: 'card', items: items, focus: i, y: y },
+      prompts: V.waitAdd ? [P('select', 'Wait for it'), P('back', 'Back')] : withUndo(onAdd ? [P('select', 'Add'), P('back', 'Home')] : [P('done', 'Stop waiting'), P('back', 'Home')])
+    };
+  };
+
+  // ───────── arrival: the email you were waiting on takes over ─────────
+  function typing() { return V.mode === 'reply' || V.waitAdd || V.newBucket; }
+  function arrival() {
+    if (typing() || V.mode === 'sent') return null;   // never pull the page out from under a reply
+    return RE.arrived()[0] || null;
+  }
+  function arrivalHtml(a) {
+    var t = a.thread;
+    return '<div class="arr"><div class="halo"></div><p class="eyebrow">You were waiting on this</p>' +
+      '<h1 class="c2">' + esc(a.wait.who) + ' wrote back.</h1>' +
+      '<div class="card"><div class="who-s">' + esc(t.from.name) + (RE.scope() === 'all' ? ' · ' + esc(RE.accountOf(t).short) : '') + '</div>' +
+      '<h2 class="subj c2">' + esc(subjectOf(t)) + '</h2><div class="body c6">' + RE.bodyHtml(lead(t).body) + '</div></div>' +
+      '<div class="prompts">' + promptsHtml([P('reply', 'Reply'), P('select', 'Sort it'), P('back', 'Got it')], -1) + '</div></div>';
+  }
+  /** Put an email in the focused spot of whichever row holds it. */
+  function showThread(t, mode) {
+    if (t.status === 'done' || t.status === 'trash') RE.untriage(t.id);
+    if (t.status === 'bucket') { V.scene = 'bucket'; V.bucketId = t.bucketId; V.fb = { id: t.id, idx: 0 }; }
+    else { V.scene = 'sort'; V.pin = t.id; V.fs = { id: t.id, idx: 0 }; }
+    V.mode = mode; V.zone = 'card'; V.pending = null; V.pf = -1; V.details = false;
+    if (mode === 'reply') V.replyId = t.id;
+  }
+  function arrivalInput(cmd, a) {
+    if (cmd === 'reply') { showThread(a.thread, 'reply'); RE.ackArrival(a.wait.id); }
+    else if (cmd === 'select') { showThread(a.thread, 'row'); RE.ackArrival(a.wait.id); }
+    else if (cmd === 'back') RE.ackArrival(a.wait.id);
+  }
+
+  // ───────── blades: accounts ─────────
+  function bladeList() { return [RE.allAccount()].concat(RE.accounts()); }
+  function bladeLine(a) {
+    var c = a.counts;
+    if (c.arrived) return 'a reply you were waiting on';
+    if (c.untriaged) return c.untriaged + ' to sort';
+    if (c.due) return c.due + ' due';
+    return 'all quiet';
+  }
+  function renderBlades() {
+    var list = bladeList();
+    if (bladesEl.children.length !== list.length) {
+      bladesEl.innerHTML = list.map(function (a, i) {
+        return '<div class="blade" data-blade="' + i + '" style="--d:' + i * 45 + 'ms"><div class="nm"></div><div class="ln"></div></div>';
+      }).join('');
+    }
+    list.forEach(function (a, i) {
+      var el = bladesEl.children[i];
+      el.className = 'blade' + (V.blades && i === V.bladeIdx ? ' focus' : '') + (a.active ? ' cur' : '');
+      el.style.setProperty('--h', a.id === 'all' ? 226 : a.hue);
+      el.style.setProperty('--s', a.id === 'all' ? '10%' : '38%');
+      el.children[0].textContent = a.short;
+      el.children[1].textContent = a.id === 'all' && !a.counts.arrived && !a.counts.untriaged && !a.counts.due ? 'all accounts together' : bladeLine(a);
+    });
+    bladesEl.classList.toggle('on', V.blades);
+    stage.classList.toggle('pushed', V.blades);
+  }
+  function openBlades(byHover) {
+    if (V.help) return;
+    var list = bladeList();
+    V.blades = true; V.bladesByHover = !!byHover;
+    V.bladeIdx = 0;
+    list.forEach(function (a, i) { if (a.active) V.bladeIdx = i; });
+    render();
+  }
+  function closeBlades() { V.blades = false; render(); }
+  function pickAccount(i) {
+    var a = bladeList()[i];
+    V.blades = false; V.scene = 'home'; V.homeKey = null; V.mode = 'row'; V.zone = 'card'; V.pending = null; V.pf = -1; V.pin = null;
+    V.waitAdd = false; V.newBucket = false; V.replyId = null; V.waitKey = null; V.waitIdx = 0;
+    V.fb = { id: null, idx: 0 }; V.fs = { id: null, idx: 0 };
+    RE.setAccount(a.id);   // the account event re-renders
+  }
+  function bladeInput(cmd) {
+    var n = bladeList().length;
+    if (cmd === 'up' || cmd === 'lb') { V.bladeIdx = clamp(V.bladeIdx - 1, 0, n - 1); render(); }
+    else if (cmd === 'down' || cmd === 'rb') { V.bladeIdx = clamp(V.bladeIdx + 1, 0, n - 1); render(); }
+    else if (cmd === 'select' || cmd === 'right') pickAccount(V.bladeIdx);
+    else if (cmd === 'back' || cmd === 'left' || cmd === 'accounts') closeBlades();
+  }
+
+  // ───────── keys and buttons reference ─────────
+  function g(s, face) { return '<i class="g' + (face ? ' face f-' + s : '') + '">' + s + '</i>'; }
+  helpEl.innerHTML = '<div class="helpbox"><h3>Keys and buttons</h3><table><tr><th></th><th>Keyboard</th><th>Controller</th></tr>' + [
+    ['Move', g('←') + g('→') + g('↑') + g('↓'), 'D-pad or left stick'],
+    ['Select', g('↵'), g('A', 1)],
+    ['Back', g('esc') + g('⌫'), g('B', 1)],
+    ['Done', g('X'), g('X', 1)],
+    ['Reply', g('R'), g('Y', 1)],
+    ['Date, move', g('D') + g('M'), g('↓') + 'then ' + g('A', 1)],
+    ['File while sorting', g('1') + '–' + g('9') + ' or ' + g('↓'), g('↓') + 'then ' + g('A', 1)],
+    ['Skip, bin (sorting)', g('S') + g('⌫'), g('→')],
+    ['Earlier messages, details', g('space'), g('RT')],
+    ['Undo', g('Z'), g('LT')],
+    ['Accounts', g('A'), g('LB') + g('RB')],
+    ['Start sorting', g('N'), g('start')],
+    ['This page', g('?'), g('view')]
+  ].map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>'; }).join('') +
+    '</table><p>Mouse: click a tile to bring it into focus, click it again to select. Scroll sideways to move along the row. Reach for the left edge for accounts.</p></div>';
+
+  // ───────── render ─────────
+  var lastScene = null, ambKey = null, ambOn = 0;
+  function ambient(h, s) {
+    var key = h + ':' + s;
+    if (key === ambKey) return;
+    ambKey = key;
+    var next = ambs[1 - ambOn];
+    next.style.setProperty('--h', h); next.style.setProperty('--s', s + '%');
+    next.style.opacity = 1; ambs[ambOn].style.opacity = 0;
+    ambOn = 1 - ambOn;
+  }
+
+  function render() {
+    if (V.scene === 'bucket' && !RE.buckets().some(function (b) { return b.id === V.bucketId; })) { V.scene = 'home'; V.homeKey = null; V.mode = 'row'; V.zone = 'card'; }
+    var name = V.scene, sc = SC[name], entered = name !== lastScene;
+    if (entered) { sc.rows.forEach(function (r) { r.clear(); r.el.style.transition = 'none'; }); lastScene = name; }
+    Object.keys(SC).forEach(function (k) { SC[k].el.className = 'scene ' + (k === name ? 'on' : k === 'home' ? 'above' : 'below'); });
+
+    var m = M = models[name]();
+    sc.cap.className = 'cap' + (m.cap && m.cap.big ? ' big' : '');
+    setHtml(sc.cap, m.cap ? '<b>' + esc(m.cap.a) + '</b>' + (m.cap.b ? '<span>' + esc(m.cap.b) + '</span>' : '') : '');
+    [m.r0, m.r1, m.r2].forEach(function (spec, n) {
+      var row = sc.rows[n];
+      if (!spec) { row.set({ kind: 'pick', items: [], focus: 0 }); return; }
+      row.el.style.transform = 'translateY(' + spec.y + 'px) scale(' + (spec.scale || 1) + ')';
+      row.set(spec);
+    });
+    sc.pr.style.transform = 'translateY(' + m.py + 'px)';
+    setHtml(sc.pr, promptsHtml(m.prompts, m.pf === undefined ? -1 : m.pf));
+    if (entered) { sc.el.getBoundingClientRect(); sc.rows.forEach(function (r) { r.el.style.transition = ''; }); }
+    EXIT = null; V.refocus = null;
+
+    var a = arrival();
+    if (a) setHtml(arrEl, arrivalHtml(a));   // on the way out it keeps what it was showing
+    arrEl.classList.toggle('on', !!a);
+    stage.classList.toggle('veil', !!a);
+    document.body.classList.toggle('takeover', !!a);
+
+    renderBlades();
+    helpEl.classList.toggle('on', V.help);
+    whoEl.textContent = RE.account().short;
+    if (a) ambient(42, 30); else ambient(m.hue, m.sat);
+    fields();
+  }
+
+  /** Text fields survive re-renders (their tile's html does not change), but need their value and the caret put back. */
+  function fields() {
+    var active = document.activeElement;
+    if (V.blades || V.help) { if (active && active !== document.body) active.blur(); return; }
+    var ta = $('draft'), nb = $('nb'), who = $('who'), note = $('note');
+    if (V.mode === 'reply' && ta) {
+      if (!ta._init) { ta._init = true; ta.value = V.drafts[V.replyId] || ''; }
+      if (active !== ta) { ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    }
+    if (V.newBucket && nb) {
+      if (!nb._init) { nb._init = true; nb.value = V.newBucketName; }
+      if (active !== nb) nb.focus({ preventScroll: true });
+    }
+    if (V.waitAdd && who) {
+      if (!who._init) { who._init = true; who.value = V.waitWho; note.value = V.waitNote; }
+      if (active !== who && active !== note) (V.waitField === 'note' ? note : who).focus({ preventScroll: true });
+    }
+  }
+
+  // ───────── things you can do ─────────
+  function goHome() {
+    V.homeKey = V.scene === 'bucket' ? 'b:' + V.bucketId : V.scene === 'waiting' ? 'waiting' : RE.summary().untriaged ? 'new' : null;
+    V.scene = 'home'; V.mode = 'row'; V.zone = 'card'; V.pending = null; V.pf = -1; V.pin = null; V.waitAdd = false;
+    render();
+  }
+  function goSort() {
+    V.scene = 'sort'; V.mode = 'row'; V.zone = 'card'; V.pending = null; V.pf = -1; V.fs = { id: null, idx: 0 };
+    render();
+  }
+  function goBucket(id) {
+    V.scene = 'bucket'; V.bucketId = id; V.mode = 'row'; V.zone = 'card'; V.pf = -1; V.fb = { id: null, idx: 0 };
+    render();
+  }
+  function openCard(t) {
+    V.mode = 'open'; V.details = false; V.zone = 'card'; V.pf = -1;
+    if (t.unread) RE.markRead(t.id); else render();
+  }
+  function startReply(t) {
+    V.mode = 'reply'; V.replyId = t.id; V.details = false; V.zone = 'card'; V.pf = -1;
+    render();
+  }
+  function send() {
+    var id = V.replyId, text = (V.drafts[id] || '').trim();
+    if (!text) return;
+    V.lastSent = { id: id, text: text };
+    delete V.drafts[id];
+    V.mode = 'sent'; V.sentIdx = 0;
+    RE.reply(id, text);
+  }
+  function sentChoose(i) {
+    var id = V.replyId;
+    V.mode = 'row'; V.replyId = null; V.lastSent = null;
+    if (i === 2) { render(); return; }
+    if (V.pin === id) V.pin = null;
+    if (i === 0) RE.waitOnThread(id);
+    RE.done(id);
+  }
+  function leaveCard(t) { V.mode = 'row'; V.zone = 'card'; V.pending = null; V.pf = -1; V.details = false; if (V.pin === t.id) V.pin = null; }
+  function doDone(t) { leaveCard(t); EXIT = 'up'; RE.done(t.id); }
+  function doBin(t) { leaveCard(t); EXIT = 'down'; RE.trash(t.id); }
+  function file(t, bucketId, date) { leaveCard(t); EXIT = 'down'; RE.triage(t.id, bucketId, date); }
+  function chooseBucket(c, t, j) {
+    if (c.done) { doDone(t); return; }
+    if (V.scene !== 'sort') { file(t, c.id, t.due); return; }   // moving keeps its date
+    V.lastBucket = c.id; V.pickIdx = j;
+    if (asksDate(c.id)) { V.pending = c.id; V.zone = 'date'; V.dateIdx = 0; V.mode = 'row'; V.details = false; render(); }
+    else file(t, c.id, null);
+  }
+  function setDate(t, date) {
+    if (V.scene === 'sort') { file(t, V.pending, date); return; }
+    V.zone = 'card';
+    if ((t.due || null) === (date || null)) render(); else RE.setDue(t.id, date);
+  }
+  function chooseDate(c, t) {
+    if (c.pick) { V.zone = 'pickday'; V.dayIdx = 0; render(); }
+    else if (c.cal) { datePick.value = ''; datePick.min = RE.today(); datePick.showPicker(); }
+    else setDate(t, c.date);
+  }
+  datePick.addEventListener('change', function () {
+    if (datePick.value && M.t && V.zone !== 'card') setDate(M.t, datePick.value);
+  });
+  function doUndo() {
+    if (typing() || !RE.canUndo()) return;
+    var ids = {};
+    (M.list || []).forEach(function (t) { ids[t.id] = true; });
+    V.refocus = ids;
+    if (V.mode === 'sent' && V.lastSent) {   // unsend: back to the composer, words intact
+      V.drafts[V.lastSent.id] = V.lastSent.text; V.lastSent = null; V.mode = 'reply';
+    } else V.mode = 'row';
+    V.zone = 'card'; V.pending = null; V.pf = -1; V.details = false;
+    RE.undo();
+  }
+  function createBucket() {
+    var name = V.newBucketName.trim();
+    if (!name) return;
+    V.newBucket = false; V.newBucketName = ''; V.homeKey = '~newest';
+    RE.addBucket(name);
+  }
+  function submitWait() {
+    var who = V.waitWho.trim(), note = V.waitNote.trim();
+    if (!who) { V.waitField = 'who'; $('who').focus({ preventScroll: true }); return; }
+    V.waitWho = ''; V.waitNote = ''; V.waitAdd = false; V.waitField = 'who'; V.waitKey = '~newest';
+    RE.addWaiting({ who: who, note: note });
+  }
+  function scrollRead(dir) {
+    var sc = $('scroll');
+    if (sc) sc.scrollBy({ top: dir * sc.clientHeight * .55, behavior: CALM.matches ? 'auto' : 'smooth' });
+  }
+  function revealMore() {
+    var sc = $('scroll'), more = $('more');
+    if (sc && more) sc.scrollTo({ top: more.offsetTop - 1.5 * REM, behavior: CALM.matches ? 'auto' : 'smooth' });
+  }
+
+  // ───────── input: keyboard, gamepad, prompts and tiles all end up here ─────────
+  var inputs = {};
+
+  function input(cmd, arg) {
+    if (V.help) { V.help = false; render(); return; }
+    if (cmd === 'help') { V.help = true; render(); return; }
+    if (V.blades) { bladeInput(cmd); return; }
+    if (cmd === 'accounts' || cmd === 'lb' || cmd === 'rb') { openBlades(false); return; }
+    if (cmd === 'undo') { doUndo(); return; }
+    var a = arrival();
+    if (a) { arrivalInput(cmd, a); return; }
+    if (cmd === 'start') { if (!typing() && V.scene !== 'sort') goSort(); return; }
+    inputs[V.scene](cmd, arg);
+  }
+
+  inputs.home = function (cmd) {
+    var m = M, i = m.i, cur = m.tiles[i];
+    if (V.newBucket) {
+      if (cmd === 'back') { V.newBucket = false; V.newBucketName = ''; render(); }
+      else if (cmd === 'select') createBucket();
+      return;
+    }
+    if (cmd === 'left' || cmd === 'right') {
+      var j = clamp(i + (cmd === 'right' ? 1 : -1), 0, m.tiles.length - 1);
+      if (j !== i) { V.homeKey = m.tiles[j].key; render(); }
+    } else if (cmd === 'select' && cur.can) {
+      if (cur.key === 'new') goSort();
+      else if (cur.key === 'waiting') { V.scene = 'waiting'; V.waitKey = null; V.waitIdx = 0; V.waitAdd = false; render(); }
+      else if (cur.key === 'add') { V.newBucket = true; render(); }
+      else goBucket(cur.id);
+    }
+  };
+
+  function zoneInput(cmd, arg, t, sort) {
+    var z = V.zone, key = z === 'buckets' ? 'pickIdx' : z === 'date' ? 'dateIdx' : 'dayIdx';
+    var cs = z === 'buckets' ? bucketChoices(sort) : z === 'date' ? dateChoices() : dayChoices();
+    var c, j;
+    if (cmd === 'left' || cmd === 'right') { V[key] = clamp(V[key] + (cmd === 'right' ? 1 : -1), 0, cs.length - 1); render(); }
+    else if (cmd === 'select') { if (z === 'buckets') chooseBucket(cs[V[key]], t, V[key]); else chooseDate(cs[V[key]], t); }
+    else if (cmd === 'back' || cmd === 'up') {
+      if (z === 'pickday') V.zone = 'date';
+      else if (z === 'date' && sort) { V.zone = 'buckets'; V.pending = null; }
+      else V.zone = 'card';
+      render();
+    } else if (cmd === 'digit') {
+      for (j = 0; j < cs.length; j++) if (cs[j].digit === arg) { c = cs[j]; break; }
+      if (!c) return;
+      if (z === 'buckets') chooseBucket(c, t, j); else if (z === 'date') chooseDate(c, t);
+    } else if (cmd === 'pick' && z === 'date') chooseDate(cs[cs.length - 1], t);
+    else if (cmd === 'done' && sort) doDone(t);
+  }
+
+  inputs.bucket = inputs.sort = function (cmd, arg) {
+    var sort = V.scene === 'sort', m = M, t = m.t, list = m.list, f = sort ? V.fs : V.fb, cs, j;
+    if (V.mode === 'sent') {
+      if (cmd === 'left' || cmd === 'right') { V.sentIdx = clamp(V.sentIdx + (cmd === 'right' ? 1 : -1), 0, 2); render(); }
+      else if (cmd === 'select') sentChoose(V.sentIdx);
+      else if (cmd === 'digit' && arg >= 1 && arg <= 3) sentChoose(arg - 1);
+      else if (cmd === 'back') sentChoose(2);
+      return;
+    }
+    if (!t) {   // on the end tile
+      if (cmd === 'select' && sort && list.length) { f.idx = 0; f.id = list[0].id; render(); }
+      else if (cmd === 'select' || cmd === 'back') goHome();
+      else if (cmd === 'left' && list.length) { f.idx = list.length - 1; f.id = list[f.idx].id; render(); }
+      return;
+    }
+    if (V.mode === 'reply') {
+      if (cmd === 'back') { V.mode = 'row'; render(); }
+      else if (cmd === 'send' || cmd === 'select') send();
+      return;
+    }
+    if (V.mode === 'open') {
+      if (cmd === 'back') { V.mode = 'row'; V.details = false; render(); }
+      else if (cmd === 'up' || cmd === 'down' || cmd === 'scroll') scrollRead(cmd === 'up' ? -1 : 1);
+      else if (cmd === 'details') { V.details = !V.details; render(); if (V.details) revealMore(); }
+      else if (cmd === 'reply') startReply(t);
+      else if (cmd === 'done') doDone(t);
+      return;
+    }
+    if (V.zone !== 'card') { zoneInput(cmd, arg, t, sort); return; }
+    if (V.pf >= 0) {   // the d-pad is on the button prompts
+      if (cmd === 'left' || cmd === 'right') { V.pf = clamp(V.pf + (cmd === 'right' ? 1 : -1), 0, m.prompts.length - 1); render(); return; }
+      if (cmd === 'up' || cmd === 'back') { V.pf = -1; render(); return; }
+      if (cmd === 'down') return;
+      if (cmd === 'select') { cmd = m.prompts[V.pf].cmd; V.pf = -1; if (cmd === 'undo') { doUndo(); return; } }
+      else V.pf = -1;
+    }
+    switch (cmd) {
+      case 'left':
+        if (f.idx > 0) { f.idx--; f.id = list[f.idx].id; render(); }
+        break;
+      case 'right': case 'skip':
+        if (cmd === 'skip' && !sort) break;
+        if (f.idx < list.length - (sort ? 0 : 1)) { f.idx++; f.id = list[f.idx] ? list[f.idx].id : null; render(); }
+        break;
+      case 'select': openCard(t); break;
+      case 'down':
+        if (sort) { V.zone = 'buckets'; V.pickIdx = Math.max(0, indexOfKey(bucketChoices(true), V.lastBucket)); }
+        else for (j = 0; j < m.prompts.length; j++) if (m.prompts[j].cmd === 'date') V.pf = j;
+        render();
+        break;
+      case 'done': doDone(t); break;
+      case 'reply': if (!sort) startReply(t); break;
+      case 'date':
+        if (sort) break;
+        V.zone = 'date'; V.dateIdx = 1;   // asked for a date: start on the nearest one, or on the one it already has
+        dateChoices().forEach(function (c, n) { if (t.due && c.date === t.due) V.dateIdx = n; });
+        render();
+        break;
+      case 'move': if (!sort) { V.zone = 'buckets'; V.pickIdx = 0; render(); } break;
+      case 'bin': if (sort) doBin(t); break;
+      case 'digit':
+        if (!sort) break;
+        cs = bucketChoices(true);
+        for (j = 0; j < cs.length; j++) if (cs[j].digit === arg) { chooseBucket(cs[j], t, j); break; }
+        break;
+      case 'back': goHome(); break;
+    }
+  };
+
+  inputs.waiting = function (cmd) {
+    var m = M, i = m.i, cur = m.items[i];
+    if (V.waitAdd) {
+      if (cmd === 'back') { V.waitAdd = false; render(); }
+      else if (cmd === 'select') submitWait();
+      return;
+    }
+    if (cmd === 'left' || cmd === 'right') {
+      var j = clamp(i + (cmd === 'right' ? 1 : -1), 0, m.items.length - 1);
+      if (j !== i) { V.waitKey = m.items[j].key; render(); }
+    } else if (cmd === 'select' && cur.key === 'add') { V.waitAdd = true; V.waitField = 'who'; render(); }
+    else if (cmd === 'done' && cur.key !== 'add') { EXIT = 'up'; RE.removeWaiting(cur.id); }
+    else if (cmd === 'back') goHome();
+  };
+
+  // ───────── mouse ─────────
+  function tileClick(tile) {
+    var row = tile.parentNode._row, j = +tile.dataset.i, key = tile.dataset.key;
+    if (row.scene !== V.scene) return;
+    if (row.scene === 'home') {
+      if (key !== V.homeKey) { V.homeKey = key; V.newBucket = false; render(); }
+      else if (!V.newBucket) input('select');
+      return;
+    }
+    if (row.scene === 'waiting') {
+      if (key !== M.items[M.i].key) { V.waitKey = key; V.waitAdd = false; render(); }
+      else if (!V.waitAdd) input('select');
+      return;
+    }
+    if (V.mode === 'sent') { sentChoose(j); return; }
+    if (V.mode !== 'row') return;
+    var sort = row.scene === 'sort', f = sort ? V.fs : V.fb;
+    if (row.n === 0) {
+      if (j !== M.i) { f.idx = j; f.id = M.list[j] ? M.list[j].id : null; V.zone = 'card'; V.pending = null; V.pf = -1; render(); }
+      else if (V.zone === 'card') input('select');
+      else { V.zone = 'card'; V.pending = null; render(); }
+      return;
+    }
+    if (!M.t) return;
+    // a chooser tile: one click chooses it
+    var kind = key.slice(0, 2);
+    if (kind === 'p:') chooseBucket(bucketChoices(sort)[j], M.t, j);
+    else if (kind === 'd:') { V.dateIdx = j; chooseDate(dateChoices()[j], M.t); }
+    else if (kind === 'y:') { V.dayIdx = j; chooseDate(dayChoices()[j], M.t); }
+  }
+
+  document.addEventListener('click', function (e) {
+    var held = e.target.closest('button');
+    if (held && e.detail) held.blur();   // a mouse click should not leave Enter aimed at that button
+    if (V.help) { V.help = false; render(); return; }
+    var blade = e.target.closest('.blade');
+    if (blade) { pickAccount(+blade.dataset.blade); return; }
+    if (V.blades && !e.target.closest('#who')) { closeBlades(); return; }
+    var c = e.target.closest('[data-cmd]');
+    if (c) { input(c.dataset.cmd); return; }
+    if (e.target.closest('input, textarea, button')) return;
+    var tile = e.target.closest('.tile');
+    if (tile && !arrival()) tileClick(tile);
+  });
+
+  // sideways scroll walks the row, one tile per gesture
+  var wheelSum = 0, wheelLock = 0, wheelAt = 0;
+  window.addEventListener('wheel', function (e) {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;   // up and down belongs to the reading view
+    e.preventDefault();
+    var now = performance.now();
+    if (now - wheelAt > 220) wheelSum = 0;
+    wheelAt = now;
+    if (now < wheelLock || typing() || V.mode === 'open') return;
+    wheelSum += e.deltaX;
+    if (Math.abs(wheelSum) > 46) { wheelLock = now + 330; var dir = wheelSum > 0 ? 'right' : 'left'; wheelSum = 0; input(dir); }
+  }, { passive: false });
+
+  // accounts: reach for the left edge
+  var bladeTimer = 0;
+  $('edge').addEventListener('mouseenter', function () { if (!V.blades && !typing()) openBlades(true); });
+  bladesEl.addEventListener('mouseover', function (e) {
+    clearTimeout(bladeTimer);
+    var b = e.target.closest('.blade');
+    if (b && V.blades && +b.dataset.blade !== V.bladeIdx) { V.bladeIdx = +b.dataset.blade; render(); }
+  });
+  bladesEl.addEventListener('mouseleave', function () {
+    if (V.blades && V.bladesByHover) bladeTimer = setTimeout(function () { if (V.blades) closeBlades(); }, 340);
+  });
+
+  // ───────── text fields ─────────
+  document.addEventListener('input', function (e) {
+    var id = e.target.id;
+    if (id === 'draft') V.drafts[V.replyId] = e.target.value;
+    else if (id === 'who') V.waitWho = e.target.value;
+    else if (id === 'note') V.waitNote = e.target.value;
+    else if (id === 'nb') V.newBucketName = e.target.value;
+  });
+  document.addEventListener('focusin', function (e) {
+    if (e.target.id === 'who' || e.target.id === 'note') V.waitField = e.target.id;
+  });
+  document.addEventListener('submit', function (e) { e.preventDefault(); if (e.target.id === 'wform') submitWait(); });
+  document.addEventListener('keydown', function (e) {
+    var id = e.target.id;
+    if (e.key !== 'Enter') return;
+    if (id === 'draft' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
+    else if (id === 'nb') { e.preventDefault(); createBucket(); }
+    else if (id === 'who' || id === 'note') { e.preventDefault(); submitWait(); }
+  }, true);
+
+  // ───────── keyboard ─────────
+  var KEYS = {
+    ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'select', Escape: 'back',
+    x: 'done', e: 'done', r: 'reply', d: 'date', m: 'move', s: 'skip', z: 'undo', a: 'accounts', n: 'start', p: 'pick',
+    ' ': 'details', i: 'details', '?': 'help'
+  };
+  function sortingCard() { return V.scene === 'sort' && V.mode === 'row' && V.zone === 'card' && M.t && !V.blades && !V.help && !arrival(); }
+  RE.keys(function (key, e) {
+    var k = key.length === 1 ? key.toLowerCase() : key, cmd = KEYS[k], arg;
+    if (e.target.tagName === 'BUTTON' && (k === 'Enter' || k === ' ')) return false;
+    if (k === 'Backspace') cmd = sortingCard() ? 'bin' : 'back';
+    else if (k === 'Delete') cmd = sortingCard() ? 'bin' : null;
+    else if (/^[0-9]$/.test(k)) { cmd = 'digit'; arg = +k; }
+    if (!cmd) return false;
+    var wasPad = V.pad;
+    V.pad = false;
+    input(cmd, arg);
+    if (wasPad) render();
+    return true;
+  });
+
+  // ───────── gamepad (additive: nothing depends on it) ─────────
+  var PAD = { raf: 0, held: {}, btn: {} };
+  var PAD_BUTTONS = { 0: 'select', 1: 'back', 2: 'done', 3: 'reply', 4: 'lb', 5: 'rb', 6: 'undo', 7: 'details', 8: 'help', 9: 'start' };
+  function firstPad() {
+    var list = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].connected) return list[i];
+    return null;
+  }
+  function padFire(cmd) {
+    var wasPad = V.pad;
+    V.pad = true;
+    input(cmd);
+    if (!wasPad) render();
+  }
+  function padPoll(ts) {
+    var gp = firstPad();
+    if (!gp) { PAD.raf = 0; return; }
+    function on(n) { var b = gp.buttons[n]; return !!b && (b.pressed || b.value > .5); }
+    // Older USB pads without the standard mapping report the d-pad as a hat on axis 9: up -1, right -3/7, down 1/7, left 5/7.
+    var ax = gp.axes, hat = gp.mapping !== 'standard' && ax.length > 9 ? ax[9] : 9;
+    function at(v) { return Math.abs(hat - v) < .1; }
+    var dirs = {
+      left: on(14) || ax[0] < -.6 || at(5 / 7), right: on(15) || ax[0] > .6 || at(-3 / 7),
+      up: on(12) || ax[1] < -.6 || at(-1), down: on(13) || ax[1] > .6 || at(1 / 7)
+    };
+    Object.keys(dirs).forEach(function (d) {
+      if (!dirs[d]) { PAD.held[d] = 0; return; }
+      if (!PAD.held[d]) { PAD.held[d] = ts + 400; padFire(d); }        // first step at once, then a pause,
+      else if (ts >= PAD.held[d]) { PAD.held[d] = ts + 150; padFire(d); } // then a steady repeat
+    });
+    Object.keys(PAD_BUTTONS).forEach(function (n) {
+      var down = on(+n);
+      if (down && !PAD.btn[n]) padFire(PAD_BUTTONS[n]);
+      PAD.btn[n] = down;
+    });
+    var sc = $('scroll');
+    if (sc && ax.length > 3 && Math.abs(ax[3]) > .25) sc.scrollTop += ax[3] * 20;   // right stick reads
+    PAD.raf = requestAnimationFrame(padPoll);
+  }
+  function padStart() { if (!PAD.raf && firstPad()) PAD.raf = requestAnimationFrame(padPoll); }
+  window.addEventListener('gamepadconnected', function () { V.pad = true; render(); padStart(); });
+  window.addEventListener('gamepaddisconnected', function () { if (!firstPad()) { V.pad = false; render(); } });
+
+  // ───────── go ─────────
+  RE.on(function () { render(); });
+  window.addEventListener('resize', function () { fit(); render(); });
+  fit();
+  render();
+  padStart();
+})();
+</script>
+</body>
+</html>

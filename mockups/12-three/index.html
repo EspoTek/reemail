@@ -1,0 +1,1545 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reemail · Three</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..600,0..100&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ground: #f1f1ea;
+    --card: #fdfdfa;
+    --ink: #1b2420;
+    --soft: #59635d;
+    --faint: #959d96;
+    --line: #d7d9cd;
+    --hair: #e3e5da;
+    --tile: #e7e9de;
+    --accent: #1f4b3e;
+    --accent-deep: #173a30;
+    --wash: #dfe9e1;
+    --late: #98492b;
+    --late-wash: #f2e3d9;
+    --serif: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', system-ui, sans-serif;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --lift: 0 1px 0 rgba(0, 0, 0, .03), 0 26px 48px -30px rgba(20, 50, 40, .42);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--ground); color: var(--ink);
+    font: 400 18px/1.55 var(--serif); font-variation-settings: 'SOFT' 50;
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  kbd {
+    font: 500 11px/1 var(--sans); color: var(--faint); border: 1px solid var(--line);
+    border-radius: 5px; padding: 3px 5px; margin-left: 8px; background: rgba(255, 255, 255, .55); white-space: nowrap;
+  }
+  p { margin: 0; }
+
+  #app { height: 100%; overflow: hidden auto; display: flex; flex-direction: column; align-items: center; padding: 0 24px; }
+
+  /* ── two faint corners: which account, and the keys ── */
+  .who {
+    position: fixed; top: 18px; left: 22px; z-index: 5; max-width: 40vw;
+    font: 500 13px/1 var(--sans); color: var(--faint); letter-spacing: .01em;
+    display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 8px;
+  }
+  .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .who:hover, .keysbtn:hover { color: var(--ink); background: rgba(0, 0, 0, .05); }
+  .who i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: hsl(var(--h) 36% 52%); }
+  .who.all i { background: var(--faint); }
+  .keysbtn {
+    position: fixed; left: 22px; bottom: 16px; z-index: 5; width: 30px; height: 30px; border-radius: 50%;
+    font: 500 14px/1 var(--sans); color: var(--faint); text-align: center;
+  }
+
+  /* ── buttons ── */
+  .primary {
+    display: inline-flex; align-items: center; padding: 14px 28px; border-radius: 999px;
+    background: var(--accent); color: #f2f6f1; font-size: 19px; font-weight: 500;
+    transition: transform .15s var(--ease), background .15s;
+  }
+  .primary:hover { transform: translateY(-1px); background: var(--accent-deep); }
+  .primary kbd { color: #a8c1b5; border-color: #47705f; background: transparent; }
+  .primary[disabled] { opacity: .3; pointer-events: none; }
+  .ghost {
+    display: inline-flex; align-items: center; padding: 12px 22px; border-radius: 999px;
+    border: 1.5px solid var(--line); font-size: 18px; transition: border-color .15s, background .15s;
+  }
+  .ghost:hover { border-color: var(--accent); background: rgba(255, 255, 255, .55); }
+  .quiet { font: 500 14px/1 var(--sans); color: var(--faint); padding: 8px 10px; border-radius: 8px; white-space: nowrap; }
+  .quiet:hover { color: var(--ink); background: rgba(0, 0, 0, .05); }
+  .pair { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+  /* ── home is today: three slots ── */
+  .day { width: 100%; max-width: 980px; margin: auto; padding: 68px 0 84px; text-align: center; }
+  .day h1, .end h1, .arrival h1 {
+    font-size: clamp(36px, 4.5vw, 54px); line-height: 1.07; font-weight: 400; letter-spacing: -.022em; margin: 0;
+  }
+  .day .sub { color: var(--soft); margin-top: 12px; font-size: 19px; }
+  .slots { display: flex; justify-content: center; gap: 22px; margin-top: clamp(26px, 5vh, 46px); text-align: left; }
+  .slot {
+    position: relative; flex: 1 1 0; min-width: 0; max-width: 320px; height: clamp(264px, 44vh, 400px);
+    border-radius: 22px; display: block;
+  }
+  .face {
+    display: flex; flex-direction: column; justify-content: space-between; width: 100%; height: 100%;
+    padding: 22px 24px 24px; border-radius: inherit;
+  }
+  .num {
+    display: block; font-size: clamp(84px, 14vh, 128px); line-height: .8; font-weight: 300; letter-spacing: -.04em;
+    font-variant-numeric: lining-nums; color: var(--accent);
+  }
+  .txt { display: block; min-width: 0; }
+  .slot .w { display: block; font: 600 13.5px/1.3 var(--sans); color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot .subj {
+    margin-top: 6px; font-size: 22px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  }
+  .slot .need { display: block; margin-top: 12px; font: 500 13px/1.3 var(--sans); color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot .need .late { color: var(--late); }
+  .slot.filled { background: var(--card); box-shadow: var(--lift); transition: transform .2s var(--ease), box-shadow .2s; }
+  .slot.filled:hover { transform: translateY(-3px); box-shadow: 0 1px 0 rgba(0, 0, 0, .03), 0 32px 52px -30px rgba(20, 50, 40, .55); }
+  .slot.arrive { animation: rise .42s var(--ease) both; }
+  .handback {
+    position: absolute; top: 16px; right: 12px; opacity: 0; transition: opacity .15s;
+    font: 500 12.5px/1 var(--sans); color: var(--faint); padding: 8px 10px; border-radius: 8px;
+  }
+  .slot:hover .handback, .slot:focus-within .handback { opacity: 1; }
+  .handback:hover { color: var(--ink); background: rgba(0, 0, 0, .05); }
+  .slot.free { border: 1.5px dashed #c9ccbe; transition: border-color .15s; }
+  .slot.free .num { color: #cdd0c3; transition: color .15s; }
+  .slot.free .lbl { font: 500 13.5px/1.3 var(--sans); color: var(--faint); }
+  .slot.free:hover { border-color: var(--faint); }
+  .slot.free:hover .num { color: var(--faint); }
+  .slot.done { border: 1px solid var(--hair); transform: scale(.965); }
+  .slot.done .num { color: #cdd0c3; }
+  .slot.done .w, .slot.done .subj, .slot.done .need { color: var(--faint); }
+  .tick { width: 30px; height: 30px; color: var(--accent); }
+  .tick path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .slot.done > .tick { position: absolute; top: 24px; right: 22px; }
+  .slot.settle { animation: settle .55s var(--ease) both; }
+  .slot.settle .tick path { stroke-dasharray: 24; animation: draw .5s .18s var(--ease) both; }
+  @keyframes settle {
+    from { transform: none; background: var(--card); box-shadow: var(--lift); }
+    to { transform: scale(.965); background: rgba(253, 253, 250, 0); box-shadow: 0 0 0 0 transparent; }
+  }
+  @keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+  /* more than three in a day: the finished ones stand aside as spines */
+  .slot.spine { flex: 0 0 74px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 22px 0 20px; }
+  .slot.spine .num { font-size: 40px; letter-spacing: -.02em; }
+  .slot.spine > .tick { position: static; width: 24px; height: 24px; }
+  .slots.shelf .slot { height: 196px; }
+  .under { margin-top: clamp(20px, 4vh, 34px); display: flex; flex-direction: column; align-items: center; gap: 12px; min-height: 34px; }
+  .newline { color: var(--soft); font-size: 14.5px; }
+
+  /* ── one email at a time ── */
+  .flow { width: 100%; max-width: 700px; margin: 0 auto; padding: clamp(54px, 11vh, 132px) 0 96px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 14px; min-height: 30px; }
+  .top .quiet { margin-left: -10px; flex: none; }
+  .top .where { font: 500 14px/1.3 var(--sans); color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top .mid { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; }
+  .card { background: var(--card); border-radius: 22px; padding: 30px 36px 26px; box-shadow: var(--lift); }
+  .card.enter { animation: rise .32s var(--ease) both; }
+  .card.leave { animation: sink .14s ease-in both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes sink { to { opacity: 0; transform: translateY(-10px) scale(.985); } }
+  @keyframes fade { from { opacity: 0; } }
+  .why { font: 600 12px/1 var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--accent); margin-bottom: 12px; }
+  .from { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .from .name { font: 600 14.5px/1.3 var(--sans); color: var(--soft); letter-spacing: .005em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .from .when { flex: none; font: 500 13px/1 var(--sans); color: var(--faint); white-space: nowrap; }
+  .card h2 { font-size: 29px; line-height: 1.18; font-weight: 400; letter-spacing: -.014em; margin: 7px 0 0; overflow-wrap: anywhere; }
+  .card h2.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .chip { font: 600 12.5px/1 var(--sans); padding: 6px 10px; border-radius: 999px; background: var(--tile); color: var(--soft); white-space: nowrap; }
+  .chip.b { background: hsl(var(--h) 30% 90%); color: hsl(var(--h) 34% 26%); }
+  .chip.today, .chip.soon { background: var(--wash); color: var(--accent); }
+  .chip.late { background: var(--late-wash); color: var(--late); }
+  .chip.pick { background: var(--accent); color: #eef4ef; }
+  .body { margin-top: 18px; color: #333d38; }
+  .body p { margin: 0 0 .8em; overflow-wrap: anywhere; }
+  .body p:last-child { margin-bottom: 0; }
+  .body .blank { color: var(--faint); }
+  .body.clamped { max-height: 9.3em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+  .card.tall .body.clamped { max-height: 14em; }
+  .more { margin: 14px 0 0 -10px; }
+  .earlier { margin-top: 22px; border-top: 1px solid var(--hair); padding-top: 16px; }
+  .earlier .msg { margin-bottom: 18px; }
+  .earlier .by { font: 600 13px/1.2 var(--sans); color: var(--faint); margin-bottom: 6px; }
+  .earlier .body { margin-top: 0; font-size: 16.5px; color: var(--soft); }
+  .meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; margin: 18px 0 0; font: 400 13px/1.5 var(--sans); color: var(--soft); }
+  .meta dt { color: var(--faint); }
+  .meta dd { margin: 0; overflow-wrap: anywhere; }
+
+  .ask { margin: 22px 0 10px; font: 500 14px/1.2 var(--sans); color: var(--faint); text-align: center; }
+  .tiles { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 10px; }
+  .tiles + .tiles { margin-top: 10px; }
+  .tile {
+    position: relative; min-width: 0; min-height: 92px; border-radius: 16px; padding: 13px 14px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+    background: var(--tile); color: var(--ink); transition: transform .16s var(--ease), box-shadow .16s;
+  }
+  .tile:hover { transform: translateY(-2px); box-shadow: 0 12px 22px -16px rgba(20, 50, 40, .55); }
+  .tile .name {
+    font-size: 19.5px; line-height: 1.15; font-weight: 500; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .tile .hint { font: 500 12.5px/1.25 var(--sans); opacity: .7; padding-right: 26px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .tiles.low .tile .hint { -webkit-line-clamp: 1; }
+  .tile .k { position: absolute; right: 12px; bottom: 12px; font: 500 12px/1 var(--sans); opacity: .45; }
+  .tile.b { background: hsl(var(--h) 30% 90%); color: hsl(var(--h) 34% 22%); }
+  .tile.go { background: var(--accent); color: #f1f6f1; }
+  .tile.on { background: var(--wash); color: var(--accent); }
+  .tile.off { opacity: .5; }
+  .tile.off:hover { transform: none; box-shadow: none; }
+  .tiles.low .tile { min-height: 68px; gap: 2px; }
+  .minor { display: flex; justify-content: center; gap: 6px; margin-top: 14px; }
+  .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 54px; height: 54px; border-radius: 50%; font-size: 24px; color: var(--faint); text-align: center; }
+  .nav:hover { background: rgba(0, 0, 0, .05); color: var(--ink); }
+  .nav.prev { left: max(18px, calc(50% - 440px)); }
+  .nav.next { right: max(18px, calc(50% - 440px)); }
+  .nav[disabled] { visibility: hidden; }
+  #date { position: fixed; left: 50%; bottom: 120px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  /* ── reply: three quick answers first ── */
+  .quote {
+    margin-top: 10px; color: var(--faint); font-size: 16.5px; line-height: 1.45; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+  .q {
+    min-height: 136px; border-radius: 16px; padding: 14px 16px 16px; background: var(--wash);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+    transition: transform .16s var(--ease), box-shadow .16s, background .16s;
+  }
+  .q:hover, .q:focus-visible { transform: translateY(-2px); background: #d5e2d8; box-shadow: 0 12px 22px -16px rgba(20, 50, 40, .55); }
+  .q .k { font-size: 42px; line-height: .86; font-weight: 300; letter-spacing: -.03em; color: var(--accent); font-variant-numeric: lining-nums; }
+  .q .ql { font-size: 20px; line-height: 1.2; font-weight: 500; overflow-wrap: anywhere; }
+  .preview {
+    margin-top: 16px; min-height: 7.2em; padding: 1px 0 1px 16px; border-left: 2px solid var(--hair);
+    font: 400 15px/1.5 var(--sans); color: var(--faint); transition: border-color .15s;
+  }
+  .preview.on { color: var(--soft); border-left-color: var(--accent); }
+  .preview p { margin: 0 0 .55em; overflow-wrap: anywhere; }
+  .card textarea {
+    display: block; width: 100%; min-height: 200px; margin-top: 14px; resize: vertical; border: 0; outline: 0; background: none;
+    font: inherit; font-variation-settings: inherit; color: var(--ink); line-height: 1.55;
+  }
+  .card textarea::placeholder, .addwait input::placeholder, .sq.add input::placeholder { color: var(--faint); opacity: 1; }
+  .sendrow { display: flex; align-items: center; gap: 14px; margin-top: 6px; }
+  .sendrow .primary { padding: 12px 24px; font-size: 18px; }
+
+  /* ── the end of a flow ── */
+  .end { margin: auto; text-align: center; padding: 60px 0 84px; max-width: 640px; }
+  .end p { color: var(--soft); margin-top: 12px; }
+  .end .said { color: var(--ink); }
+  .end .pair { margin-top: 28px; }
+  .end .quiet { margin-top: 14px; }
+  .sentv .end { margin: 0 auto; padding: 5vh 0 30px; }
+
+  /* ── buckets: large squares, one key away ── */
+  .bk {
+    margin: auto; padding: 64px 0 84px; flex: none;
+    --sq: clamp(118px, min(calc((100vw - 48px - (var(--cols) - 1) * 16px) / var(--cols)), calc((100vh - 318px - (var(--rows) - 1) * 16px) / var(--rows))), 216px);
+  }
+  .bk .top { margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: repeat(var(--cols), var(--sq)); gap: 16px; }
+  .sq {
+    position: relative; width: var(--sq); height: var(--sq); min-width: 0; border-radius: 22px; padding: 16px 18px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: hsl(var(--h) 30% 90%); color: hsl(var(--h) 34% 22%);
+    transition: transform .18s var(--ease), box-shadow .18s;
+  }
+  .sq:hover { transform: translateY(-3px); box-shadow: 0 12px 26px -14px hsl(var(--h) 30% 30% / .5); }
+  .sq .name { font-size: clamp(20px, calc(var(--sq) * .13), 27px); font-weight: 500; line-height: 1.12; padding-right: 18px; overflow-wrap: anywhere; }
+  .sq .n { font: 500 14.5px/1.3 var(--sans); opacity: .75; }
+  .sq .n b { font-weight: 600; }
+  .sq .n .late { color: var(--late); }
+  .sq .k { position: absolute; top: 16px; right: 16px; font: 500 12px/1 var(--sans); opacity: .42; }
+  .sq.none { opacity: .55; }
+  .sq.add { background: none; border: 1.5px dashed var(--line); color: var(--faint); align-items: center; justify-content: center; font-size: 17px; }
+  .sq.add:hover { color: var(--soft); border-color: var(--faint); box-shadow: none; }
+  .sq.add input { width: 100%; font: inherit; font-variation-settings: inherit; font-size: 21px; text-align: center; border: 0; background: none; color: var(--ink); outline: none; }
+  .foot { margin-top: 26px; text-align: center; }
+
+  /* ── waiting on ── */
+  .waitv { width: 100%; max-width: 660px; margin: auto; padding: 64px 0 90px; }
+  .waitv h1 { font-size: 42px; font-weight: 400; letter-spacing: -.02em; margin: 6px 0 24px; line-height: 1.1; }
+  .waits { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 14px; }
+  .wait { background: var(--card); border-radius: 18px; padding: 18px; min-height: 148px; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; box-shadow: 0 14px 30px -24px rgba(20, 50, 40, .42); }
+  .wait .wn { font-size: 22px; line-height: 1.16; font-weight: 500; overflow-wrap: anywhere; }
+  .wait .about { font-size: 16px; color: var(--soft); margin-top: 6px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .wait .since { font: 500 12.5px/1.3 var(--sans); color: var(--faint); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .wait .stop { opacity: 0; margin: -8px -10px -8px 0; }
+  .wait:hover .stop, .wait:focus-within .stop { opacity: 1; }
+  .addwait { margin-top: 24px; background: var(--card); border-radius: 18px; padding: 20px 22px; }
+  .addwait input { display: block; width: 100%; border: 0; outline: 0; background: none; font: inherit; font-variation-settings: inherit; color: var(--ink); padding: 4px 0; }
+  .addwait input.big { font-size: 25px; }
+  .addwait .primary { margin-top: 14px; padding: 11px 22px; font-size: 17px; }
+
+  /* ── arrival: front and centre ── */
+  .arrival { position: fixed; inset: 0; z-index: 20; background: var(--ground); overflow-y: auto; display: flex; padding: 0 24px; animation: fade .35s ease both; }
+  .arrival .in { width: 100%; max-width: 700px; margin: auto; padding: 56px 0 84px; }
+  .eyebrow { font: 600 12.5px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); margin-bottom: 14px; }
+  .arrival h1 { margin-bottom: 26px; overflow-wrap: anywhere; }
+
+  /* ── the undo line: in the top bar of a flow, floating only where there is no bar ── */
+  .undo, .inl {
+    font: 500 14px/1 var(--sans); color: var(--soft); background: var(--card); border: 1px solid var(--hair); border-radius: 999px;
+    display: flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0;
+  }
+  .undo {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 6; max-width: calc(100vw - 150px);
+    box-shadow: 0 8px 24px -12px rgba(20, 50, 40, .4); padding: 9px 8px 9px 16px;
+  }
+  .undo.fresh { animation: pop .25s var(--ease) both; }
+  .undo.note { padding: 14px 18px; }
+  .inl { max-width: 100%; font-size: 13.5px; padding: 3px 4px 3px 13px; }
+  .inl.fresh { animation: fade .3s ease both; }
+  .inl.note { padding: 9px 14px; }
+  .undo .lab, .inl .lab { overflow: hidden; text-overflow: ellipsis; }
+  @keyframes pop { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  .undo button, .inl button { flex: none; font: 600 14px/1 var(--sans); color: var(--accent); padding: 5px 9px; border-radius: 999px; }
+  .inl button { font-size: 13.5px; padding: 5px 8px; }
+  .undo button:hover, .inl button:hover { background: var(--wash); }
+
+  /* ── the sidebar that is not there until you reach for it ── */
+  #edge { position: fixed; left: 0; top: 0; bottom: 0; width: 12px; z-index: 30; }
+  #side {
+    position: fixed; left: 0; top: 0; bottom: 0; width: 290px; max-width: 86vw; z-index: 31; padding: 26px 16px;
+    background: #15302a; color: #e8efe9; transform: translateX(-102%); transition: transform .28s var(--ease);
+    display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
+  }
+  #side.open { transform: none; box-shadow: 20px 0 60px -30px rgba(0, 0, 0, .5); }
+  #side .t { font: 600 11.5px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: #7f978b; padding: 0 10px 12px; }
+  #side .t.gap { margin-top: 22px; }
+  .acct { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 14px; width: 100%; }
+  .acct:hover, .sgo:hover { background: rgba(255, 255, 255, .07); }
+  .acct.on { background: rgba(255, 255, 255, .13); }
+  .acct .av { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; font: 600 15px/1 var(--sans); background: hsl(var(--h) 30% 44%); color: #fff; }
+  .acct.all .av { background: #2c4a41; }
+  .acct .at { min-width: 0; flex: 1; }
+  .acct .l { display: block; font-size: 18px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .s { display: block; font: 400 12.5px/1.3 var(--sans); color: #8fa59a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct .dot { width: 8px; height: 8px; border-radius: 50%; background: #d9b56a; flex: none; }
+  #side .acct:focus-visible, #side .sgo:focus-visible { outline-color: #cfe0d5; outline-offset: -2px; }
+  .sgo { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 9px 10px; border-radius: 12px; font-size: 17px; }
+  .sgo kbd { color: #8fa59a; border-color: #3a5a4f; background: transparent; }
+
+  /* ── keys ── */
+  .help { position: fixed; inset: 0; z-index: 40; background: rgba(21, 36, 31, .46); display: grid; place-items: center; padding: 20px; animation: fade .15s both; overflow-y: auto; }
+  .help .box { background: var(--card); border-radius: 22px; padding: 26px 32px 22px; width: min(780px, 100%); }
+  .help h3 { margin: 0 0 16px; font-size: 25px; font-weight: 400; letter-spacing: -.01em; }
+  .help .cols { columns: 3 190px; column-gap: 34px; }
+  .help section { break-inside: avoid; margin-bottom: 18px; }
+  .help h4 { margin: 0 0 7px; font: 600 11.5px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .help dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 12px; margin: 0; font: 400 14px/1.3 var(--sans); color: var(--soft); align-items: baseline; }
+  .help dt { white-space: nowrap; }
+  .help dt kbd { margin: 0 3px 0 0; }
+  .help dd { margin: 0; }
+
+  @media (max-height: 780px) {
+    .flow { padding-top: clamp(50px, 8vh, 80px); }
+    .card { padding: 24px 32px 20px; }
+    .card h2 { font-size: 26px; }
+    .card h2.clamp { -webkit-line-clamp: 2; }
+    .body.clamped { max-height: 6.2em; }
+    .card.tall .body.clamped { max-height: 9.3em; }
+    .tile { min-height: 84px; }
+    .tiles.low .tile { min-height: 62px; }
+    .day { padding-top: 56px; }
+    .q { min-height: 120px; }
+    .card textarea { min-height: 170px; }
+  }
+  @media (max-width: 760px) {
+    body { font-size: 17px; }
+    .slots { flex-direction: column; align-items: stretch; gap: 12px; }
+    .slot, .slot.spine { flex: none; max-width: none; height: auto; min-height: 104px; }
+    .face { flex-direction: row; align-items: center; justify-content: flex-start; gap: 18px; padding: 18px 20px; }
+    .num, .slot.spine .num { font-size: 60px; flex: none; }
+    .slot.spine { flex-direction: row; padding: 18px 20px; }
+    .slot .subj { font-size: 19px; -webkit-line-clamp: 2; }
+    .slot.done > .tick { top: 16px; right: 16px; }
+    .handback { opacity: 1; top: auto; bottom: 8px; right: 8px; }
+    .card { padding: 22px 20px 18px; }
+    .card h2 { font-size: 24px; }
+    .quick { grid-template-columns: 1fr; }
+    .q { min-height: 0; flex-direction: row; align-items: center; justify-content: flex-start; gap: 16px; }
+    .tiles { grid-template-columns: repeat(min(var(--cols), 3), minmax(0, 1fr)); }
+    .nav { display: none; }
+    kbd { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="layer"></div>
+<div id="edge"></div>
+<aside id="side" aria-label="Accounts"></aside>
+<input type="date" id="date" tabindex="-1" aria-hidden="true">
+
+<script src="../shared/seed.sample.js"></script>
+<script src="../shared/seed.local.js"></script>
+<script src="../shared/core.js"></script>
+<script src="../shared/demo.js"></script>
+<script>
+(function () {
+  'use strict';
+  RE.init({ mockup: 'three' });
+
+  var esc = RE.esc, fmt = RE.fmt;
+  function $(id) { return document.getElementById(id); }
+  var app = $('app'), layer = $('layer'), side = $('side'), datePick = $('date');
+
+  var LIMIT = 3;       // today holds three
+  var LIKELY = 12;     // how many candidates one round of picking offers before it stops by itself
+  var MOD = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? '⌘' : 'ctrl ';
+  var TICK = '<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  var PREVIEW_HINT = 'One tap sends it. Rest on one to read the whole message.';
+
+  // Buckets where a date makes no sense are filed in one keystroke. Buckets the user makes ask.
+  function asksDate(bucketId) { return bucketId !== 'read' && bucketId !== 'keep'; }
+
+  var V = {
+    name: 'home',          // home | pick | open | buckets | walk | sort | reply | sent | waiting | stop
+    step: 'act',           // sort: pick | when     walk, open: act | move | when     reply: quick | write
+    threadId: null,        // the thread on screen in open / reply / sent
+    walk: null, idx: 0,    // the bucket being walked, and where in it
+    // sorting new mail
+    cur: null,             // the card on screen (it stays put when new mail lands)
+    first: null,           // sort this one first (it came from an arrival)
+    skipped: {}, lastSkip: null, qIds: [],
+    pending: null,         // bucket chosen, "by when?" is showing
+    // picking for today
+    queue: [],             // this round's candidates: [{ id, why }]
+    passed: {}, lastPass: null,
+    extra: false,          // this round came from "Pick one more": it may add one past three
+    declined: {},          // "not today" answers, so the next round does not ask again
+    said: null,            // a line for home to say once ("That is three.")
+    open: false,           // card expanded to the whole thread
+    aopen: false,          // the same, for the arrival takeover
+    drafts: {}, dsel: null, lastSent: null, returnTo: null,
+    newBucket: false, nbText: '',
+    waitWho: '', waitNote: '', waitFocus: 'who', waitSel: null, waitBack: 'home',
+    help: false, note: null, lastLine: '',
+    actedAt: 0, enteredAt: 0, animate: true, justDone: null, justPicked: null
+  };
+
+  // ───────── today's picks ─────────
+  // The day belongs to the person, not to an account: three is three across every account. RE.pinned()
+  // only answers for the account on screen, so the picks are read with the scope briefly set to 'all'.
+  var P = [];              // today's picks, in the order they were picked (ids are stable; these objects are not kept across events)
+  var muted = false;       // true while everywhere() has the scope switched: our own listener sits those events out
+  var WAITED_KEY = 'reemail:three:waited:' + RE.seedKind();
+  var DAY_KEY = 'reemail:three:day:' + RE.seedKind();
+  // Mail that arrived for a "waiting on" stays first in line for picking after its takeover is dismissed.
+  // Nothing saved yet is the normal first run.
+  var waited = JSON.parse(RE.store.get(WAITED_KEY) || '[]');
+
+  function everywhere(fn) {
+    var scope = RE.scope();
+    if (scope === 'all') return fn();
+    muted = true;
+    try { RE.setAccount('all'); return fn(); }
+    finally { RE.setAccount(scope); muted = false; }
+  }
+  /** A thread's identity across resets: delivered mail reuses ids, so those carry their date too. */
+  function sig(t) { return t.injected ? t.id + '@' + t.date : t.id; }
+
+  function sync() {
+    var arrived = [];
+    P = everywhere(function () { arrived = RE.arrived(); return RE.pinned(); });
+    var grew = false;
+    arrived.forEach(function (a) {
+      var s = sig(a.thread);
+      if (waited.indexOf(s) === -1) { waited.push(s); grew = true; }
+    });
+    if (grew) { waited = waited.slice(-40); RE.store.set(WAITED_KEY, JSON.stringify(waited)); }
+    // Which day the picks belong to, so yesterday's can be offered as carried over.
+    if (!P.length) RE.store.remove(DAY_KEY);
+    else if (!RE.store.get(DAY_KEY)) RE.store.set(DAY_KEY, RE.today());
+  }
+  function openPicks() { return P.filter(function (t) { return t.status !== 'done'; }); }
+  /** How many more can be picked right now. A finished pick frees nothing; "Pick one more" allows one. */
+  function freeSlots() {
+    if (P.length < LIMIT) return LIMIT - P.length;
+    return V.name === 'pick' && V.extra && !openPicks().length ? 1 : 0;
+  }
+  function fullMessage() {
+    if (!openPicks().length) return 'Today is finished.';
+    return P.length === LIMIT ? 'Today already has three.' : 'Today is full.';
+  }
+  /** Picks made on an earlier day and still here. */
+  function carriedDays() {
+    var day = RE.store.get(DAY_KEY);
+    return P.length && day ? -RE.daysUntil(day) : 0;
+  }
+
+  // ───────── small helpers ─────────
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function isField(el) { return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'); }
+  function foreign(t) { return RE.scope() === 'all' || t.accountId !== RE.scope(); }
+  /** A message body as HTML. Some real mail has no text part at all. */
+  function bodyHtml(m) { return m.body.trim() ? RE.bodyHtml(m.body) : '<p class="blank">No text in this message.</p>'; }
+  function lead(t) {
+    var theirs = t.messages.filter(function (m) { return !m.mine; });
+    return theirs.length ? theirs[theirs.length - 1] : t.messages[t.messages.length - 1];
+  }
+  function pastDay(ymd) {
+    var p = ymd.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]);
+    return RE.daysUntil(ymd) >= -6
+      ? d.toLocaleDateString('en-GB', { weekday: 'long' })
+      : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  }
+  /** A due date in plain words. Past dates are stated, not scolded. */
+  function dueWords(due) {
+    var d = RE.daysUntil(due);
+    if (d < -1) return { text: 'was due ' + pastDay(due), tone: 'late' };
+    if (d === -1) return { text: 'was due yesterday', tone: 'late' };
+    if (d === 0) return { text: 'due today', tone: 'today' };
+    if (d === 1) return { text: 'due tomorrow', tone: 'soon' };
+    return { text: 'due ' + fmt.due(due).label, tone: d <= 2 ? 'soon' : 'later' };
+  }
+  /** Where "Today" files an unsorted email: the guess, else Do, else the first bucket. */
+  function todayBucket(t) {
+    var guess = RE.suggest(t.id).bucketId;   // null when there is no confident guess
+    var ids = RE.buckets().map(function (b) { return b.id; });
+    return RE.bucket(guess || (ids.indexOf('do') !== -1 ? 'do' : ids[0]));
+  }
+  /** Pick a thread for today as one undo step, filing it first when it is still unsorted. */
+  function pickForToday(t, also) {
+    var b = t.status === 'inbox' ? todayBucket(t) : null;
+    if (!b && !also) { RE.pin(t.id); return; }
+    RE.batch('Picked for today', function () {
+      if (also) also();
+      if (b) RE.triage(t.id, b.id, null);
+      RE.pin(t.id);
+    });
+  }
+
+  // ───────── what is on screen ─────────
+  function arrival() {
+    // It waits while something is being typed, and while a reply is being finished.
+    if (V.name === 'reply' || V.name === 'sent' || V.newBucket) return null;
+    if (V.name === 'waiting' && (V.waitWho || V.waitNote)) return null;
+    return RE.arrived()[0] || null;   // nothing arrived is the usual case
+  }
+  function sortQueue() {
+    var q = RE.untriaged().filter(function (t) { return !V.skipped[t.id]; });
+    if (V.first) {
+      var f = q.filter(function (t) { return t.id === V.first; });
+      if (f.length) q = f.concat(q.filter(function (t) { return t.id !== V.first; }));
+    }
+    return q;
+  }
+  /** The email being sorted, or null when the pile is finished. */
+  function sortThread() {
+    var q = sortQueue();
+    var hit = q.filter(function (t) { return t.id === V.cur; })[0];
+    if (hit) return hit;
+    V.cur = q.length ? q[0].id : null;
+    return q.length ? q[0] : null;
+  }
+  /**
+   * Who to offer for today, most likely first: mail you were waiting on, carried over, due today,
+   * due tomorrow, Reply oldest first, then Do. Never shown as a list: one card at a time.
+   */
+  function candidates() {
+    var out = [], seen = {};
+    function add(t, why) {
+      if (seen[t.id] || t.pin !== null) return;
+      seen[t.id] = true;
+      out.push({ id: t.id, why: why });
+    }
+    var filed = RE.filed(), today = RE.today(), tomorrow = RE.addDays(1);
+    RE.untriaged().concat(filed).forEach(function (t) { if (waited.indexOf(sig(t)) !== -1) add(t, 'You were waiting on this'); });
+    filed.forEach(function (t) { if (t.due && t.due < today) add(t, null); });
+    filed.forEach(function (t) { if (t.due === today) add(t, null); });
+    filed.forEach(function (t) { if (t.due === tomorrow) add(t, null); });
+    RE.inBucket('reply').slice().sort(function (a, b) { return a.date - b.date; }).forEach(function (t) { add(t, null); });
+    RE.inBucket('do').forEach(function (t) { add(t, null); });
+    var fresh = out.filter(function (c) { return !V.declined[c.id]; });
+    if (!fresh.length && out.length) { V.declined = {}; fresh = out; }   // all were declined earlier today: ask again
+    return fresh.slice(0, LIKELY);
+  }
+  function eligible(id) {
+    var t = RE.thread(id);
+    return t.pin === null && (t.status === 'inbox' || t.status === 'bucket');
+  }
+  /** The candidate on screen, or null when this round has run out. */
+  function pickCurrent() {
+    for (var i = 0; i < V.queue.length; i++) {
+      if (!V.passed[V.queue[i].id] && eligible(V.queue[i].id)) return V.queue[i];
+    }
+    return null;
+  }
+  function walkList() { return RE.inBucket(V.walk); }
+  function current() {
+    if (V.name === 'sort') return sortThread();
+    if (V.name === 'walk') { var l = walkList(); return l.length ? l[Math.min(V.idx, l.length - 1)] : null; }
+    if (V.name === 'pick') { var c = pickCurrent(); return c ? RE.thread(c.id) : null; }
+    if (V.name === 'open') return RE.thread(V.threadId);
+    return null;
+  }
+
+  function setView(name, patch) {
+    V.name = name;
+    V.step = name === 'sort' ? 'pick' : name === 'reply' ? 'quick' : 'act';
+    V.pending = null; V.open = false; V.said = null; V.note = null; V.animate = true; V.enteredAt = Date.now();
+    if (patch) Object.keys(patch).forEach(function (k) { V[k] = patch[k]; });
+  }
+  function go(name, patch) { setView(name, patch); render(); }
+
+  /** Let the card leave before the next one arrives. Keys and clicks wait for it. */
+  var busy = false;
+  function leaveThen(fn) {
+    var card = app.querySelector('.card');
+    if (!card) { fn(); return; }
+    busy = true;
+    card.classList.remove('enter'); card.classList.add('leave');
+    setTimeout(function () { busy = false; fn(); }, 140);
+  }
+  var noteTimer = null;
+  function say(text) {
+    V.note = text;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () { V.note = null; render(); }, 3200);
+    render();
+  }
+
+  // ───────── pieces ─────────
+  var UNDO = { html: '', cls: '', used: false };   // this render's undo line; a top bar takes it, else it floats
+  function undoLine() {
+    var btn = '<button data-act="undo">Undo<kbd>Z</kbd></button>';
+    var inFlow = V.name === 'sort' || V.name === 'walk' || V.name === 'pick';
+    var label = RE.undoLabel();
+    if (V.note) return '<span class="lab">' + esc(V.note) + '</span>';
+    if (V.name === 'pick' && V.lastPass) return '<span class="lab">Not today</span>' + btn;
+    if (V.name === 'sort' && V.lastSkip) return '<span class="lab">Skipped</span>' + btn;
+    // In a flow it stays for whatever was done in that flow; elsewhere it steps aside after a few seconds.
+    if (label && V.name !== 'reply' && ((inFlow && V.actedAt >= V.enteredAt) || Date.now() - V.actedAt < 6000)) {
+      return '<span class="lab">' + esc(label) + '</span>' + btn;
+    }
+    return '';
+  }
+  function topHtml(label, act, where) {
+    var mid = '';
+    if (UNDO.html) { UNDO.used = true; mid = '<span class="inl' + UNDO.cls + '">' + UNDO.html + '</span>'; }
+    return '<div class="top"><button class="quiet" data-act="' + act + '">' + esc(label) + '<kbd>esc</kbd></button>' +
+      '<span class="mid">' + mid + '</span><span class="where">' + esc(where) + '</span></div>';
+  }
+
+  /** One email as a card. o: { bucket, due, picked (chips), why (eyebrow), tall } */
+  function cardHtml(t, o) {
+    var ld = lead(t);
+    var earlier = t.messages.filter(function (m) { return m !== ld; }).reverse();
+    var chips = '';
+    if (o.bucket && t.status === 'bucket') {
+      var b = RE.bucket(t.bucketId);
+      chips += '<span class="chip b" style="--h:' + b.hue + '">' + esc(b.name) + '</span>';
+    }
+    if (o.due && t.due) { var d = dueWords(t.due); chips += '<span class="chip ' + d.tone + '">' + esc(cap(d.text)) + '</span>'; }
+    if (o.picked && t.pin !== null) chips += '<span class="chip pick">Picked for today</span>';
+    var html = '<article class="card' + (V.animate ? ' enter' : '') + (o.tall ? ' tall' : '') + '">' +
+      (o.why ? '<p class="why">' + esc(o.why) + '</p>' : '') +
+      '<div class="from"><span class="name">' + esc(t.from.name) + (foreign(t) ? ' · ' + esc(RE.accountOf(t).short) : '') + '</span>' +
+        '<span class="when">' + esc(fmt.when(t.date)) + '</span></div>' +
+      '<h2' + (V.open ? '' : ' class="clamp"') + '>' + esc(t.subject || '(no subject)') + '</h2>' +
+      (chips ? '<div class="chips">' + chips + '</div>' : '') +
+      '<div class="body' + (V.open ? '' : ' clamped') + '">' + bodyHtml(ld) + '</div>';
+    if (V.open) html += moreHtml(t, ld, earlier);
+    return html + toggleHtml('toggle-open', V.open, earlier.length) + '</article>';
+  }
+  function moreHtml(t, ld, earlier) {
+    var html = '';
+    if (earlier.length) {
+      html += '<div class="earlier">' + earlier.map(function (m) {
+        return '<div class="msg"><div class="by">' + esc(m.mine ? 'You' : m.from.name) + ' · ' + esc(fmt.when(m.date)) + '</div>' +
+          '<div class="body">' + bodyHtml(m) + '</div></div>';
+      }).join('') + '</div>';
+    }
+    return html + '<dl class="meta"><dt>From</dt><dd>' + esc(ld.from.email) + '</dd>' +
+      (ld.to.length ? '<dt>To</dt><dd>' + esc(ld.to.map(function (p) { return p.email; }).join(', ')) + '</dd>' : '') +
+      '<dt>Sent</dt><dd>' + esc(fmt.full(ld.date)) + '</dd>' +
+      (t.attachments.length ? '<dt>Attached</dt><dd>' + esc(t.attachments.join(', ')) + '</dd>' : '') + '</dl>';
+  }
+  /** The disclosure under a card. After layout, fit() renames it "Read all" when the body is cut short. */
+  function toggleHtml(act, open, earlier) {
+    return '<button class="quiet more" data-act="' + act + '"><span class="lbl">' +
+      (open ? 'Show less' : earlier ? fmt.count(earlier, 'earlier message') : 'Details') + '</span><kbd>space</kbd></button>';
+  }
+
+  function tile(cls, act, name, hint, key, attrs) {
+    return '<button class="tile' + (cls ? ' ' + cls : '') + '" data-act="' + act + '"' + (attrs || '') + '>' +
+      '<span class="name">' + esc(name) + '</span>' + (hint ? '<span class="hint">' + esc(hint) + '</span>' : '') +
+      '<span class="k">' + key + '</span></button>';
+  }
+  function bucketTiles() {
+    var bs = RE.buckets();
+    var cols = bs.length <= 6 ? bs.length : Math.ceil(bs.length / 2);
+    return '<div class="tiles" style="--cols:' + cols + '">' + bs.map(function (b, i) {
+      return tile('b', 'pick-bucket', b.name, '', i + 1, ' style="--h:' + b.hue + '" data-id="' + esc(b.id) + '"');
+    }).join('') + '</div>';
+  }
+  function whenTiles() {
+    var cs = fmt.dueChoices();   // three or four, depending on the weekday
+    return '<div class="tiles" style="--cols:' + cs.length + '">' +
+      cs.map(function (c, i) { return tile('', 'pick-when', c.label, c.sub, i + 1, ' data-date="' + c.date + '"'); }).join('') + '</div>' +
+      '<div class="tiles low" style="--cols:2">' + tile('go', 'pick-when', 'No date', '', '↵', ' data-date=""') +
+      tile('', 'pick-date', 'Another day', '', 'P') + '</div>';
+  }
+  /** The "Today" choice wherever an email can be picked from. */
+  function todayTile(act, t, fileInto) {
+    if (t.pin !== null) return tile('on', act, 'Picked for today', 'take it back', 'T');
+    if (!freeSlots()) return tile('off', act, 'Today', openPicks().length ? 'is full' : 'is finished', 'T');
+    return tile('on', act, 'Today', fileInto ? 'pick it, file in ' + fileInto.name : 'pick it', 'T');
+  }
+  function endHtml(title, line) {
+    return '<main class="end"><h1>' + esc(title) + '</h1>' + (line ? '<p>' + esc(line) + '</p>' : '') +
+      '<div class="pair"><button class="primary" data-act="home">Back to today<kbd>↵</kbd></button></div></main>';
+  }
+
+  function slotsHtml() {
+    var n = Math.max(LIMIT, P.length), many = P.length > LIMIT;
+    var html = '<div class="slots' + (many && !openPicks().length ? ' shelf' : '') + '">';
+    for (var i = 0; i < n; i++) {
+      var t = P[i], num = i + 1;
+      if (!t) {
+        html += '<button class="slot free" data-act="pick" aria-label="Slot ' + num + ' is free. Pick something for it.">' +
+          '<span class="face"><span class="num">' + num + '</span><span class="txt"><span class="lbl">Free</span></span></span></button>';
+        continue;
+      }
+      var who = esc(t.from.name) + (foreign(t) ? ' · ' + esc(RE.accountOf(t).short) : '');
+      var text = '<span class="w">' + who + '</span><span class="subj">' + esc(t.subject || '(no subject)') + '</span>';
+      if (t.status === 'done') {
+        if (many) {
+          html += '<div class="slot done spine" title="' + esc(t.from.name) + '" aria-label="' + num + ', done">' +
+            '<span class="num">' + num + '</span>' + TICK + '</div>';
+        } else {
+          html += '<div class="slot done' + (V.justDone === t.id ? ' settle' : '') + '"><span class="face"><span class="num">' + num + '</span>' +
+            '<span class="txt">' + text + '<span class="need">Done</span></span></span>' + TICK + '</div>';
+        }
+        continue;
+      }
+      var need = t.status === 'bucket' ? esc(RE.bucket(t.bucketId).name) : 'New';
+      if (t.due) { var d = dueWords(t.due); need += ' · <span class="' + d.tone + '">' + esc(d.text) + '</span>'; }
+      html += '<div class="slot filled' + (V.justPicked === t.id ? ' arrive' : '') + '">' +
+        '<button class="face" data-act="open-slot" data-id="' + esc(t.id) + '" aria-label="Open number ' + num + '">' +
+        '<span class="num">' + num + '</span><span class="txt">' + text + '<span class="need">' + need + '</span></span></button>' +
+        '<button class="handback" data-act="hand-back" data-id="' + esc(t.id) + '">Not today after all</button></div>';
+    }
+    return html + '</div>';
+  }
+
+  // ───────── views ─────────
+  var views = {};
+
+  views.home = function () {
+    var s = RE.summary(), open = openPicks();
+    var them = s.untriaged === 1 ? 'it' : 'them';
+    var newLine = s.untriaged
+      ? '<button class="quiet newline" data-act="sort">' + s.untriaged + ' new. Sort ' + them + (P.length ? '' : ' first') + '<kbd>S</kbd></button>'
+      : '';
+    if (!P.length) {
+      var filed = RE.filed().length;
+      if (!filed && !s.untriaged) {
+        return '<main class="day"><h1>All clear.</h1><p class="sub">' +
+          (RE.scope() === 'all' ? 'Nothing needs you.' : 'Nothing in ' + esc(RE.account().short) + ' needs you.') + '</p></main>';
+      }
+      if (!filed) {
+        return '<main class="day"><h1>Nothing to pick from yet.</h1><p class="sub">New mail comes first.</p>' +
+          '<div class="under"><button class="primary" data-act="sort">Sort ' +
+          (s.untriaged === 1 ? 'the new one' : 'the ' + s.untriaged + ' new') + '<kbd>↵</kbd></button></div></main>';
+      }
+      return '<main class="day"><h1>Pick up to three for today.</h1>' + slotsHtml() +
+        '<div class="under"><button class="primary" data-act="pick">Start picking<kbd>↵</kbd></button>' + newLine + '</div></main>';
+    }
+    var h1, under = '', carried = carriedDays();
+    if (carried > 0) {
+      h1 = 'Carried over from ' + (carried === 1 ? 'yesterday' : 'earlier') + '.';
+      under = '<div class="pair"><button class="ghost" data-act="keep-day">Keep them for today<kbd>K</kbd></button>' +
+        '<button class="ghost" data-act="new-day">Start a new day<kbd>N</kbd></button></div>';
+    } else if (!open.length) {
+      h1 = 'That is today.';
+      under = '<div class="pair"><button class="ghost" data-act="pick-more">Pick one more<kbd>P</kbd></button>' +
+        '<button class="ghost" data-act="stop">Stop here<kbd>↵</kbd></button></div>';
+    } else {
+      h1 = V.said && open.length === LIMIT ? V.said : P.length > LIMIT ? 'One more for today.' : cap(fmt.words(P.length)) + ' for today.';
+    }
+    return '<main class="day"><h1>' + esc(h1) + '</h1>' + slotsHtml() + '<div class="under">' + under + newLine + '</div></main>';
+  };
+
+  views.pick = function () {
+    var c = pickCurrent();
+    if (!c) {
+      var none = !V.queue.length;
+      return '<main class="end"><h1>' + (none ? 'Nothing stands out today.' : 'Those were the likely ones.') + '</h1>' +
+        '<p>' + (none ? 'Nothing is due, and nothing is waiting on a reply.' : 'Anything else can be picked from its bucket.') + '</p>' +
+        '<div class="pair"><button class="primary" data-act="home">Back to today<kbd>↵</kbd></button>' +
+        '<button class="ghost" data-act="buckets">Buckets<kbd>B</kbd></button></div></main>';
+    }
+    var free = freeSlots(), slot = P.length + 1;
+    var where = V.extra ? 'One more' : free === 1 ? 'One slot free' : cap(fmt.words(free)) + ' slots free';
+    return '<main class="flow">' + topHtml('That is enough', 'home', where) +
+      cardHtml(RE.thread(c.id), { bucket: true, due: true, why: c.why }) +
+      '<p class="ask">Is this one for today?</p><div class="tiles" style="--cols:2">' +
+      tile('go', 'pick-yes', 'Today', 'as number ' + fmt.words(slot), 'Y') +
+      tile('', 'pick-no', 'Not today', 'it stays where it is', 'N') + '</div></main>';
+  };
+
+  views.open = function () {
+    var t = RE.thread(V.threadId);
+    var num = P.map(function (x) { return x.id; }).indexOf(t.id) + 1;
+    var html = '<main class="flow">' + topHtml('Today', 'home', 'Number ' + fmt.words(num)) +
+      cardHtml(t, { bucket: true, due: true, tall: true });
+    if (V.step === 'when') return html + '<p class="ask">By when?</p>' + whenTiles() + '</main>';
+    return html + '<p class="ask">&nbsp;</p><div class="tiles" style="--cols:3">' +
+      tile('go', 'reply', 'Reply', V.drafts[t.id] ? 'draft kept' : '', 'R') +
+      tile('', 'done', 'Done', '', 'E') +
+      tile('', 'ask-when', 'Date', t.due ? dueWords(t.due).text : 'none yet', 'D') + '</div>' +
+      '<div class="minor"><button class="quiet" data-act="hand-back" data-id="' + esc(t.id) + '">Not today after all<kbd>N</kbd></button></div></main>';
+  };
+
+  views.buckets = function () {
+    var bs = RE.buckets(), s = RE.summary();
+    var n = bs.length + 1, cols = n <= 6 ? 3 : n <= 8 ? 4 : 5, rows = Math.ceil(n / cols);
+    var grid = bs.map(function (b, i) {
+      var note = b.overdue ? '<span class="late">' + b.overdue + ' carried over</span>' : b.dueToday ? b.dueToday + ' today' : '';
+      return '<button class="sq' + (b.count ? '' : ' none') + '" style="--h:' + b.hue + '" data-act="open-bucket" data-id="' + esc(b.id) + '">' +
+        (i < 9 ? '<span class="k">' + (i + 1) + '</span>' : '') + '<span class="name">' + esc(b.name) + '</span>' +
+        '<span class="n"><b>' + b.count + '</b>' + (note ? ' · ' + note : '') + '</span></button>';
+    }).join('');
+    grid += V.newBucket
+      ? '<div class="sq add"><input id="nb" placeholder="Name it" maxlength="18" autocomplete="off" aria-label="New bucket name"></div>'
+      : '<button class="sq add" data-act="new-bucket">New bucket</button>';
+    return '<main class="bk" style="--cols:' + cols + ';--rows:' + rows + '">' + topHtml('Today', 'home', '') +
+      '<div class="grid">' + grid + '</div>' +
+      '<div class="foot"><button class="quiet" data-act="waiting">' +
+      (s.waiting ? 'Waiting on ' + fmt.words(s.waiting) : 'Waiting on someone?') + '<kbd>W</kbd></button></div></main>';
+  };
+
+  views.walk = function () {
+    var b = RE.bucket(V.walk), list = walkList();
+    if (!list.length) {
+      return '<main class="end"><h1>' + esc(b.name) + ' is empty.</h1>' +
+        '<div class="pair"><button class="primary" data-act="buckets">Buckets<kbd>↵</kbd></button>' +
+        '<button class="ghost" data-act="home">Today<kbd>esc</kbd></button></div></main>';
+    }
+    V.idx = Math.min(V.idx, list.length - 1);
+    var t = list[V.idx];
+    var html = '<main class="flow">' + topHtml('Buckets', 'buckets', b.name + ' · ' + (V.idx + 1) + ' of ' + list.length) +
+      cardHtml(t, { due: true, picked: true });
+    if (V.step === 'move') html += '<p class="ask">Move it where?</p>' + bucketTiles();
+    else if (V.step === 'when') html += '<p class="ask">By when?</p>' + whenTiles();
+    else {
+      html += '<p class="ask">&nbsp;</p><div class="tiles" style="--cols:5">' +
+        tile('go', 'reply', 'Reply', V.drafts[t.id] ? 'draft kept' : '', 'R') +
+        tile('', 'done', 'Done', '', 'E') + tile('', 'ask-when', 'Date', '', 'D') + tile('', 'ask-move', 'Move', '', 'M') +
+        todayTile('walk-today', t, null) + '</div>';
+    }
+    return html + '<button class="nav prev" data-act="prev" aria-label="Previous"' + (V.idx === 0 ? ' disabled' : '') + '>←</button>' +
+      '<button class="nav next" data-act="next" aria-label="Next"' + (V.idx >= list.length - 1 ? ' disabled' : '') + '>→</button></main>';
+  };
+
+  views.sort = function () {
+    var t = sortThread();
+    if (!t) return endHtml('Sorted.', Object.keys(V.skipped).length ? 'The ones you skipped are still in new.' : 'Nothing new is left.');
+    var q = sortQueue();
+    var html = '<main class="flow">' + topHtml('Today', 'home', q.length === 1 ? 'Last one' : q.length + ' left') +
+      cardHtml(t, { why: waited.indexOf(sig(t)) !== -1 ? 'You were waiting on this' : null });
+    if (V.step === 'when') return html + '<p class="ask">' + esc(RE.bucket(V.pending).name) + '. By when?</p>' + whenTiles() + '</main>';
+    return html + '<p class="ask">Where does it go?</p>' + bucketTiles() +
+      '<div class="tiles low" style="--cols:2">' + todayTile('sort-today', t, todayBucket(t)) +
+      tile('', 'done', 'Done', 'nothing to do', 'E') + '</div>' +
+      '<div class="minor"><button class="quiet" data-act="skip">Skip<kbd>S</kbd></button>' +
+      '<button class="quiet" data-act="bin">Bin<kbd>⌫</kbd></button></div></main>';
+  };
+
+  views.reply = function () {
+    var t = RE.thread(V.threadId);
+    var enter = V.animate ? ' enter' : '';
+    if (V.step === 'write') {
+      return '<main class="flow">' + topHtml('Quick replies', 'back-quick', t.subject) +
+        '<article class="card' + enter + '"><div class="from"><span class="name">To ' + esc(t.from.name) + '</span></div>' +
+        '<textarea id="draft" placeholder="Write your reply" aria-label="Your reply"></textarea>' +
+        '<div class="sendrow"><button class="primary" data-act="send">Send<kbd>' + MOD + '↵</kbd></button></div></article></main>';
+    }
+    var quote = lead(t).body.replace(/\s+/g, ' ').trim().slice(0, 260);
+    return '<main class="flow">' + topHtml('Back', 'cancel-reply', t.subject) +
+      '<article class="card' + enter + '"><div class="from"><span class="name">Reply to ' + esc(t.from.name) + '</span></div>' +
+      (quote ? '<p class="quote">' + esc(quote) + '</p>' : '') +
+      '<div class="quick">' + RE.quickReplies(t.id).map(function (q, i) {
+        return '<button class="q" data-act="quick" data-i="' + i + '"><span class="k">' + (i + 1) + '</span>' +
+          '<span class="ql">' + esc(q.label) + '</span></button>';
+      }).join('') + '</div>' +
+      '<div class="preview" id="preview">' + PREVIEW_HINT + '</div></article>' +
+      '<div class="minor"><button class="ghost" data-act="write">Write my own<kbd>W</kbd></button></div></main>';
+  };
+
+  views.sent = function () {
+    var t = RE.thread(V.threadId);
+    var keep = t.pin !== null ? 'Keep it for today' : t.status === 'bucket' ? 'Keep in ' + RE.bucket(t.bucketId).name : 'Leave it in new';
+    var said = V.lastSent && V.lastSent.quick ? '<span class="said">“' + esc(V.lastSent.label) + '”</span> ' : '';
+    return '<main class="flow sentv"><div class="end"><h1>Sent.</h1><p>' + said + 'What now for this one?</p></div>' +
+      '<div class="tiles" style="--cols:3">' +
+      tile('go', 'sent-wait', 'Wait for ' + fmt.first(t.from.name), 'front and centre when they reply', 'W') +
+      tile('', 'sent-done', 'Done', 'nothing more to do', 'E') +
+      tile('', 'sent-keep', keep, '', 'K') + '</div></main>';
+  };
+
+  views.waiting = function () {
+    var ws = RE.waiting();
+    return '<main class="waitv">' + topHtml(V.waitBack === 'buckets' ? 'Buckets' : 'Today', 'leave-waiting', '') +
+      '<h1>' + (ws.length ? 'Waiting on' : 'Not waiting on anyone.') + '</h1>' +
+      '<div class="waits">' + ws.map(function (w) {
+        return '<div class="wait"><div><div class="wn">' + esc(w.who) + '</div>' +
+          (w.note ? '<div class="about">' + esc(w.note) + '</div>' : '') + '</div>' +
+          '<div class="since"><span>since ' + esc(fmt.when(w.createdAt)) +
+          (RE.scope() === 'all' ? ' · ' + esc(RE.accountOf(w).short) : '') + '</span>' +
+          '<button class="quiet stop" data-act="stop-wait" data-id="' + esc(w.id) + '">Stop</button></div></div>';
+      }).join('') + '</div>' +
+      '<form class="addwait" data-form="wait">' +
+        '<input class="big" id="who" placeholder="Who are you waiting on?" autocomplete="off" aria-label="Who are you waiting on?">' +
+        '<input id="note" placeholder="About what? (optional)" autocomplete="off" aria-label="About what?">' +
+        '<button class="primary" type="submit"' + (V.waitWho.trim() ? '' : ' disabled') + '>Put it in front of me when it arrives</button>' +
+      '</form></main>';
+  };
+
+  views.stop = function () {
+    return '<main class="end"><h1>Stopped for today.</h1><p>Everything else will keep.</p>' +
+      '<div class="pair"><button class="ghost" data-act="new-day">Start a new day<kbd>N</kbd></button></div>' +
+      '<button class="quiet" data-act="home">Back<kbd>esc</kbd></button></main>';
+  };
+
+  /** Can this arrival go straight into a slot? */
+  function canPickArrival(a) {
+    var t = a.thread;
+    return t.pin === null && freeSlots() > 0 && (t.status === 'inbox' || t.status === 'bucket');
+  }
+
+  function arrivalHtml(a) {
+    var t = a.thread, ld = lead(t);
+    var earlier = t.messages.filter(function (m) { return m !== ld; }).reverse();
+    var tiles = tile('go', 'arr-reply', 'Reply', '', 'R');
+    if (canPickArrival(a)) tiles += tile('on', 'arr-today', 'Today', 'as number ' + fmt.words(P.length + 1), 'T');
+    if (t.status === 'inbox') tiles += tile('', 'arr-sort', 'Sort it', 'pick a bucket', '↵');
+    else if (t.status === 'bucket') tiles += tile('', 'arr-sort', 'Open it', 'in ' + RE.bucket(t.bucketId).name, '↵');
+    tiles += tile('', 'arr-later', 'Got it', t.status === 'inbox' ? 'leave it in new' : '', 'esc');
+    return '<div class="arrival"><div class="in"><p class="eyebrow">You were waiting on this</p>' +
+      '<h1>' + esc(a.wait.who) + ' wrote back.</h1>' +
+      '<article class="card tall"><div class="from"><span class="name">' + esc(t.from.name) + '</span>' +
+        '<span class="when">' + esc(fmt.when(t.date)) + '</span></div>' +
+      '<h2' + (V.aopen ? '' : ' class="clamp"') + '>' + esc(t.subject || '(no subject)') + '</h2>' +
+      '<div class="body' + (V.aopen ? '' : ' clamped') + '">' + bodyHtml(ld) + '</div>' +
+      (V.aopen ? moreHtml(t, ld, earlier) : '') + toggleHtml('arr-toggle', V.aopen, earlier.length) + '</article>' +
+      '<p class="ask">&nbsp;</p><div class="tiles" style="--cols:' + (tiles.split('<button').length - 1) + '">' + tiles + '</div></div></div>';
+  }
+
+  function helpHtml() {
+    var groups = [
+      ['Today', [['↵', 'Start picking, or open the next one'], ['1 2 3', 'Open that one'], ['P', 'Pick another'],
+        ['S', 'Sort new mail'], ['B', 'Buckets'], ['W', 'Waiting on']]],
+      ['Picking', [['Y', 'Today'], ['N', 'Not today'], ['esc', 'That is enough']]],
+      ['One of the three', [['R', 'Reply'], ['E', 'Done'], ['D', 'Move its date'], ['N', 'Not today after all']]],
+      ['Sorting new mail', [['1 – 9', 'Into that bucket'], ['T', 'Today'], ['E', 'Done'], ['S', 'Skip'], ['⌫', 'Bin']]],
+      ['In a bucket', [['← →', 'Previous, next'], ['R E D', 'Reply, done, date'], ['M', 'Move'], ['T', 'Pick it for today']]],
+      ['Replying', [['1 2 3', 'Send that quick reply'], ['W', 'Write my own'], [MOD + '↵', 'Send'], ['W E K', 'Then: wait, done, keep']]],
+      ['Anywhere', [['space', 'Read all'], ['A', 'Accounts'], ['Z', 'Undo'], ['esc', 'Back'], ['?', 'These keys']]]
+    ];
+    return '<div class="help" data-act="close-help"><div class="box" role="dialog" aria-label="Keys"><h3>Keys</h3><div class="cols">' +
+      groups.map(function (g) {
+        return '<section><h4>' + g[0] + '</h4><dl>' + g[1].map(function (r) {
+          return '<dt><kbd>' + r[0] + '</kbd></dt><dd>' + r[1] + '</dd>';
+        }).join('') + '</dl></section>';
+      }).join('') + '</div></div></div>';
+  }
+
+  // ───────── render ─────────
+  /** Typed text and the caret live in the DOM between renders: copy them into V before it is rebuilt. */
+  function snap() {
+    var d = $('draft');
+    if (d && V.name === 'reply') { V.drafts[V.threadId] = d.value; V.dsel = [d.selectionStart, d.selectionEnd]; }
+    var w = $('who'), n = $('note');
+    if (w) { V.waitWho = w.value; V.waitNote = n.value; V.waitSel = [(V.waitFocus === 'note' ? n : w).selectionStart, (V.waitFocus === 'note' ? n : w).selectionEnd]; }
+    var nb = $('nb');
+    if (nb) V.nbText = nb.value;
+  }
+  function restoreFields() {
+    var d = $('draft');
+    if (d) {
+      d.value = V.drafts[V.threadId] || '';   // no draft yet is the normal case
+      d.focus();
+      var ds = V.dsel || [d.value.length, d.value.length];
+      d.setSelectionRange(ds[0], ds[1]);
+    }
+    var w = $('who');
+    if (w) {
+      var n = $('note');
+      w.value = V.waitWho; n.value = V.waitNote;
+      var f = V.waitFocus === 'note' ? n : w;
+      f.focus();
+      if (V.waitSel) f.setSelectionRange(V.waitSel[0], V.waitSel[1]);
+    }
+    var nb = $('nb');
+    if (nb) { nb.value = V.nbText; nb.focus(); }
+  }
+  /** Only the laid-out page knows whether a body is cut short: unclamp the short ones, name the long ones. */
+  function fit() {
+    [].forEach.call(document.querySelectorAll('.body.clamped'), function (b) {
+      // a line or two over is not worth hiding behind a button
+      var over = b.scrollHeight > b.clientHeight + 64;
+      if (!over) { b.classList.remove('clamped'); return; }
+      b.parentNode.querySelector('.more .lbl').textContent = 'Read all';
+    });
+  }
+  /** The view state has to make sense for the data: an undo or an arrival can pull the ground away. */
+  function settle() {
+    if (V.name === 'open') {
+      var t = RE.thread(V.threadId);
+      if (t.pin === null || t.status === 'done' || t.status === 'trash') setView('home');
+    }
+    if (V.name === 'pick' && !freeSlots()) setView('home');
+    if (V.name === 'stop' && (!P.length || openPicks().length)) setView('home');
+  }
+
+  var lastLayer = '';
+  function render() {
+    snap();
+    settle();
+    var acct = RE.account();
+    var line = undoLine();
+    UNDO = { html: line, cls: (V.note ? ' note' : '') + (line !== V.lastLine ? ' fresh' : ''), used: false };
+    V.lastLine = line;
+    var html = '<button class="who' + (acct.id === 'all' ? ' all' : '') + '" data-act="side" style="--h:' + acct.hue + '" title="Accounts (A)"><i></i><span>' + esc(acct.short) + '</span></button>' +
+      views[V.name]() + '<button class="keysbtn" data-act="help" title="Keys (?)" aria-label="Keys">?</button>';
+    if (UNDO.html && !UNDO.used) html += '<div class="undo' + UNDO.cls + '">' + UNDO.html + '</div>';
+    app.innerHTML = html;
+    if (V.animate) app.scrollTop = 0;
+    V.animate = false; V.justDone = null; V.justPicked = null;
+    if (V.name === 'sort') V.qIds = sortQueue().map(function (t) { return t.id; });
+
+    // The takeover is only rebuilt when it changes, so its entrance does not replay on every render.
+    var a = arrival();
+    var layerHtml = (a ? arrivalHtml(a) : '') + (V.help ? helpHtml() : '');
+    if (layerHtml !== lastLayer) { layer.innerHTML = layerHtml; lastLayer = layerHtml; }
+
+    side.innerHTML = '<div class="t">Accounts</div>' + [RE.allAccount()].concat(RE.accounts()).map(function (x) {
+      var needs = x.counts.untriaged + x.counts.arrived > 0;
+      return '<button class="acct' + (x.active ? ' on' : '') + (x.id === 'all' ? ' all' : '') + '" style="--h:' + x.hue + '" data-act="acct" data-id="' + esc(x.id) + '">' +
+        '<span class="av">' + esc(x.initials) + '</span><span class="at"><span class="l">' + esc(x.short) + '</span>' +
+        (x.id === 'all' ? '<span class="s">all accounts together</span>' : (x.short !== x.email ? '<span class="s">' + esc(x.email) + '</span>' : '')) +
+        '</span>' + (needs && !x.active ? '<span class="dot" title="Something new"></span>' : '') + '</button>';
+    }).join('') +
+      '<div class="t gap">Go to</div>' +
+      '<button class="sgo" data-act="home">Today</button>' +
+      '<button class="sgo" data-act="buckets">Buckets<kbd>B</kbd></button>' +
+      '<button class="sgo" data-act="waiting">Waiting on<kbd>W</kbd></button>' +
+      '<button class="sgo" data-act="help">Keys<kbd>?</kbd></button>';
+
+    fit();
+    restoreFields();
+  }
+
+  // ───────── actions ─────────
+  function startPick(extra) {
+    setView('pick', { extra: extra });
+    if (!freeSlots()) { setView('home'); say(fullMessage()); return; }
+    V.queue = candidates(); V.passed = {}; V.lastPass = null;
+    render();
+  }
+  function startSort(first) {
+    V.skipped = {}; V.lastSkip = null; V.first = first; V.cur = first;
+    setView('sort');
+  }
+  function startReply(threadId, back) {
+    V.returnTo = back; V.dsel = null;
+    go('reply', { threadId: threadId, step: V.drafts[threadId] ? 'write' : 'quick' });
+  }
+  function here() { return { name: V.name, walk: V.walk, idx: V.idx, threadId: V.threadId, step: 'act' }; }
+  function file(threadId, bucketId, due) {
+    leaveThen(function () {
+      if (V.first === threadId) V.first = null;
+      V.step = V.name === 'sort' ? 'pick' : 'act'; V.pending = null; V.open = false; V.animate = true;
+      RE.triage(threadId, bucketId, due);   // the change event re-renders
+    });
+  }
+  function applyWhen(t, date) {
+    if (V.pending) { file(t.id, V.pending, date); return; }
+    V.step = 'act';
+    RE.setDue(t.id, date);
+  }
+  /** Leave the after-send choice for wherever the reply was started. */
+  function leaveSent(finished) {
+    var r = V.returnTo, id = V.threadId;
+    if (r.name === 'open' && r.threadId === id && finished) setView('home', { justDone: id });
+    else setView(r.name, { walk: r.walk, idx: r.idx, threadId: r.threadId });
+  }
+
+  var actions = {
+    home: function () { V.skipped = {}; V.first = null; V.cur = null; go('home'); },
+    side: function () { toggleSide(true); },
+    acct: function (el) {
+      V.skipped = {}; V.first = null; V.cur = null; V.newBucket = false;
+      setView('home');
+      RE.setAccount(el.dataset.id);
+    },
+    help: function () { V.help = true; render(); },
+    'close-help': function () { V.help = false; render(); },
+    undo: function () {
+      if (V.name === 'pick' && V.lastPass) {
+        delete V.passed[V.lastPass]; delete V.declined[V.lastPass]; V.lastPass = null; V.animate = true; render();
+      } else if (V.name === 'sort' && V.lastSkip) {
+        delete V.skipped[V.lastSkip]; V.cur = V.lastSkip; V.lastSkip = null; V.animate = true; render();
+      } else if (RE.canUndo()) RE.undo();
+    },
+
+    // today
+    pick: function () { startPick(false); },
+    'pick-more': function () { startPick(true); },
+    'pick-yes': function () {
+      var t = current(); if (!t) return;
+      var fills = P.length + 1 === LIMIT && !V.extra;
+      var ends = freeSlots() === 1 || V.extra;
+      leaveThen(function () {
+        if (ends) setView('home', { said: fills ? 'That is three.' : null, justPicked: t.id });
+        else { V.open = false; V.animate = true; }
+        pickForToday(t);
+      });
+    },
+    'pick-no': function () {
+      var t = current(); if (!t) return;
+      leaveThen(function () {
+        V.passed[t.id] = true; V.declined[t.id] = true; V.lastPass = t.id; V.open = false; V.animate = true;
+        render();
+      });
+    },
+    'open-slot': function (el) {
+      var t = RE.thread(el.dataset.id);
+      setView('open', { threadId: t.id });
+      if (t.unread) RE.markRead(t.id); else render();
+    },
+    'hand-back': function (el) {
+      if (V.name === 'open') setView('home');
+      RE.unpin(el.dataset.id);
+    },
+    stop: function () { go('stop'); },
+    'keep-day': function () { RE.store.set(DAY_KEY, RE.today()); render(); },
+    'new-day': function () {
+      // RE.clearPins() clears one account's picks; the day spans all of them, so hand each one back in one step.
+      var ids = P.map(function (t) { return t.id; });
+      V.declined = {};
+      setView('home');
+      RE.batch('Started a new day', function () { ids.forEach(function (id) { RE.unpin(id); }); });
+    },
+
+    // buckets
+    buckets: function () { V.newBucket = false; go('buckets'); },
+    'open-bucket': function (el) { go('walk', { walk: el.dataset.id, idx: 0 }); },
+    'new-bucket': function () { V.newBucket = true; V.nbText = ''; render(); },
+    waiting: function () { go('waiting', { waitBack: V.name === 'buckets' ? 'buckets' : 'home' }); },
+    'leave-waiting': function () { V.waitWho = ''; V.waitNote = ''; V.waitFocus = 'who'; V.waitSel = null; go(V.waitBack); },
+    'stop-wait': function (el) { RE.removeWaiting(el.dataset.id); },
+    prev: function () { if (V.idx > 0) { V.idx--; V.open = false; V.step = 'act'; V.animate = true; render(); } },
+    next: function () { if (V.idx < walkList().length - 1) { V.idx++; V.open = false; V.step = 'act'; V.animate = true; render(); } },
+    'ask-when': function () { V.pending = null; V.step = 'when'; render(); },
+    'ask-move': function () { V.step = 'move'; render(); },
+    'walk-today': function () {
+      var t = current(); if (!t) return;
+      if (t.pin !== null) RE.unpin(t.id);
+      else if (!freeSlots()) say(fullMessage());
+      else RE.pin(t.id);
+    },
+
+    // one email
+    'toggle-open': function () {
+      var t = current(); if (!t) return;
+      V.open = !V.open;
+      if (!V.open) app.scrollTop = 0;
+      if (V.open && t.unread) RE.markRead(t.id); else render();
+    },
+    done: function () {
+      var t = current(); if (!t) return;
+      leaveThen(function () {
+        if (V.name === 'open') setView('home', { justDone: t.id });
+        else { V.open = false; V.animate = true; }
+        RE.done(t.id);
+      });
+    },
+
+    // sorting new mail
+    sort: function () { startSort(null); render(); },
+    'pick-bucket': function (el) {
+      var t = current(); if (!t) return;
+      var id = el.dataset.id;
+      if (V.name === 'walk') {            // a move keeps its date
+        if (id === t.bucketId) { V.step = 'act'; render(); return; }
+        file(t.id, id, t.due);
+      } else if (asksDate(id)) { V.pending = id; V.step = 'when'; render(); }
+      else file(t.id, id, null);
+    },
+    'pick-when': function (el) {
+      var t = current(); if (!t) return;
+      applyWhen(t, el.dataset.date || null);
+    },
+    'pick-date': function () {
+      datePick.value = ''; datePick.min = RE.today();
+      if (datePick.showPicker) datePick.showPicker(); else datePick.click();
+    },
+    'sort-today': function () {
+      var t = current(); if (!t) return;
+      if (!freeSlots()) { say(fullMessage()); return; }
+      leaveThen(function () {
+        if (V.first === t.id) V.first = null;
+        V.open = false; V.animate = true;
+        pickForToday(t);
+      });
+    },
+    bin: function () {
+      var t = current(); if (!t) return;
+      leaveThen(function () { V.open = false; V.animate = true; RE.trash(t.id); });
+    },
+    skip: function () {
+      var t = current(); if (!t) return;
+      leaveThen(function () { V.skipped[t.id] = true; V.lastSkip = t.id; V.cur = null; V.open = false; V.animate = true; render(); });
+    },
+
+    // reply
+    reply: function () { var t = current(); if (t) startReply(t.id, here()); },
+    'cancel-reply': function () {
+      var r = V.returnTo;
+      go(r.name, { walk: r.walk, idx: r.idx, threadId: r.threadId });
+    },
+    quick: function (el) {
+      var q = RE.quickReplies(V.threadId)[+el.dataset.i];
+      V.lastSent = { id: V.threadId, quick: true, label: q.label, text: q.text };
+      setView('sent');
+      RE.reply(V.threadId, q.text);
+    },
+    write: function () { V.step = 'write'; V.dsel = null; V.animate = true; render(); },
+    'back-quick': function () {
+      snap();
+      if (!V.drafts[V.threadId].trim()) delete V.drafts[V.threadId];
+      V.step = 'quick'; V.animate = true; render();
+    },
+    send: function () {
+      snap();
+      var text = V.drafts[V.threadId].trim();
+      if (!text) return;
+      delete V.drafts[V.threadId];
+      V.lastSent = { id: V.threadId, quick: false, label: null, text: text };
+      setView('sent');
+      RE.reply(V.threadId, text);
+    },
+    'sent-wait': function () {
+      var id = V.threadId, who = fmt.first(RE.thread(id).from.name);
+      leaveSent(true);
+      RE.batch('Waiting on ' + who, function () { RE.waitOnThread(id); RE.done(id); });
+    },
+    'sent-done': function () { var id = V.threadId; leaveSent(true); RE.done(id); },
+    'sent-keep': function () { leaveSent(false); render(); },
+
+    // arrival
+    'arr-toggle': function () {
+      var a = arrival(); if (!a) return;
+      V.aopen = !V.aopen;
+      if (V.aopen && a.thread.unread) RE.markRead(a.thread.id); else render();
+    },
+    'arr-reply': function () {
+      var a = arrival(); if (!a) return;
+      V.returnTo = here(); V.dsel = null;
+      setView('reply', { threadId: a.thread.id, step: V.drafts[a.thread.id] ? 'write' : 'quick' });
+      RE.ackArrival(a.wait.id);
+    },
+    'arr-today': function () {
+      var a = arrival(); if (!a) return;
+      if (a.thread.pin !== null) return;
+      if (!canPickArrival(a)) { say(fullMessage()); return; }
+      var fills = P.length + 1 === LIMIT;
+      setView('home', { said: fills ? 'That is three.' : null, justPicked: a.thread.id });
+      pickForToday(a.thread, function () { RE.ackArrival(a.wait.id); });
+    },
+    'arr-sort': function () {
+      var a = arrival(); if (!a) return;
+      var t = a.thread;
+      if (t.status === 'bucket') {
+        setView('walk', { walk: t.bucketId, idx: RE.inBucket(t.bucketId).map(function (x) { return x.id; }).indexOf(t.id) });
+      } else if (t.status === 'inbox') startSort(t.id);
+      RE.ackArrival(a.wait.id);
+    },
+    'arr-later': function () { var a = arrival(); if (a) RE.ackArrival(a.wait.id); }
+  };
+
+  document.addEventListener('click', function (e) {
+    if (busy || !e.target.closest) return;
+    var el = e.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    var inSide = side.contains(el);
+    actions[el.dataset.act](el);
+    if (inSide) toggleSide(false);
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'draft') V.drafts[V.threadId] = e.target.value;
+    if (e.target.id === 'who') {
+      V.waitWho = e.target.value;
+      e.target.form.querySelector('.primary').disabled = !V.waitWho.trim();
+    }
+    if (e.target.id === 'note') V.waitNote = e.target.value;
+    if (e.target.id === 'nb') V.nbText = e.target.value;
+  });
+  document.addEventListener('focusin', function (e) {
+    if (e.target.id === 'who' || e.target.id === 'note') V.waitFocus = e.target.id;
+    if (e.target.classList && e.target.classList.contains('q')) showPreview(e.target);
+  });
+  document.addEventListener('focusout', function (e) {
+    if (e.target.id === 'nb' && V.newBucket) setTimeout(function () { if (V.newBucket && document.activeElement !== $('nb')) { V.newBucket = false; render(); } }, 0);
+    if (e.target.classList && e.target.classList.contains('q')) showPreview(null);
+  });
+  document.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (e.target.dataset.form === 'wait' && V.waitWho.trim()) {
+      var who = V.waitWho.trim(), note = V.waitNote.trim();
+      $('who').value = ''; $('note').value = '';
+      V.waitWho = ''; V.waitNote = ''; V.waitFocus = 'who'; V.waitSel = null;
+      RE.addWaiting({ who: who, note: note });
+    }
+  });
+  // Keys inside the fields (RE.keys stays out of fields, apart from Escape).
+  document.addEventListener('keydown', function (e) {
+    if (e.target.id === 'nb') {
+      var name = e.target.value.trim();
+      if (e.key === 'Enter' && name) { V.newBucket = false; V.nbText = ''; RE.addBucket(name); }
+      else if (e.key === 'Escape') { V.newBucket = false; render(); }
+      e.stopPropagation();
+    }
+    if (e.target.id === 'draft' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); actions.send(); }
+  }, true);
+  datePick.addEventListener('change', function () {
+    var t = current();
+    datePick.blur();
+    if (!t || !datePick.value || V.step !== 'when') return;
+    applyWhen(t, datePick.value);
+  });
+
+  // The whole message of a quick reply shows while it is hovered or focused.
+  function showPreview(el) {
+    var pv = $('preview');
+    if (!pv) return;
+    if (!el) { pv.textContent = PREVIEW_HINT; pv.classList.remove('on'); return; }
+    pv.innerHTML = RE.bodyHtml(RE.quickReplies(V.threadId)[+el.dataset.i].text);
+    pv.classList.add('on');
+  }
+  document.addEventListener('mouseover', function (e) {
+    var q = e.target.closest && e.target.closest('.q');
+    if (q) showPreview(q);
+  });
+  document.addEventListener('mouseout', function (e) {
+    var q = e.target.closest && e.target.closest('.q');
+    if (!q || q.contains(e.relatedTarget)) return;
+    var f = document.activeElement;
+    showPreview(f && f.classList.contains('q') ? f : null);
+  });
+
+  // ───────── sidebar: appears when you reach for the left edge ─────────
+  var sideTimer = null;
+  function toggleSide(open) {
+    clearTimeout(sideTimer);
+    side.classList.toggle('open', open === undefined ? !side.classList.contains('open') : open);
+  }
+  $('edge').addEventListener('mouseenter', function () { toggleSide(true); });
+  side.addEventListener('mouseenter', function () { clearTimeout(sideTimer); });
+  side.addEventListener('mouseleave', function () { sideTimer = setTimeout(function () { toggleSide(false); }, 280); });
+  document.addEventListener('pointerdown', function (e) {
+    if (side.classList.contains('open') && !side.contains(e.target) && !e.target.closest('.who')) toggleSide(false);
+  });
+
+  // ───────── keyboard ─────────
+  function homeKeys(k) {
+    var s = RE.summary(), open = openPicks(), carried = carriedDays() > 0;
+    if (k === 'b') { actions.buckets(); return true; }
+    if (k === 'w') { actions.waiting(); return true; }
+    if (k === 's' && s.untriaged) { actions.sort(); return true; }
+    var n = +k;
+    if (k.length === 1 && n >= 1 && n <= Math.max(LIMIT, P.length)) {
+      var t = P[n - 1];
+      if (t && t.status !== 'done') actions['open-slot']({ dataset: { id: t.id } });
+      else if (!t && RE.filed().length) actions.pick();
+      return true;
+    }
+    if (!P.length) {
+      if (k === 'Enter' || k === 'p') {
+        if (RE.filed().length) actions.pick(); else if (s.untriaged) actions.sort(); else return;
+        return true;
+      }
+      return;
+    }
+    if (carried && k === 'k') { actions['keep-day'](); return true; }
+    if (carried && k === 'n') { actions['new-day'](); return true; }
+    if (k === 'Enter') {
+      if (open.length) actions['open-slot']({ dataset: { id: open[0].id } });
+      else if (!carried) actions.stop();
+      return true;
+    }
+    if (k === 'p') { if (open.length) actions.pick(); else actions['pick-more'](); return true; }
+  }
+  function whenKeys(k) {
+    if (k === 'Escape') { V.step = V.name === 'sort' ? 'pick' : 'act'; V.pending = null; render(); return true; }
+    if (k === 'Enter') { actions['pick-when']({ dataset: { date: '' } }); return true; }
+    if (k === 'p') { actions['pick-date'](); return true; }
+    var choice = fmt.dueChoices()[+k - 1];   // the digits, never first letters: Today and Tomorrow share one
+    if (choice) { actions['pick-when']({ dataset: { date: choice.date } }); return true; }
+  }
+
+  RE.keys(function (key, e) {
+    if (busy) return true;
+    var k = key.length === 1 ? key.toLowerCase() : key;
+    if (V.help) { V.help = false; render(); return true; }
+    if (isField(e.target) && e.target !== datePick) {   // only Escape gets this far from a field
+      if (V.name === 'reply') actions[V.step === 'write' ? 'back-quick' : 'cancel-reply']();
+      else if (V.name === 'waiting') actions['leave-waiting']();
+      return true;
+    }
+    if (k === '?') { V.help = true; render(); return true; }
+    if (k === 'a') { toggleSide(); return true; }
+    if (side.classList.contains('open')) {
+      if (k === 'Escape') { toggleSide(false); return true; }
+      var list = [RE.allAccount()].concat(RE.accounts());
+      var an = +k;
+      if (k.length === 1 && an >= 1 && an <= list.length) { actions.acct({ dataset: { id: list[an - 1].id } }); toggleSide(false); return true; }
+      return;
+    }
+    if (k === 'z') { actions.undo(); return true; }
+
+    var a = arrival();
+    if (a) {
+      if (k === 'r') actions['arr-reply']();
+      else if (k === 't') actions['arr-today']();
+      else if (k === 'Enter') actions['arr-sort']();
+      else if (k === 'Escape') actions['arr-later']();
+      else if (k === ' ') actions['arr-toggle']();
+      else return;
+      return true;
+    }
+
+    var bs = RE.buckets();
+    var num = +k;
+    var isBucket = k.length === 1 && num >= 1 && num <= bs.length;
+
+    if (V.name === 'home') return homeKeys(k);
+    if (V.name === 'stop') {
+      if (k === 'n') { actions['new-day'](); return true; }
+      if (k === 'Escape') { actions.home(); return true; }
+      return;
+    }
+    if (V.name === 'reply') {
+      if (V.step === 'write') {           // the caret wandered off: Escape steps back, anything else returns it
+        if (k === 'Escape') { actions['back-quick'](); return true; }
+        $('draft').focus();
+        return;
+      }
+      if (k === 'Escape') { actions['cancel-reply'](); return true; }
+      if (k === 'w') { actions.write(); return true; }
+      if (k === '1' || k === '2' || k === '3') { actions.quick({ dataset: { i: num - 1 } }); return true; }
+      return;
+    }
+    if (V.name === 'sent') {
+      if (k === 'w') actions['sent-wait'](); else if (k === 'e') actions['sent-done'](); else if (k === 'k' || k === 'Escape') actions['sent-keep'](); else return;
+      return true;
+    }
+    if (V.name === 'waiting') { if (k === 'Escape') { actions['leave-waiting'](); return true; } return; }
+    if (V.name === 'buckets') {
+      if (k === 'Escape') { actions.home(); return true; }
+      if (isBucket) { actions['open-bucket']({ dataset: { id: bs[num - 1].id } }); return true; }
+      if (k === 'w') { actions.waiting(); return true; }
+      if (k === 'n') { actions['new-bucket'](); return true; }
+      return;
+    }
+
+    // pick, open, walk and sort: one email on screen
+    if (!current()) {
+      if (k === 'b' && V.name === 'pick') { actions.buckets(); return true; }
+      if (k === 'Enter' && V.name === 'walk') { actions.buckets(); return true; }
+      if (k === 'Enter' || k === 'Escape') { actions.home(); return true; }
+      return;
+    }
+    if (k === ' ') { actions['toggle-open'](); return true; }
+    if (V.step === 'when') return whenKeys(k);
+    if (V.step === 'move') {
+      if (k === 'Escape') { V.step = 'act'; render(); return true; }
+      if (isBucket) { actions['pick-bucket']({ dataset: { id: bs[num - 1].id } }); return true; }
+      return;
+    }
+    if (V.name === 'pick') {
+      if (k === 'y' || k === 'Enter') actions['pick-yes'](); else if (k === 'n') actions['pick-no'](); else if (k === 'Escape') actions.home(); else return;
+      return true;
+    }
+    if (k === 'e') { actions.done(); return true; }
+    if (V.name === 'sort') {
+      if (k === 'Escape') { actions.home(); return true; }
+      if (isBucket) { actions['pick-bucket']({ dataset: { id: bs[num - 1].id } }); return true; }
+      if (k === 't') { actions['sort-today'](); return true; }
+      if (k === 's') { actions.skip(); return true; }
+      if (k === 'Backspace' || k === 'Delete') { actions.bin(); return true; }
+      return;
+    }
+    if (k === 'r') { actions.reply(); return true; }
+    if (k === 'd') { actions['ask-when'](); return true; }
+    if (V.name === 'open') {
+      if (k === 'Escape') { actions.home(); return true; }
+      if (k === 'n') { actions['hand-back']({ dataset: { id: V.threadId } }); return true; }
+      return;
+    }
+    // walk
+    if (k === 'Escape') { actions.buckets(); return true; }
+    if (k === 'm') { actions['ask-move'](); return true; }
+    if (k === 't') { actions['walk-today'](); return true; }
+    if (k === 'ArrowRight' || k === 'j') { actions.next(); return true; }
+    if (k === 'ArrowLeft' || k === 'k') { actions.prev(); return true; }
+  });
+
+  window.addEventListener('resize', render);
+  document.fonts.ready.then(render);   // the web font changes which bodies are cut short
+
+  var undoFade = null;
+  RE.on(function (evt) {
+    if (muted) return;
+    sync();
+    if (evt.type === 'arrival') V.aopen = false;
+    if (evt.type === 'change' && evt.label) {
+      V.actedAt = Date.now(); V.lastPass = null; V.lastSkip = null; V.note = null;
+      clearTimeout(undoFade);
+      undoFade = setTimeout(render, 6100);
+    }
+    if (evt.type === 'undo') {
+      V.said = null;
+      if (V.name === 'sort') {
+        // whatever came back into the pile goes back under the cursor
+        var back = sortQueue().filter(function (t) { return V.qIds.indexOf(t.id) === -1; });
+        if (back.length) { V.cur = back[0].id; V.step = 'pick'; V.pending = null; V.open = false; V.animate = true; }
+      } else if (V.name === 'pick') {
+        V.open = false; V.animate = true;
+      } else if (V.name === 'sent' && evt.label === 'Reply sent') {
+        // the reply was taken back: return to it, with anything written put back in the composer
+        if (!V.lastSent.quick) V.drafts[V.threadId] = V.lastSent.text;
+        var r = V.returnTo;
+        setView('reply', { step: V.lastSent.quick ? 'quick' : 'write', dsel: null });
+        V.returnTo = r;
+      }
+    }
+    render();
+  });
+
+  sync();
+  render();
+})();
+</script>
+</body>
+</html>

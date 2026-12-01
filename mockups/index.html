@@ -1,0 +1,269 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- page -->
+<title>Reemail Mockups</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Atkinson+Hyperlegible+Next:wght@400;700&family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,400..600&family=Geist+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Outfit:wght@400;500;600&family=Sora:wght@600;700;800&family=Space+Grotesk:wght@400;500;600&display=swap">
+<style>
+  /* Layout: round two is the page (a 4 by 2 board: seven doors and one quiet note).
+     Round one sits underneath as a row of small tiles, for comparison. Nothing else on the page. */
+  :root {
+    --ground: #eeeef1;
+    --ink: #1b1c22;
+    --soft: #5d5f6b;
+    --faint: #8c8e99;
+    --rule: #d9dae0;
+    --note: #f7f7f9;
+    --focus: #2f55d4;
+    --ui: 'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #131419; --ink: #ecedf2; --soft: #a4a6b3; --faint: #777986; --rule: #2a2c35; --note: #1b1c23; --focus: #8ea6ff;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #131419; --ink: #ecedf2; --soft: #a4a6b3; --faint: #777986; --rule: #2a2c35; --note: #1b1c23; --focus: #8ea6ff;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--ground); color: var(--ink);
+    font: 400 16px/1.5 var(--ui); -webkit-font-smoothing: antialiased;
+    padding-block: clamp(28px, 6vh, 72px);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: clamp(24px, 4vh, 44px); }
+
+  header { display: flex; flex-direction: column; gap: 10px; max-width: 48rem; }
+  .mark { font: 500 13px/1 var(--mono); letter-spacing: .04em; color: var(--faint); }
+  h1 { font: 600 clamp(30px, 4.6vw, 52px)/1.04 var(--ui); letter-spacing: -.025em; margin: 0; text-wrap: balance; }
+  .rule { font-size: clamp(16px, 1.5vw, 19px); color: var(--soft); margin: 0; text-wrap: pretty; }
+
+  .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .door, .note {
+    position: relative; aspect-ratio: 1; max-width: 100%; min-width: 0;
+    border-radius: 18px; padding: clamp(16px, 1.6vw, 22px);
+    display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
+  }
+  .door { color: var(--fg); background: var(--bg); text-decoration: none; transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+  .door:hover, .door:focus-visible { transform: translateY(-4px); }
+  .door:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  .door .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .door .key { font: 500 12px/1 var(--mono); opacity: .55; padding-top: 4px; }
+  .door svg { width: 46%; height: auto; flex: none; overflow: visible; }
+  .door .name { font-size: clamp(26px, 2.7vw, 38px); line-height: 1; margin: 0; }
+  .door .from { margin: 0 0 6px; font: 500 11.5px/1.2 var(--mono); letter-spacing: .02em; opacity: .55; }
+  .door .line { margin: 8px 0 0; font-size: 15px; line-height: 1.35; opacity: .82; text-wrap: balance; }
+  .door .how {
+    margin: 0; font-size: 13.5px; line-height: 1.4; opacity: 0; max-height: 0;
+    transition: opacity .2s, max-height .25s, margin .25s; text-wrap: pretty;
+  }
+  .door:hover .how, .door:focus-visible .how { opacity: .78; max-height: 6em; margin-top: 8px; }
+
+  /* Each door wears its own mockup's colours and type. These are fixed looks, not theme colours. */
+  .quiet   { --bg: #f4efe6; --fg: #27231d; }
+  .quiet .name { font: 500 clamp(28px, 2.9vw, 42px)/1 'Newsreader', Georgia, serif; letter-spacing: -.015em; }
+  .plain   { --bg: #f1f1f4; --fg: #1d1d1f; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+  .plain .name, .plain .line, .plain .how { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif; }
+  .plain .name { font-weight: 600; letter-spacing: -.02em; }
+  .ink     { --bg: #ebebeb; --fg: #111111; box-shadow: inset 0 0 0 1.5px #111; border-radius: 0; }
+  .ink.door:hover, .ink.door:focus-visible { transform: none; } /* Ink has no motion at all */
+  .ink .name, .ink .line, .ink .how { font-family: 'Atkinson Hyperlegible Next', Verdana, sans-serif; }
+  .ink .name { font-weight: 700; letter-spacing: -.02em; }
+  .bundles { --bg: #e5e5e0; --fg: #22262b; }
+  .bundles .name { font: 500 clamp(28px, 2.9vw, 40px)/1 'Fraunces', Georgia, serif; letter-spacing: -.02em; }
+  .three   { --bg: #f1f1ea; --fg: #1b2420; }
+  .three .name { font: 500 clamp(28px, 2.9vw, 40px)/1 'Fraunces', Georgia, serif; letter-spacing: -.02em; color: #1f4b3e; }
+  .prose   { --bg: #f5f4ee; --fg: #1b1a17; }
+  .prose .name { font: 400 clamp(34px, 3.5vw, 50px)/.95 'Instrument Serif', Georgia, serif; letter-spacing: -.01em; }
+  .prose .line { font: 400 19px/1.25 'Instrument Serif', Georgia, serif; }
+  .prose .line em { background: #f5dd6b; padding: 0 .1em; }
+  .prompt  { --bg: #0f1113; --fg: #e9e6de; }
+  .prompt .name, .prompt .line, .prompt .how { font-family: 'Geist Mono', ui-monospace, Menlo, monospace; }
+  .prompt .name { font-weight: 400; letter-spacing: -.03em; }
+  .prompt .name::before { content: '> '; color: #ffa057; }
+  .prompt .line, .prompt .how { font-size: 13px; }
+
+  .note { background: var(--note); box-shadow: inset 0 0 0 1px var(--rule); color: var(--soft); font-size: 13.5px; line-height: 1.42; justify-content: flex-start; gap: 10px; aspect-ratio: auto; }
+  .note h2 { font: 600 13px/1 var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 0; }
+  .note p { margin: 0; text-wrap: pretty; }
+  .note b { color: var(--ink); font-weight: 600; }
+  .note button {
+    font: 600 14px/1 var(--ui); color: var(--ink); background: none; border: 1px solid var(--rule);
+    border-radius: 999px; padding: 9px 14px; cursor: pointer; align-self: flex-start;
+  }
+  .note button:hover { border-color: var(--faint); }
+  .note button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  /* Round one: small tiles, same colours as their full doors used to have. */
+  .earlier { display: flex; flex-direction: column; gap: 12px; }
+  .earlier h2 { font: 600 13px/1 var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 0; }
+  .earlier p { margin: 0; color: var(--soft); font-size: 14.5px; }
+  .row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+  .tile {
+    display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; min-width: 0; aspect-ratio: 5 / 4;
+    padding: 12px 14px; border-radius: 12px; color: var(--fg); background: var(--bg); text-decoration: none;
+    transition: transform .2s cubic-bezier(.2,.8,.2,1);
+  }
+  .tile:hover, .tile:focus-visible { transform: translateY(-3px); }
+  .tile:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  .tile .name { font-size: 19px; line-height: 1; margin: 0; }
+  .tile .line { font-size: 12.5px; line-height: 1.3; opacity: .78; margin: 0; }
+  .tile .tag { margin-bottom: auto; font: 500 11px/1 var(--mono); letter-spacing: .03em; opacity: .6; }
+  .focus   { --bg: #f4efe6; --fg: #27231d; }
+  .focus .name { font: 500 21px/1 'Newsreader', Georgia, serif; letter-spacing: -.015em; }
+  .compass { --bg: #0e1118; --fg: #f0ece2; }
+  .compass .name { font-family: 'Space Grotesk', var(--ui); font-weight: 500; letter-spacing: -.02em; }
+  .rooms   { --bg: #a07fdc; --fg: #170c33; }
+  .rooms .name { font: 900 21px/.92 'Archivo', var(--ui); font-stretch: 88%; letter-spacing: -.035em; }
+  .ritual  { --bg: linear-gradient(160deg, #fdebd9, #ead9ee 62%, #dfe3f6); --fg: #3b3350; }
+  .ritual .name { font-weight: 600; letter-spacing: -.02em; }
+  .mono    { --bg: #f7f5ef; --fg: #15161a; box-shadow: inset 0 0 0 1px #a9a595; border-radius: 0; }
+  .mono .name { font: 500 18px/1 var(--mono); letter-spacing: -.02em; }
+  .mono .line { font-family: var(--mono); font-size: 11.5px; }
+  .console { --bg: radial-gradient(120% 90% at 70% 0%, #33395c, #15161d 62%); --fg: #eef0ff; box-shadow: 0 0 0 1px #4a5285 inset; }
+  .console .name { font-family: 'Outfit', var(--ui); font-weight: 500; letter-spacing: -.01em; }
+  .horizon { --bg: linear-gradient(#63aeea 0 58%, #5a3a2e 58%); --fg: #fff; }
+  .horizon .name { font-family: 'Sora', var(--ui); font-weight: 700; letter-spacing: -.03em; }
+
+  @media (max-width: 1000px) {
+    .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  @media (max-width: 520px) {
+    .board { grid-template-columns: minmax(0, 1fr); }
+    .door { aspect-ratio: auto; min-height: 230px; gap: 22px; }
+    .door svg { width: 30%; }
+    .door .how { opacity: .78; max-height: none; margin-top: 8px; }
+    .row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (hover: none) { .door .how { opacity: .78; max-height: none; margin-top: 8px; } }
+  @media (prefers-reduced-motion: reduce) { .door, .door .how, .tile { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="mark">reemail · round two</span>
+    <h1>Focus and Mono, seven ways.</h1>
+    <p class="rule">Spinoffs of the two you liked, from the most conservative to the boldest. Each one adds a different idea. Same rule as before: nothing is on screen unless you need it right now.</p>
+  </header>
+
+  <main class="board">
+    <a class="door quiet" href="8-quiet/index.html" data-key="1">
+      <div class="top">
+        <svg viewBox="0 0 100 70" aria-hidden="true" fill="currentColor"><rect x="16" y="2" width="68" height="44" rx="6" opacity=".85"/><rect x="0" y="62" width="9" height="5" rx="1" opacity=".55"/><rect x="12" y="62" width="16" height="5" rx="1" opacity=".3"/><rect x="32" y="62" width="12" height="5" rx="1" opacity=".3"/><rect x="48" y="62" width="14" height="5" rx="1" opacity=".3"/><rect x="88" y="62" width="12" height="5" rx="1" opacity=".3"/></svg>
+        <span class="key">1</span>
+      </div>
+      <div><p class="from">Focus + Mono</p><h2 class="name">Quiet</h2><p class="line">The two you liked, merged.</p><p class="how">Serif for reading, one mono line for keys. Enter takes the suggested bucket. ⌘K finds anything. Light and dark.</p></div>
+    </a>
+
+    <a class="door plain" href="9-plain/index.html" data-key="2">
+      <div class="top">
+        <svg viewBox="0 0 100 70" aria-hidden="true"><rect x="0" y="0" width="100" height="70" rx="7" fill="#fff" stroke="rgba(0,0,0,.12)"/><circle cx="8" cy="7" r="2.2" fill="#ff5f57"/><circle cx="15" cy="7" r="2.2" fill="#febc2e"/><circle cx="22" cy="7" r="2.2" fill="#28c840"/><line x1="0" y1="14" x2="100" y2="14" stroke="rgba(0,0,0,.08)"/><rect x="24" y="22" width="52" height="26" rx="4" fill="#1d1d1f" opacity=".1"/><rect x="38" y="55" width="24" height="7" rx="3.5" fill="#007aff"/></svg>
+        <span class="key">2</span>
+      </div>
+      <div><p class="from">Focus</p><h2 class="name">Plain</h2><p class="line">Focus as a native Mac app.</p><p class="how">Every action is a labelled button, so no keys to learn. Later snoozes mail until you want it back.</p></div>
+    </a>
+
+    <a class="door ink" href="10-ink/index.html" data-key="3">
+      <div class="top">
+        <svg viewBox="0 0 100 70" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2"><defs><pattern id="g-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#111" stroke-width="1"/></pattern><pattern id="g-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".9" fill="#111" stroke="none"/></pattern><pattern id="g-grid" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M6 0H0V6" stroke="#111" stroke-width=".8"/></pattern></defs><rect x="1" y="16" width="30" height="40" fill="url(#g-hatch)"/><rect x="35" y="16" width="30" height="40" fill="url(#g-dots)"/><rect x="69" y="16" width="30" height="40" fill="url(#g-grid)"/><path d="M1 68h99"/></svg>
+        <span class="key">3</span>
+      </div>
+      <div><p class="from">Mono</p><h2 class="name">Ink</h2><p class="line">Mono on an e-reader.</p><p class="how">Two inks, no motion, no scrolling: long mail turns like pages. Bigger text and night mode on one key.</p></div>
+    </a>
+
+    <a class="door bundles" href="11-bundles/index.html" data-key="4">
+      <div class="top">
+        <svg viewBox="0 0 100 70" aria-hidden="true" fill="currentColor"><rect x="30" y="18" width="52" height="44" rx="4" opacity=".14"/><rect x="26" y="14" width="52" height="44" rx="4" opacity=".22"/><rect x="22" y="10" width="52" height="44" rx="4" opacity=".32"/><rect x="18" y="6" width="52" height="44" rx="4" fill="#fbfbf8" stroke="currentColor" stroke-opacity=".25"/><text x="44" y="36" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="20" fill="currentColor">4</text></svg>
+        <span class="key">4</span>
+      </div>
+      <div><p class="from">Focus</p><h2 class="name">Bundles</h2><p class="line">Twenty emails, five decisions.</p><p class="how">Newsletters and receipts come as stacks, one decision each. Then one card per person. "Always" for next time.</p></div>
+    </a>
+
+    <a class="door three" href="12-three/index.html" data-key="5">
+      <div class="top">
+        <svg viewBox="0 0 100 70" aria-hidden="true"><rect x="0" y="4" width="30" height="62" rx="5" fill="#fdfdfa" stroke="#1f4b3e" stroke-opacity=".2"/><rect x="35" y="4" width="30" height="62" rx="5" fill="#fdfdfa" stroke="#1f4b3e" stroke-opacity=".2"/><rect x="70" y="4" width="30" height="62" rx="5" fill="none" stroke="#1f4b3e" stroke-opacity=".35" stroke-dasharray="3 3"/><g font-family="Fraunces, Georgia, serif" font-size="22" fill="#1f4b3e"><text x="6" y="28">1</text><text x="41" y="28">2</text><text x="76" y="28" opacity=".35">3</text></g></svg>
+        <span class="key">5</span>
+      </div>
+      <div><p class="from">Focus</p><h2 class="name">Three</h2><p class="line">Pick three. Do three. Stop.</p><p class="how">Home is today, and today holds three things. Replies start from three one-tap answers.</p></div>
+    </a>
+
+    <a class="door prose" href="13-prose/index.html" data-key="6">
+      <div class="top">
+        <svg viewBox="0 0 100 70" aria-hidden="true"><rect x="0" y="10" width="62" height="7" rx="1.5" fill="#1b1a17" opacity=".75"/><rect x="66" y="10" width="34" height="7" rx="1.5" fill="#1b1a17" opacity=".3"/><rect x="0" y="27" width="24" height="7" rx="1.5" fill="#1b1a17" opacity=".75"/><rect x="27" y="25" width="34" height="11" fill="#f5dd6b"/><rect x="29" y="27" width="30" height="7" rx="1.5" fill="#1b1a17" opacity=".75"/><rect x="65" y="27" width="28" height="7" rx="1.5" fill="#1b1a17" opacity=".75"/><rect x="0" y="44" width="46" height="7" rx="1.5" fill="#1b1a17" opacity=".3"/></svg>
+        <span class="key">6</span>
+      </div>
+      <div><p class="from">Focus, taken further</p><h2 class="name">Prose</h2><p class="line">The app is a <em>sentence</em>.</p><p class="how">Sort by finishing it: "I will reply by Friday." Most are filled in for you, so Enter is enough.</p></div>
+    </a>
+
+    <a class="door prompt" href="14-prompt/index.html" data-key="7">
+      <div class="top">
+        <svg viewBox="0 0 100 70" aria-hidden="true"><text x="0" y="44" font-family="'Geist Mono', ui-monospace, monospace" font-size="20" fill="#ffa057">&gt;</text><text x="16" y="44" font-family="'Geist Mono', ui-monospace, monospace" font-size="13.5" fill="#e9e6de">reply fri</text><rect x="95" y="31" width="5" height="16" fill="#ffa057"/></svg>
+        <span class="key">7</span>
+      </div>
+      <div><p class="from">Mono, taken further</p><h2 class="name">Prompt</h2><p class="line">One line. Say what you want.</p><p class="how">reply fri, find jules, wait for mei. Enter takes the guess. Words, not keys, with the next word shown faintly.</p></div>
+    </a>
+
+    <aside class="note" aria-label="How to test">
+      <h2>Testing them</h2>
+      <p>All of them run on the same mail. Each keeps its own state.</p>
+      <p>The faint <b>demo</b> dot in a corner makes mail arrive, including the email you are waiting on, brings snoozed mail back, and resets.</p>
+      <p><b>?</b> shows the keys. In Prompt, type <b>help</b>.</p>
+      <p id="mail"></p>
+      <button id="swap" hidden></button>
+    </aside>
+  </main>
+
+  <section class="earlier" aria-label="Round one">
+    <h2>Round one</h2>
+    <p>The first seven, for comparison.</p>
+    <nav class="row">
+      <a class="tile focus" href="1-focus/index.html"><span class="tag">you liked this</span><h3 class="name">Focus</h3><p class="line">One email, one decision.</p></a>
+      <a class="tile compass" href="2-compass/index.html"><h3 class="name">Compass</h3><p class="line">Sort by throwing.</p></a>
+      <a class="tile rooms" href="3-rooms/index.html"><h3 class="name">Rooms</h3><p class="line">Every bucket is a room.</p></a>
+      <a class="tile ritual" href="4-ritual/index.html"><h3 class="name">Ritual</h3><p class="line">A pass with an end.</p></a>
+      <a class="tile mono" href="5-mono/index.html"><span class="tag">you liked this</span><h3 class="name">mono</h3><p class="line">Keyboard, plain text.</p></a>
+      <a class="tile console" href="6-console/index.html"><h3 class="name">Console</h3><p class="line">The ten-foot inbox.</p></a>
+      <a class="tile horizon" href="7-horizon/index.html"><h3 class="name">Horizon</h3><p class="line">When, not where.</p></a>
+    </nav>
+  </section>
+</div>
+
+<script src="shared/seed.local.js"></script>
+<script src="shared/core.js"></script>
+<script>
+(function () {
+  'use strict';
+  // Which mail the mockups will show. The real import only exists on the owner's machine.
+  var hasLocal = !!window.REEMAIL_SEED_LOCAL;
+  var store = window.RE.store;
+  var mail = document.getElementById('mail');
+  var swap = document.getElementById('swap');
+  function paint() {
+    var usingLocal = hasLocal && store.get('reemail:seedPref') !== 'sample';
+    mail.innerHTML = usingLocal
+      ? 'Showing <b>your real mail</b> (Mailspring import, stays on this machine).'
+      : 'Showing <b>invented sample mail</b>.';
+    swap.hidden = !hasLocal;
+    swap.textContent = usingLocal ? 'Use sample mail instead' : 'Use my real mail';
+    swap.onclick = function () { store.set('reemail:seedPref', usingLocal ? 'sample' : 'local'); paint(); };
+  }
+  paint();
+
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var door = document.querySelector('.door[data-key="' + e.key + '"]');
+    if (door) location.href = door.getAttribute('href');
+  });
+})();
+</script>
