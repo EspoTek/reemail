@@ -1,0 +1,22 @@
+[Unit]
+Description=reemail server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=reemail
+Group=reemail
+EnvironmentFile=/etc/reemail/env
+# The box is small and shared with the mail server: keep Node's heap and the whole service bounded.
+ExecStart=/opt/reemail/node/bin/node --max-old-space-size=192 /opt/reemail/app/server/dist/server.mjs
+Restart=on-failure
+RestartSec=5
+MemoryMax=320M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/reemail
+
+[Install]
+WantedBy=multi-user.target

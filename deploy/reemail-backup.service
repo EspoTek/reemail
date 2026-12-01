@@ -1,0 +1,16 @@
+[Unit]
+Description=reemail database copy for the mail backup
+# The box's own failure notice , as the box's backup uses.
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+User=reemail
+Group=reemail
+EnvironmentFile=/etc/reemail/env
+ExecStart=/opt/reemail/node/bin/node /opt/reemail/app/backup.mjs nightly
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/reemail
