@@ -3,7 +3,7 @@
 //   cd server
 //   REEMAIL_DEMO_PASSWORD=<a password you choose> node --experimental-strip-types scripts/seed-demo.ts seed
 //       Makes ../.dev/demo-data/ from scratch: an env file (its own secret key, port 8788), an owner
-//       (sam@rivera.example, with that password), the five buckets, three invented accounts and the invented
+//       (sam@rivera.example, with that password), three invented accounts, each with the buckets its mail is filed in, and the invented
 //       mail of mockups/shared/seed.sample.js, written straight into SQLite through the server's own ingest.
 //   node --experimental-strip-types scripts/seed-demo.ts empty
 //       Makes ../.dev/demo-empty/: an env file (port 8790) and no data, for the first-run owner setup.
@@ -140,12 +140,6 @@ async function seed(): Promise<void> {
   console.log(`seed-demo: owner, buckets and ${s.accounts.length} accounts`);
   db.prepare('INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(userId, s.accounts[0]!.email, s.accounts[0]!.name, hashPassword(password), now);
-  const bucketIds = new Map<string, string>();
-  s.buckets.forEach((b, position) => {
-    const id = newId();
-    bucketIds.set(b.id, id);
-    db.prepare('INSERT INTO buckets (id, user_id, name, position, created_at) VALUES (?, ?, ?, ?, ?)').run(id, userId, b.name, position, now);
-  });
   const accountIds = new Map<string, string>();
   s.accounts.forEach((a, position) => {
     const id = newId();
@@ -159,6 +153,19 @@ async function seed(): Promise<void> {
       local ? '127.0.0.1' : 'smtp.invalid', local ? DEMO_PORTS.data.smtp : 465, local ? 'starttls' : 'tls', DEMO_SMTP_USER,
       encryptSecret(key, local ? demoSmtpPassword(key) : 'invented'), now);
   });
+
+  // Buckets belong to one mail account: each account gets the sample buckets its sample mail is filed in, in the
+  // sample's order. An account with no mail in a bucket starts with none, as a real one does.
+  const bucketIds = new Map<string, string>();   // "<sample account id> <sample bucket id>" -> bucket id
+  for (const a of s.accounts) {
+    const used = s.buckets.filter(b => s.threads.some(t => t.accountId === a.id && t.bucketId === b.id));
+    used.forEach((b, position) => {
+      const id = newId();
+      bucketIds.set(`${a.id} ${b.id}`, id);
+      db.prepare('INSERT INTO buckets (id, user_id, account_id, name, position, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, userId, accountIds.get(a.id)!, b.name, position, now);
+    });
+  }
 
   console.log(`seed-demo: ${s.threads.length} threads`);
   const threadIds = new Map<string, string>();
@@ -185,7 +192,7 @@ async function seed(): Promise<void> {
     threadIds.set(t.id, threadId);
     if (t.bucketId !== null) {
       db.prepare("UPDATE threads SET status = 'bucket', bucket_id = ?, due = ? WHERE id = ?")
-        .run(bucketIds.get(t.bucketId)!, t.dueIn === null ? null : ymdIn(t.dueIn), threadId);
+        .run(bucketIds.get(`${t.accountId} ${t.bucketId}`)!, t.dueIn === null ? null : ymdIn(t.dueIn), threadId);
     }
   }
 
