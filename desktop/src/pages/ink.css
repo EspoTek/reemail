@@ -79,3 +79,12 @@ button.lg:hover span { color: var(--ink); }
 button.lg:disabled { cursor: default; }
 button.lg:disabled:hover b { background: none; color: var(--ink); }
 button.lg:disabled:hover span { color: var(--grey); }
+
+/* the update strip (update.html): one line under the server's pages, in the legend's type */
+body.strip {
+  display: flex; align-items: center; gap: 0; padding: 0 1.4rem; border-top: 1px solid var(--ink);
+  font: 400 .76rem/1 var(--mono); white-space: nowrap;
+}
+.strip .note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-right: 2.4ch; }
+.strip .lg { margin: 0 0 0 2.4ch; }
+.strip button.lg span { text-decoration: underline; text-underline-offset: .2em; }

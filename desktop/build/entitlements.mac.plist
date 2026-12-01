@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Hardened-runtime entitlements for the Developer ID build (the app and its
+     helpers). Electron's V8 needs to write JIT code; nothing else is asked for:
+     the app shows the server's pages, sends notifications and opens links in
+     the browser, none of which the hardened runtime restricts. -->
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+</dict>
+</plist>

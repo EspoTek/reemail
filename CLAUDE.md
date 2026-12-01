@@ -83,6 +83,17 @@ real over SMTP from the owner's business accounts, so code that sends is held to
 tests send only to a local test SMTP server, never to a real address. Tests of the server
 changes use only the fake IMAP server in `server/test/`.
 
+**The desktop contract level.** `desktop/src/compat.json` holds one number that both the server
+(`GET /api/compat`) and the desktop apps are built with. A desktop app opens a server only when the
+two match, and otherwise refuses and says which side to update (an older app offers its update).
+**Bump it on any change that breaks a desktop app already out there, or that a desktop app needs a
+newer server for**, and add a line below in the same commit. A server without `/api/compat` counts as
+level 0.
+
+| Level | Date | What broke |
+| --- | --- | --- |
+| 1 | 2026-12-02 | First level: `GET /api/compat` exists. |
+
 The mockups stay as they are, for reference:
 
 - Open `mockups/index.html` in a browser (works from `file://`; never start a server for it).

@@ -51,29 +51,54 @@ Everything lands in `desktop/out/` (gitignored):
 
 | Platform | Files |
 | --- | --- |
-| macOS, Apple silicon | `reemail-<version>-arm64.dmg`, `reemail-<version>-arm64-mac.zip` |
-| macOS, Intel | `reemail-<version>.dmg`, `reemail-<version>-mac.zip` |
-| Windows x64 | `reemail Setup <version>.exe` (installer), `reemail-<version>-win.zip` |
-| Linux x64 | `reemail-<version>.AppImage`, `reemail_<version>_amd64.deb` |
+| macOS, Apple silicon | `reemail-macos-arm64.dmg`, `reemail-macos-arm64.zip` |
+| macOS, Intel | `reemail-macos-x64.dmg`, `reemail-macos-x64.zip` |
+| Windows x64 | `reemail-windows-x64-setup.exe` (installer), `reemail-windows-x64.zip` |
+| Linux x64 | `reemail-linux-x86_64.AppImage`, `reemail-linux-amd64.deb` |
 
 All of them build on a Mac with nothing installed beyond `npm install`; electron-builder fetches
-NSIS and the AppImage tools itself.
+NSIS and the AppImage tools itself. On a Mac with the Developer ID certificate in the login keychain,
+`npm run dist:mac` signs with it (hardened runtime, `build/entitlements.mac.plist`), and notarises too
+when `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` are set. Without the certificate,
+add `-- -c.mac.identity=- -c.mac.hardenedRuntime=false` for an ad-hoc signed build.
 
-The app icon comes from `assets/icon.svg` in the repo root. After changing that file, run
+The app icon is the web app's tab icon, `web/favicon.svg`. After changing that file, run
 `npm run icon` to redraw `build/icon.png` (Windows and Linux) and `build/icon-mac.png` (the same
 artwork on Apple's icon grid, so it sits at the right size in the Dock), then look at both.
 
-## The builds are unsigned
+## CI, signing and updates
 
-None of the builds is signed with a developer certificate, so each system warns the first time:
+`.github/workflows/build.yml` builds all of the above on every push and pull request, the way the 56
+Controller Tester does. Builds of master are the ones people install:
 
-- **macOS**: the app has an ad-hoc signature only and is not notarised. The first time, macOS
-  refuses to open it; go to System Settings, Privacy & Security, and choose Open Anyway. Or remove
-  the download mark: `xattr -dr com.apple.quarantine /Applications/reemail.app`.
-- **Windows**: SmartScreen says it protected the PC; choose More info, then Run anyway.
-- **Linux**: nothing to approve. Make the AppImage executable (`chmod +x`). On Ubuntu 24.04 and
-  later the AppImage may refuse to start because of AppArmor's rule on unprivileged user
+- **macOS** builds are signed with the Developer ID, notarised and stapled: the apps by
+  electron-builder, the disk images by `tools/notarize_dmg.sh`, which then has Gatekeeper check every
+  image and every app in them and in the zips. Pull-request builds are signed ad hoc and not notarised.
+  `tools/setup_macos_signing.sh` puts the certificate and Apple's notary credentials into the repo's
+  secrets.
+- **Windows** builds are not signed: SmartScreen says it protected the PC the first time; choose
+  More info, then Run anyway.
+- **Linux** builds need nothing approved. Make the AppImage executable (`chmod +x`). On Ubuntu 24.04
+  and later the AppImage may refuse to start because of AppArmor's rule on unprivileged user
   namespaces; the deb installs an AppArmor profile that deals with this, so prefer the deb there.
+- Every master build replaces the **continuous** release on GitHub, and goes to
+  `https://updates.example.com/reemail/` for the app's updater.
+
+**Updates.** A master build checks that server at launch, every 30 minutes and after the computer wakes.
+When a newer build is out, a one-line strip under the page offers it ("not now" puts it off until a
+newer one comes); one click downloads it, checks it and puts it in place, and the new version opens.
+The server is not trusted with code: `latest.txt` is signed in CI with an Ed25519 key whose public half
+is in `src/updater.js`, and lists the SHA-512 of every file. On macOS the new app must also be signed by
+the same Developer ID team before it replaces this one. The Windows installer installs over the old
+version silently; the AppImage replaces its own file. The deb does not update itself: install the new
+deb. Development and pull-request builds have no updater. `tools/setup_update_server.sh` sets the
+server up and puts its keys into the repo's secrets; the signing key lives in
+`~/.config/reemail/update_signing_key.pem` on the owner's Mac (back it up: builds already out there
+accept no other).
+
+**Server compatibility.** Before it opens the server, the app asks it for `GET /api/compat` and opens it
+only when both were built for the same level (`src/compat.json`, logged in the repo's `CLAUDE.md`).
+Otherwise it says which one needs updating, and an app that is too old offers its update there.
 
 Windows shows notifications only for an app started from its Start menu shortcut, which the
 installer creates. The portable zip has no shortcut, so notifications may not appear from it.

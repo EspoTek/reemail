@@ -1,0 +1,20 @@
+# updates.example.com/reemail/ - static files for the reemail desktop app's updater (desktop/src/updater.js).
+# Rendered by install.sh (beside this file) into /etc/nginx/updates.example.com.d/reemail.conf, which the
+# host's vhost includes inside its server block (that vhost belongs to another app:
+# another app's repo which also sets Cache-Control: no-store).
+#
+# Every request needs an X-Api-Key header: the read key (baked into master builds) may GET and HEAD, the upload
+# key (a CI secret) may PUT. Anything else is a 401. The keys only keep the builds private: what makes an update
+# safe to run is the signed manifest, which this server cannot forge.
+location /reemail/ {
+    set $reemail_auth "$request_method:$http_x_api_key";
+    set $reemail_ok 0;
+    if ($reemail_auth = "GET:@READ_KEY@") { set $reemail_ok 1; }
+    if ($reemail_auth = "HEAD:@READ_KEY@") { set $reemail_ok 1; }
+    if ($reemail_auth = "PUT:@UPLOAD_KEY@") { set $reemail_ok 1; }
+    if ($reemail_ok = 0) { return 401; }
+    root /var/www/updates;
+    dav_methods PUT;
+    dav_access user:rw group:r all:r;
+    client_max_body_size 100m;   # Cloudflare's proxied upload cap: CI uploads in parts under it
+}

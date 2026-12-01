@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Box half of the reemail update-server setup. Runs ON the prod VM as root, staged and driven by
+# tools/setup_update_server.sh:
+#
+#     sudo bash ~/reemail-update-server/install.sh
+#
+# Idempotent: the keys are made once and reused on every later run, so re-running re-renders the snippet and
+# reloads nginx without cutting off builds already out there (the read key is baked into them).
+set -euo pipefail
+
+DOMAIN=updates.example.com
+OWNER=deploy
+KEYS=/home/$OWNER/.config/reemail-updates/keys.env   # read back over ssh, no sudo
+VHOST=/etc/nginx/sites-available/$DOMAIN
+CONF=/etc/nginx/$DOMAIN.d/reemail.conf
+ROOT=/var/www/updates/reemail
+here=$(cd "$(dirname "$0")" && pwd)
+
+[ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
+# The host itself is the another app's; its vhost must include the folder this goes in.
+grep -q "include /etc/nginx/$DOMAIN.d/\*.conf;" "$VHOST" || {
+    echo "$VHOST does not include /etc/nginx/$DOMAIN.d/*.conf: re-run that app's install.sh first" >&2
+    exit 1
+}
+
+echo "[1/4] keys"
+if [ -s "$KEYS" ]; then
+    echo "  reusing $KEYS"
+else
+    install -d -m 700 -o "$OWNER" -g "$OWNER" "$(dirname "$KEYS")"
+    ( umask 077
+      printf 'UPDATE_READ_KEY=%s\nUPDATE_UPLOAD_KEY=%s\n' \
+          "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > "$KEYS" )
+    chown "$OWNER:$OWNER" "$KEYS"
+    echo "  generated $KEYS"
+fi
+# shellcheck disable=SC1090
+. "$KEYS"
+
+echo "[2/4] nginx snippet"
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+sed -e "s/@READ_KEY@/$UPDATE_READ_KEY/g" -e "s/@UPLOAD_KEY@/$UPDATE_UPLOAD_KEY/g" \
+    "$here/reemail.conf.in" > "$tmp"
+install -d -m 755 "$(dirname "$CONF")"
+install -m 640 -o root -g root "$tmp" "$CONF"
+
+echo "[3/4] web root"
+install -d -o www-data -g www-data "$ROOT"
+
+echo "[4/4] reload"
+# A snippet that fails here must not stay: nginx keeps serving the old config, but its next restart would take
+# every app on the box down with it.
+if ! nginx -t; then
+    rm -f "$CONF"
+    echo "nginx rejected the snippet; removed it again" >&2
+    nginx -t
+    exit 1
+fi
+systemctl reload nginx
+
+# Straight at nginx, bypassing the tunnel, so a failure here is ours.
+code() {
+    curl -ks -o /dev/null -w '%{http_code}' --resolve "$DOMAIN:443:127.0.0.1" \
+        "$@" "https://$DOMAIN/reemail/latest.txt"
+}
+# `systemctl reload` returns before the new workers take over.
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    no_key=$(code)
+    [ "$no_key" = 401 ] && break
+    sleep 1
+done
+with_key=$(code -H "X-Api-Key: $UPDATE_READ_KEY")
+echo "local check: without key $no_key (want 401), with read key $with_key (want 200, or 404 before the first publish)"
+if [ "$no_key" != 401 ] || { [ "$with_key" != 200 ] && [ "$with_key" != 404 ]; }; then
+    echo "key enforcement check FAILED" >&2
+    exit 1
+fi
+echo "done"

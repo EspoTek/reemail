@@ -1,0 +1,196 @@
+name: build
+
+# The desktop apps for macOS, Windows and Linux, the way another app builds and ships its own
+# (another app's repo).
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      # Master builds are the ones people install and update to: they get the updater's read key and the
+      # Developer ID signature. A pull-request build carrying the key would offer to "update" itself to master,
+      # so it gets neither.
+      SHIPPING: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # desktop/src/updater.js reads this; without it (pull requests, local builds) the updater is off.
+      - name: Build info for the updater
+        if: env.SHIPPING == 'true'
+        env:
+          UPDATE_READ_KEY: ${{ secrets.UPDATE_READ_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$UPDATE_READ_KEY" ]; then
+            echo "UPDATE_READ_KEY is not set: run tools/setup_update_server.sh" >&2
+            exit 1
+          fi
+          node -e 'require("fs").writeFileSync("desktop/src/build-info.json", JSON.stringify({ sha: process.env.GITHUB_SHA, updateKey: process.env.UPDATE_READ_KEY }) + "\n")'
+
+      - name: Import the Developer ID certificate
+        if: runner.os == 'macOS' && env.SHIPPING == 'true'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
+        run: |
+          set -euo pipefail
+          # Missing secrets fail the build rather than ship an unsigned app; tools/setup_macos_signing.sh sets them.
+          if [ -z "$MACOS_CERTIFICATE" ] || [ -z "$MACOS_CERTIFICATE_PWD" ]; then
+            echo "MACOS_CERTIFICATE / MACOS_CERTIFICATE_PWD are not set: run tools/setup_macos_signing.sh" >&2
+            exit 1
+          fi
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(openssl rand -base64 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$MACOS_CERTIFICATE_PWD" \
+            -A -t cert -f pkcs12 -k "$keychain"
+          rm "$RUNNER_TEMP/certificate.p12"
+          security list-keychains -d user -s "$keychain"
+          # Lets codesign use the key without a UI prompt.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+          security find-identity -v -p codesigning | grep "Developer ID Application"
+
+      # Master: Developer ID signature and hardened runtime; electron-builder notarizes and staples each app, and
+      # tools/notarize_dmg.sh does the same for each image, then has Gatekeeper judge everything. Pull requests:
+      # the same images with an ad-hoc signature (the hardened runtime needs a real one).
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        env:
+          APPLE_ID: ${{ env.SHIPPING == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ env.SHIPPING == 'true' && secrets.APPLE_ID_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ env.SHIPPING == 'true' && secrets.APPLE_TEAM_ID || '' }}
+        run: |
+          set -euo pipefail
+          if [ "$SHIPPING" = true ]; then
+            for v in APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+              [ -n "${!v}" ] || { echo "$v is not set: run tools/setup_macos_signing.sh" >&2; exit 1; }
+            done
+            npx electron-builder --mac --publish never -c.forceCodeSigning=true
+          else
+            npx electron-builder --mac --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
+          fi
+
+      - name: Notarize and check the disk images
+        if: runner.os == 'macOS' && env.SHIPPING == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: tools/notarize_dmg.sh desktop/out
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: npx electron-builder --win --publish never
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: npx electron-builder --linux --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            desktop/out/reemail-*.dmg
+            desktop/out/reemail-*.zip
+            desktop/out/reemail-*.exe
+            desktop/out/reemail-*.AppImage
+            desktop/out/reemail-*.deb
+          if-no-files-found: error
+
+  continuous-release:
+    name: continuous release
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    # Two pushes in quick succession publish one after the other, never interleaved.
+    concurrency:
+      group: continuous-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Update the "continuous" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete continuous --yes --cleanup-tag || true
+          gh release create continuous artifacts/* \
+            --latest \
+            --title "Continuous build" \
+            --notes "Automated build of master @ ${GITHUB_SHA}.
+
+          - **macOS**: reemail-macos-arm64.dmg (Apple silicon) and reemail-macos-x64.dmg (Intel), Developer ID signed and notarized
+          - **Windows**: reemail-windows-x64-setup.exe (installer), reemail-windows-x64.zip
+          - **Linux**: reemail-linux-x86_64.AppImage, reemail-linux-amd64.deb
+
+          The .zip files for macOS are what the app updates itself from."
+
+      # The in-app updater reads from here (desktop/src/updater.js). latest.txt is the signed manifest updater.js
+      # describes: the app trusts the signature, not the server. Each asset goes up in parts under Cloudflare's
+      # 100 MB upload cap, and latest.txt goes last, so an app never sees a build whose files are still uploading.
+      - name: Publish to updates.example.com
+        env:
+          UPDATE_UPLOAD_KEY: ${{ secrets.UPDATE_UPLOAD_KEY }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          base=https://updates.example.com/reemail
+          mkdir parts
+          for f in reemail-macos-arm64.zip reemail-macos-x64.zip reemail-windows-x64-setup.exe reemail-linux-x86_64.AppImage; do
+            test -s "artifacts/$f"
+            split -b 90M -d -a 3 "artifacts/$f" "parts/$f."
+          done
+          echo "$GITHUB_SHA" > body.txt
+          (cd artifacts && sha512sum reemail-macos-arm64.zip reemail-macos-x64.zip reemail-windows-x64-setup.exe reemail-linux-x86_64.AppImage) >> body.txt
+          (cd parts && sha512sum *) >> body.txt
+          umask 077
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > signing_key.pem
+          sig=$(openssl pkeyutl -sign -rawin -inkey signing_key.pem -in body.txt | xxd -p -c 128)
+          rm signing_key.pem
+          [ ${#sig} -eq 128 ]
+          { cat body.txt; echo "signature $sig"; } > latest.txt
+          cat latest.txt
+          for f in parts/* latest.txt; do
+            echo "uploading $(basename "$f") ($(du -h "$f" | cut -f1))"
+            curl -fsS --retry 3 -T "$f" -H "X-Api-Key: $UPDATE_UPLOAD_KEY" \
+              "$base/$(basename "$f")"
+          done
+          echo "published $GITHUB_SHA"

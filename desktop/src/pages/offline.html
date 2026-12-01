@@ -13,12 +13,15 @@
   <section class="form">
     <p class="say" id="say" role="status" aria-live="polite"></p>
     <p class="where" id="where"></p>
+    <p class="tip" id="tip" role="status" aria-live="polite" hidden></p>
   </section>
 </main>
 <footer>
+  <button class="lg" id="update" type="button" hidden><b>enter</b><span id="update-label">update</span></button>
   <button class="lg" id="retry" type="button"><b>enter</b><span>try again</span></button>
   <button class="lg" id="change" type="button"><b>c</b><span>change server</span></button>
 </footer>
+<script src="update-status.js"></script>
 <script src="offline.js"></script>
 </body>
 </html>

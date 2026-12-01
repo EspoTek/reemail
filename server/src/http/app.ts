@@ -15,6 +15,7 @@ import { searchRoutes } from '../api/search.ts';
 import { stateRoutes } from '../api/state.ts';
 import { sendRoutes } from '../api/send.ts';
 import { statusRoutes } from '../api/status.ts';
+import { compatRoutes } from '../api/compat.ts';
 import { discoverRoutes } from '../setup/discover.ts';
 import { HttpError } from './errors.ts';
 
@@ -72,6 +73,7 @@ export async function buildApp(ctx: Ctx, logger: FastifyServerOptions['logger'])
     contactRoutes(api, ctx);
     discoverRoutes(api, ctx);
     statusRoutes(api, ctx);
+    compatRoutes(api, ctx);
     // Agent setup (agentTokenRoutes, guideRoutes, mcpRoutes) is switched off for now at the owner's request
     // (2026-12-01). Register those three here to bring it back.
     api.get('/api/openapi.json', { config: { auth: 'public' }, schema: { hide: true } }, async () => app.swagger());

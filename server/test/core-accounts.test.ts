@@ -126,7 +126,7 @@ test('the OpenAPI document lists every API route', async () => {
   const listed = Object.entries(doc.paths as Record<string, Record<string, unknown>>)
     .flatMap(([path, ops]) => Object.keys(ops).map((m) => `${m.toUpperCase()} ${path}`)).sort();
   assert.deepEqual(listed, [
-    'DELETE /api/accounts/{id}', 'DELETE /api/buckets/{id}', 'DELETE /api/uploads/{id}', 'GET /api/accounts', 'GET /api/auth/me', 'GET /api/buckets', 'GET /api/contacts',
+    'DELETE /api/accounts/{id}', 'DELETE /api/buckets/{id}', 'DELETE /api/uploads/{id}', 'GET /api/accounts', 'GET /api/auth/me', 'GET /api/buckets', 'GET /api/compat', 'GET /api/contacts',
     'GET /api/events', 'GET /api/messages/{id}/attachments/{n}', 'GET /api/messages/{id}/html', 'GET /api/search', 'GET /api/setup/discover', 'GET /api/state', 'GET /api/status', 'GET /api/threads/{id}', 'GET /api/threads/{id}/recipients',
     'PATCH /api/accounts/{id}', 'PATCH /api/buckets/{id}', 'POST /api/accounts', 'POST /api/accounts/test', 'POST /api/actions',
     'POST /api/auth/login', 'POST /api/auth/logout', 'POST /api/auth/owner',

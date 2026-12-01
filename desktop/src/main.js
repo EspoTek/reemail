@@ -1,15 +1,22 @@
 // The reemail desktop app: one window onto the person's own reemail server. The server serves the
 // web app; this process only chooses the server, keeps the window to it, and remembers the window.
-import { app, BrowserWindow, Menu, ipcMain, nativeTheme, screen, session, shell } from 'electron';
+//
+// The window holds two views: the page (the server, or one of the app's own pages) and, only while an update is
+// on offer or under way over the server's pages, a one-line strip beneath it (pages/update.html). The strip takes
+// its height from the page rather than covering it, so the page's own legend stays in view.
+import { app, BaseWindow, Menu, WebContentsView, ipcMain, nativeTheme, screen, session, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkServer, serverUrlFrom } from './check.js';
+import { checkCompat, checkServer, serverUrlFrom } from './check.js';
 import { readSettings, writeSettings } from './settings.js';
+import { createUpdater } from './updater.js';
 
 const APP_ID = 'app.reemail.desktop';
 const here = dirname(fileURLToPath(import.meta.url));
 const pagesDir = join(here, 'pages');
 const pagesUrl = pathToFileURL(`${pagesDir}/`).href;
+// The strip's height: one line of the legend's type, with the legend's padding.
+const BAR_HEIGHT = 40;
 
 // Windows shows notifications only from an app with a user model id. The installer gives the
 // app's shortcut this same id (electron-builder uses appId).
@@ -26,6 +33,13 @@ function start() {
   // REEMAIL_SERVER (for development) wins over the saved address for this run.
   let server = process.env.REEMAIL_SERVER ? serverFromEnv(process.env.REEMAIL_SERVER) : (settings.server ?? null);
   let win = null;
+  let view = null; // the page
+  let bar = null; // the update strip, while it shows
+  let barDismissed = false; // "not now" hides the strip until a newer build is offered, or the next launch
+  let offered = null; // the build the strip last offered
+
+  const updater = createUpdater({ onChange: updateChanged });
+  const pageContents = () => view.webContents;
 
   const isServer = (url) => server !== null && URL.parse(url)?.origin === new URL(server).origin;
   const isOwnPage = (url) => url.startsWith(pagesUrl);
@@ -40,16 +54,23 @@ function start() {
     });
   }
 
-  function loadServer() {
-    settle(win.loadURL(server));
+  // The server loads only when it was built for the same contract level as this app (see CLAUDE.md); otherwise the
+  // cannot-reach page says which side needs updating.
+  async function loadServer() {
+    const target = server;
+    const result = await checkCompat(target, session.defaultSession);
+    // The window closed, or another server was chosen, while the check was out.
+    if (!view || server !== target) return;
+    if (result.ok) settle(pageContents().loadURL(server));
+    else showOffline(result.reason);
   }
 
   function showConnect() {
-    settle(win.loadFile(join(pagesDir, 'connect.html'), server ? { query: { current: server } } : {}));
+    settle(pageContents().loadFile(join(pagesDir, 'connect.html'), server ? { query: { current: server } } : {}));
   }
 
   function showOffline(reason) {
-    settle(win.loadFile(join(pagesDir, 'offline.html'), { query: { address: server, reason } }));
+    settle(pageContents().loadFile(join(pagesDir, 'offline.html'), { query: { address: server, reason } }));
   }
 
   function openStart() {
@@ -71,15 +92,10 @@ function start() {
     return visible ? b : { width: b.width, height: b.height };
   }
 
-  function createWindow() {
-    win = new BrowserWindow({
-      ...windowBounds(settings.window),
-      minWidth: 520,
-      minHeight: 420,
-      title: 'reemail',
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#111111' : '#ebebeb',
-      // Windows and Linux: the menu bar appears when Alt is pressed.
-      autoHideMenuBar: true,
+  const paper = () => (nativeTheme.shouldUseDarkColors ? '#111111' : '#ebebeb');
+
+  function newView() {
+    const v = new WebContentsView({
       webPreferences: {
         preload: join(here, 'preload.cjs'),
         contextIsolation: true,
@@ -87,6 +103,31 @@ function start() {
         nodeIntegration: false,
       },
     });
+    v.setBackgroundColor(paper());
+    return v;
+  }
+
+  function layout() {
+    const { width, height } = win.getContentBounds();
+    const barHeight = bar ? BAR_HEIGHT : 0;
+    view.setBounds({ x: 0, y: 0, width, height: height - barHeight });
+    if (bar) bar.setBounds({ x: 0, y: height - barHeight, width, height: barHeight });
+  }
+
+  function createWindow() {
+    win = new BaseWindow({
+      ...windowBounds(settings.window),
+      minWidth: 520,
+      minHeight: 420,
+      title: 'reemail',
+      backgroundColor: paper(),
+      // Windows and Linux: the menu bar appears when Alt is pressed.
+      autoHideMenuBar: true,
+    });
+    view = newView();
+    win.contentView.addChildView(view);
+    layout();
+    win.on('resize', layout);
     if (settings.window?.maximized) win.maximize();
 
     win.on('close', () => {
@@ -94,16 +135,23 @@ function start() {
       writeSettings(settings);
     });
     win.on('closed', () => {
+      // A BaseWindow does not close its views' pages itself.
+      view.webContents.close();
+      if (bar) bar.webContents.close();
       win = null;
+      view = null;
+      bar = null;
     });
+    win.on('focus', () => pageContents().focus());
 
-    win.webContents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+    view.webContents.on('did-navigate', () => showBar());
+    view.webContents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
       // -3 is a load that was replaced or cancelled, by this app or by the page.
       if (!isMainFrame || code === -3 || !isServer(url)) return;
       console.warn(`reemail: could not load ${new URL(url).origin}: ${description}`);
       showOffline('unreachable');
     });
-    win.webContents.on('did-navigate', (_e, url, status) => {
+    view.webContents.on('did-navigate', (_e, url, status) => {
       // A proxy in front of a server that is down (Tailscale serve, nginx) answers with its own page.
       if ([502, 503, 504].includes(status) && isServer(url)) showOffline('unreachable');
     });
@@ -194,13 +242,73 @@ function start() {
     fromOwnPage(event);
     showConnect();
   });
+  ipcMain.handle('reemail:update-status', (event) => {
+    fromOwnPage(event);
+    return updater.status();
+  });
+  ipcMain.handle('reemail:update', (event) => {
+    fromOwnPage(event);
+    updater.install();
+  });
+  ipcMain.handle('reemail:update-later', (event) => {
+    fromOwnPage(event);
+    barDismissed = true;
+    showBar();
+  });
+
+  // ── the update strip ──
+
+  // It shows over the server's pages only: the app's own pages have the whole window to themselves, and the page
+  // that says this app is too old for the server offers the update itself.
+  function barWanted() {
+    const { phase } = updater.status();
+    if (!view || barDismissed || !isServer(pageContents().getURL())) return false;
+    return phase === 'available' || phase === 'downloading' || phase === 'installing' || phase === 'failed';
+  }
+
+  function showBar() {
+    if (!win) return;
+    const wanted = barWanted();
+    if (wanted && !bar) {
+      bar = newView();
+      win.contentView.addChildView(bar);
+      settle(bar.webContents.loadFile(join(pagesDir, 'update.html')));
+      layout();
+    } else if (!wanted && bar) {
+      win.contentView.removeChildView(bar);
+      bar.webContents.close();
+      bar = null;
+      layout();
+    }
+  }
+
+  function updateChanged(status) {
+    // A newer build than the one put off brings the strip back.
+    if (status.phase === 'available' && status.latest !== offered) {
+      barDismissed = false;
+      offered = status.latest;
+    }
+    for (const v of [view, bar]) {
+      if (v && isOwnPage(v.webContents.getURL())) v.webContents.send('reemail:update', status);
+    }
+    showBar();
+  }
 
   // ── menus ──
 
+  // The page a menu command acts on: the main window's page (never the update strip), or a second window's.
+  const contentsOf = (focused) => (focused === win ? pageContents() : focused.webContents);
+
   function reload(focused) {
+    const contents = contentsOf(focused);
     // From the cannot-reach page, Reload tries the server again.
-    if (focused.webContents.getURL().startsWith(`${pagesUrl}offline.html`)) loadServer();
-    else focused.webContents.reload();
+    if (contents.getURL().startsWith(`${pagesUrl}offline.html`)) loadServer();
+    else contents.reload();
+  }
+
+  function zoom(focused, step) {
+    const contents = contentsOf(focused);
+    contents.setZoomLevel(step === 0 ? 0 : contents.getZoomLevel() + step * 0.5);
   }
 
   function changeServer() {
@@ -213,7 +321,7 @@ function start() {
   // everywhere else. The Edit menu owns those keys (the page never sees them), so it asks the page which it is and
   // either undoes the typing or hands the keystroke to the page as if it had come straight there.
   async function undoOrRedo(focused, redo) {
-    const contents = focused.webContents;
+    const contents = contentsOf(focused);
     const typing = await contents.executeJavaScript(
       "(() => { const el = document.activeElement; return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)); })()");
     if (typing) {
@@ -268,14 +376,19 @@ function start() {
         ],
       },
       {
+        // Electron's own roles for these act on whichever view has focus, which may be the update strip; these act on the page.
         role: 'viewMenu',
         submenu: [
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, focused) => focused && reload(focused) },
-          { role: 'toggleDevTools' },
+          {
+            label: 'Toggle Developer Tools',
+            accelerator: isMac ? 'Alt+Cmd+I' : 'Ctrl+Shift+I',
+            click: (_item, focused) => focused && contentsOf(focused).toggleDevTools(),
+          },
           { type: 'separator' },
-          { role: 'resetZoom' },
-          { role: 'zoomIn' },
-          { role: 'zoomOut' },
+          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: (_item, focused) => focused && zoom(focused, 0) },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: (_item, focused) => focused && zoom(focused, 1) },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: (_item, focused) => focused && zoom(focused, -1) },
           { type: 'separator' },
           { role: 'togglefullscreen' },
         ],
@@ -308,7 +421,9 @@ function start() {
     ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => granted(permission, requestingOrigin));
     Menu.setApplicationMenu(buildMenu());
     ensureWindow();
+    updater.start();
   });
+  app.on('will-quit', () => updater.stop());
 }
 
 function serverFromEnv(value) {

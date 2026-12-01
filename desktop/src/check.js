@@ -2,6 +2,7 @@
 // The request goes through the window's own session (Chromium's network stack, the system's
 // proxies and certificates), so an address that passes here also loads in the window.
 import { net } from 'electron';
+import compat from './compat.json' with { type: 'json' };
 
 const TIMEOUT_MS = 10_000;
 const TITLE = /^reemail\b/i;
@@ -80,4 +81,31 @@ export async function checkServer(input, ses) {
   // Keep the origin the server settled on and the path that was typed.
   const settled = `${new URL(res.url).origin}${new URL(server).pathname}`.replace(/\/+$/, '');
   return { ok: true, server: settled };
+}
+
+// Resolves { ok: true } when the server was built for the same contract level as this app (compat.json, served by
+// the server as GET /api/compat), or { ok: false, reason } with reason 'unreachable', 'app_old' (the server is newer:
+// this app needs its update) or 'server_old' (the server needs updating). A server from before /api/compat answers
+// 404 and is level 0.
+export async function checkCompat(server, ses) {
+  const target = `${server}/api/compat`;
+  let res;
+  try {
+    res = await get(target, ses);
+  } catch (err) {
+    console.warn(`reemail: no answer from ${new URL(target).origin}: ${err.message}`);
+    return { ok: false, reason: 'unreachable' };
+  }
+  if (res.status >= 500) return { ok: false, reason: 'unreachable' };
+  let level;
+  if (res.status === 404) {
+    level = 0;
+  } else if (res.status === 200) {
+    level = JSON.parse(res.body).compat;
+    if (!Number.isInteger(level)) throw new Error(`${target} answered without a whole-number "compat": ${res.body}`);
+  } else {
+    throw new Error(`${target} answered ${res.status}`);
+  }
+  if (level === compat.compat) return { ok: true };
+  return { ok: false, reason: level > compat.compat ? 'app_old' : 'server_old' };
 }
