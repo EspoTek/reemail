@@ -86,9 +86,21 @@ export function messageRoutes(app: FastifyInstance, ctx: Ctx): void {
 }
 
 /**
+ * What a mail client puts under an email that leaves things to it, as Gmail does: Arial at 14px in Gmail's text grey
+ * on white, Gmail's link blue, its quote rule, and a monospace font for code. A browser's own defaults (Times, no
+ * margin to speak of) make an email that sets little itself, like a GitHub notification, look broken. Every rule here
+ * has the lowest specificity there is, so anything the email sets itself, in a style tag or inline, wins.
+ */
+export const AS_SENT_STYLE = ':where(body){margin:0;padding:16px 20px;background:#fff;color:#222;font:14px/1.45 Arial,Helvetica,sans-serif}' +
+  ':where(a){color:#15c}' +
+  ':where(pre,code,kbd,samp,tt){font-family:Menlo,Consolas,"Courier New",monospace;font-size:13px}' +
+  ':where(pre){white-space:pre-wrap}' +
+  ':where(blockquote){margin:0 0 0 .8ex;padding-left:1ex;border-left:1px solid #ccc}';
+
+/**
  * The email's HTML as a complete page: `cid:` references to its own parts (inline images) become data: URLs, and links
  * open in a new tab. A full document in the email (its own html, head and body tags) is merged into this one by the
- * browser's parser, styles and body attributes included.
+ * browser's parser, styles and body attributes included. AS_SENT_STYLE comes first, under everything the email sets.
  */
 export function asSentPage(html: string, attachments: FullAttachment[]): string {
   const parts = new Map(attachments.flatMap(a => (a.contentId === null ? [] : [[a.contentId.toLowerCase(), a] as const])));
@@ -96,7 +108,7 @@ export function asSentPage(html: string, attachments: FullAttachment[]): string 
     const part = parts.get(cidKey(ref));
     return part === undefined ? whole : `data:${part.contentType};base64,${part.content.toString('base64')}`;
   });
-  return `<!doctype html>\n<html><head><meta charset="utf-8"><base target="_blank"></head><body>\n${inlined}\n</body></html>\n`;
+  return `<!doctype html>\n<html><head><meta charset="utf-8"><base target="_blank"><style>${AS_SENT_STYLE}</style></head><body>\n${inlined}\n</body></html>\n`;
 }
 
 /** A cid: url names a Content-ID URL-encoded (RFC 2392); one with a malformed escape is taken as written. */

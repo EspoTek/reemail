@@ -11,7 +11,7 @@ import { encryptSecret } from '../src/crypto.ts';
 import type { Config } from '../src/config.ts';
 import type { MailEngine } from '../src/types.ts';
 import { createMailEngineWith } from '../src/mail/index.ts';
-import { AS_SENT_CSP } from '../src/api/messages.ts';
+import { AS_SENT_CSP, AS_SENT_STYLE } from '../src/api/messages.ts';
 import { FakeImap, PASSWORD, eml, waitFor } from './mail-fake-imap.ts';
 import { call, makeApp, owner } from './core-helpers.ts';
 
@@ -228,7 +228,9 @@ test('the attachment and "view as sent" routes: types, headers, inline images, a
   assert.equal(AS_SENT_CSP, "sandbox allow-popups allow-popups-to-escape-sandbox; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'");
   assert.equal(html.headers['x-content-type-options'], 'nosniff');
   assert.equal(html.headers['referrer-policy'], 'no-referrer');
-  assert.ok(html.body.startsWith('<!doctype html>\n<html><head><meta charset="utf-8"><base target="_blank"></head><body>\n'), html.body);
+  assert.ok(html.body.startsWith(`<!doctype html>\n<html><head><meta charset="utf-8"><base target="_blank"><style>${AS_SENT_STYLE}</style></head><body>\n`), html.body);
+  assert.match(AS_SENT_STYLE, /^:where\(body\)\{[^}]*font:14px\/1\.45 Arial/, 'mail-client defaults, under whatever the email sets');
+  assert.ok(!/(^|\})[^:]/.test(AS_SENT_STYLE), 'every rule is in :where(), so the email\'s own styles always win');
   assert.ok(html.body.includes('<img src="data:image/png;base64,iVBORw0KGgo=">'), 'the inline logo comes with the page');
   assert.ok(!html.body.includes('cid:'));
   assert.ok(html.body.includes('<img src="https://example.org/remote.png">'), 'remote images load');
