@@ -169,7 +169,7 @@
   a { color: inherit; }
   .flow a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
   .flow a:hover { background: var(--ink); color: var(--paper); text-decoration: none; }
-  .flow a:focus-visible, a.lg:focus-visible, .att a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .flow a:focus-visible, .att a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .prob {
     font: 400 .78rem/1.5 var(--mono); color: var(--grey);
     padding-left: .9rem; border-left: 1px solid var(--grey);
@@ -379,9 +379,8 @@
   .lg b { font-weight: 700; color: var(--ink); padding: .2rem .5ch; margin: 0 .5ch 0 -.5ch; }
   .lg i { margin-left: 1ch; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; }
   .lg em { font-style: normal; color: var(--ink); margin-left: .8ch; }
-  button.lg:hover b, a.lg:hover b, .lg .k:hover b { background: var(--ink); color: var(--paper); }
-  button.lg:hover span, a.lg:hover span { color: var(--ink); }
-  a.lg { text-decoration: none; cursor: pointer; }
+  button.lg:hover b, .lg .k:hover b { background: var(--ink); color: var(--paper); }
+  button.lg:hover span { color: var(--ink); }
   .lg .k { padding: .75rem 0; margin: -.75rem 0; }
   .lg .k b { margin: 0 .3ch 0 -.5ch; }
   .lg.st > span { margin-left: .4ch; }
@@ -563,6 +562,18 @@
     .lh, .lr { column-gap: .7rem; padding: 0 .4rem; }
     .sugs { left: 0; }
   }
+  /* ── the email as it was sent: a modal over the page, the mail's own HTML in a sandboxed frame. It is the one place
+     mail keeps its own colours, so it sits outside every grey filter. The page behind is put away while it is open. ── */
+  body.as-sent-open #app, body.as-sent-open #top { visibility: hidden; }
+  .as-sent { position: fixed; inset: 0 0 var(--bar) 0; z-index: 33; display: flex; justify-content: center; padding: clamp(.5rem, 3vh, 2rem) 2rem; }
+  .as-sent-in { width: min(100%, 52rem); display: flex; flex-direction: column; border: 1px solid var(--ink); background: var(--paper); }
+  .as-sent-hd { flex: none; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .55rem .9rem .5rem; border-bottom: 1px solid var(--ink); }
+  .as-sent-pg { position: relative; flex: 1 1 0; min-height: 0; }
+  .as-sent-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--grey); }
+  /* Mail is written for white paper, by day and by night. It shows once it has loaded, over the line that waits for it. */
+  .as-sent iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; visibility: hidden; }
+  .as-sent iframe.ready { visibility: visible; }
+
   /* A bucket's colour: style="--h: <hue>; --print: url(#hue-<hue>)" (hueStyle). What is inside goes through --print;
      the element's own border is drawn here, last, over each part's own border colour. On an inked row (.on) a swatch
      keeps its paper, so its texture shows. */
@@ -577,6 +588,7 @@
 <footer id="legend" aria-label="Keys for this step"></footer>
 <aside id="side" aria-label="Accounts"></aside>
 <div id="layer"></div>
+<div id="as-sent"></div>
 <svg id="hues" width="0" height="0" aria-hidden="true" focusable="false" style="position: absolute"></svg>
 <input type="date" id="date" tabindex="-1" aria-hidden="true">
 <input type="file" id="att-pick" multiple tabindex="-1" aria-hidden="true" hidden>
@@ -693,6 +705,7 @@
     // home | sort | list | walk | reply | sent | compose | sentcompose | search | read | buckets | renamebucket | delbucket | todos | addtodo | waiting | addwait | newbucket
     // setup screens: boot | signin | owner | agent | accounts | remove | addacct | saved
     name: 'boot',
+    asSent: null,            // { id }: the email (a message id) open as it was sent, over whatever screen is under it
     step: 'pick',            // sort: pick | due      list, walk, read, todos: act | due | move
     homePage: 0,             // pagination for home/move grids when there are many buckets
     movePage: 0,
@@ -1045,7 +1058,7 @@
           ? '<span class="fn">You</span>' + (m.from && m.from.email ? '<span class="fa">' + esc(m.from.email) + '</span>' : '')
           : senderHtml(m.from);
         var mright = '<span class="mright">' +
-          (m.hasHtml ? '<a class="mact" href="' + htmlUrl(m.id) + '" target="_blank" rel="noopener noreferrer">view as sent</a>' : '') +
+          (m.hasHtml ? '<button class="mact" data-act="as-sent" data-arg="' + esc(m.id) + '">view as sent</button>' : '') +
           '<span class="when">' + esc(whenText(m.date)) + '</span></span>';
         h += '<div class="mh"><span class="from">' + who + '</span>' + mright + '</div>' +
           (m.problem ? '<p class="prob">' + esc(m.problem) + '</p>' : '') +
@@ -1078,7 +1091,7 @@
       }).join('') + '</div>']);
     }
     if (ld.hasHtml) {
-      rows.push(['html', '<a class="mact" id="info-html" href="' + htmlUrl(ld.id) + '" target="_blank" rel="noopener noreferrer">view as sent</a>']);
+      rows.push(['html', '<button class="mact" data-act="as-sent" data-arg="' + esc(ld.id) + '">view as sent</button>']);
     }
     if (t.messages.length > 1) rows.push(['conversation', esc(fmt.count(t.messages.length, 'message'))]);
     rows.push(['account', esc(acct.email)]);
@@ -1905,8 +1918,7 @@
     function viewAsSent(t) {
       var ld = lead(t);
       if (!ld || !ld.hasHtml) return;
-      var u = htmlUrl(ld.id);
-      add('v', 'view as sent', function () { openHtmlLink(u); }, { href: u, pri: 3 });
+      add('v', 'view as sent', function () { openAsSent(ld.id); }, { pri: 3 });
     }
     function details(on, toggle, t) {
       if (on) {
@@ -1983,7 +1995,9 @@
 
     var bs = RE.buckets(), hk = hotkeys(bs), a = arrival(), t, list;
 
-    if (V.help) {
+    if (V.asSent) {
+      add('esc', 'close', closeAsSent, { keys: ['Escape', 'v', 'q'] });
+    } else if (V.help) {
       pages();
       add('esc', 'close', closeHelp, { keys: ['Escape', '?', 'Enter', 'q'] });
       common(false, true);
@@ -2478,9 +2492,6 @@
       if (it.note) {
         h = '<span class="lg nt' + sepCls + '" data-pri="' + it.pri + '">' + esc(it.label) + '</span>';
         i++;
-      } else if (it.href) {
-        h = '<a class="lg' + sepCls + '" id="lg-html" href="' + esc(it.href) + '" target="_blank" rel="noopener noreferrer" data-pri="' + it.pri + '"><b>' + esc(it.k) + '</b><span>' + esc(it.label) + '</span></a>';
-        i++;
       } else if (it.set) {
         var ks = '', j = i;
         while (j < items.length && items[j].set === it.set && items[j].right === it.right) {
@@ -2712,6 +2723,7 @@
     if (V.name === 'sort') V.qIds = ids(queue());
     renderSide();
     if (V.help !== !!layer.firstChild) layer.innerHTML = V.help ? helpHtml() : '';
+    drawAsSent();
     tintWindow(a);
     measure();
     restoreFields();
@@ -2789,14 +2801,25 @@
       }, 8000);
     }
   }
-  function openHtmlLink(url) {
-    var el = $('lg-html') || $('info-html');
-    if (el) { el.click(); return; }
-    var a = document.createElement('a');
-    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+  // ───────── the email as it was sent ─────────
+  function openAsSent(msgId) { V.asSent = { id: msgId }; render(); }
+  function closeAsSent() { V.asSent = null; render(); }
+  /** Draws the modal when it opens, and only then: drawing it again would load the email again. */
+  function drawAsSent() {
+    var box = $('as-sent'), url = V.asSent ? htmlUrl(V.asSent.id) : '';
+    document.body.classList.toggle('as-sent-open', url !== '');
+    if ((box.dataset.url || '') === url) return;
+    box.dataset.url = url;
+    if (url === '') { box.innerHTML = ''; return; }
+    // The server sends it sandboxed (no scripts, forms or plugins; links open a new tab); the frame says the same.
+    box.innerHTML = '<div class="as-sent" role="dialog" aria-modal="true" aria-label="The email as it was sent"><div class="as-sent-in">' +
+      '<div class="as-sent-hd"><span class="lbl">as it was sent</span><button class="mact" data-act="as-sent-close">close</button></div>' +
+      '<div class="as-sent-pg"><p class="as-sent-wait">Getting it from the mail server.</p>' +
+      '<iframe src="' + esc(url) + '" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="The email as it was sent"></iframe></div></div></div>';
+    var frame = box.querySelector('iframe');
+    frame.addEventListener('load', function () { frame.classList.add('ready'); });
+    // A click on the paper around it closes it too.
+    box.firstChild.addEventListener('click', function (e) { if (e.target === box.firstChild) closeAsSent(); });
   }
   function openAttLink(idx) {
     var el = app.querySelector('[data-att="' + idx + '"]');
@@ -2875,7 +2898,7 @@
     var p = evt.place && typeof evt.place === 'object' ? evt.place : null;
     var events = evt.events || [];
     setNotice((evt.type === 'undo' ? 'undid · ' : 'redid · ') + (evt.label || 'last step'));
-    V.side = false; V.help = false; V.info = false; V.pending = null;
+    V.side = false; V.help = false; V.info = false; V.pending = null; V.asSent = null;
     V.form = null; V.tform = null; V.delb = null; V.rm = null; V.comp = null; V.sentComp = null;
 
     // Refresh any search result whose status was cleared to 'left' so its true status shows.
@@ -4431,7 +4454,8 @@
     waiting: openWaiting,
     add: startAdd,
     home: goHome,
-    'sent-wait': sentWait, 'sent-done': sentDone, 'sent-keep': sentKeep
+    'sent-wait': sentWait, 'sent-done': sentDone, 'sent-keep': sentKeep,
+    'as-sent': openAsSent, 'as-sent-close': closeAsSent
   };
 
   function isField(el) { return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'); }
