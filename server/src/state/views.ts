@@ -92,6 +92,7 @@ export interface BucketRow {
   account_id: string;
   name: string;
   position: number;
+  hue: number;
   created_at: number;
 }
 
@@ -195,7 +196,7 @@ export function accounts(db: DB, userId: string): AccountView[] {
 
 /** Every bucket of every account of this user's, account by account (in account order), each account's in its own order. */
 export function buckets(db: DB, userId: string): BucketView[] {
-  return db.prepare(`SELECT b.id, b.account_id AS accountId, b.name, b.position FROM buckets b JOIN mail_accounts a ON a.id = b.account_id
+  return db.prepare(`SELECT b.id, b.account_id AS accountId, b.name, b.position, b.hue FROM buckets b JOIN mail_accounts a ON a.id = b.account_id
     WHERE b.user_id = ? ORDER BY a.position, a.created_at, a.id, b.position, b.created_at, b.id`).all(userId) as unknown as BucketView[];
 }
 

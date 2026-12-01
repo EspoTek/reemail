@@ -36,6 +36,7 @@ import { parseMessage } from '../src/mail/parse.ts';
 import { loadAccount } from '../src/mail/connect.ts';
 import { buildApp } from '../src/http/app.ts';
 import { createClaimToken } from '../src/auth/tokens.ts';
+import { huesInUse, pickHue } from '../src/state/hues.ts';
 import type { Ctx } from '../src/context.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -162,8 +163,8 @@ async function seed(): Promise<void> {
     used.forEach((b, position) => {
       const id = newId();
       bucketIds.set(`${a.id} ${b.id}`, id);
-      db.prepare('INSERT INTO buckets (id, user_id, account_id, name, position, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(id, userId, accountIds.get(a.id)!, b.name, position, now);
+      db.prepare('INSERT INTO buckets (id, user_id, account_id, name, position, created_at, hue) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(id, userId, accountIds.get(a.id)!, b.name, position, now, pickHue(huesInUse(db, userId)));
     });
   }
 

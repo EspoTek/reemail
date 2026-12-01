@@ -4,12 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { MIGRATIONS, migrate } from '../src/db.ts';
+import { MIGRATIONS, migrate, runMigration } from '../src/db.ts';
 
 function atMigration3(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON;');
-  for (const sql of MIGRATIONS.slice(0, 3)) db.exec(sql);
+  for (const m of MIGRATIONS.slice(0, 3)) runMigration(db, m);
   db.exec('PRAGMA user_version = 3');
   return db;
 }
@@ -69,7 +69,7 @@ test('migration 4 gives each bucket with mail to that mail\'s account, copying i
 
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'undo_log'").get() as { n: number }).n, 0);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM history').get() as { n: number }).n, 0, 'the old undo history is cleared');
-  assert.throws(() => db.prepare("INSERT INTO buckets (id, user_id, name, position, created_at) VALUES ('b-x', 'u1', 'X', 0, 0)").run(), /account_id is required/);
+  assert.throws(() => db.prepare("INSERT INTO buckets (id, user_id, name, position, created_at, hue) VALUES ('b-x', 'u1', 'X', 0, 0, 250)").run(), /account_id is required/);
   assert.throws(() => db.prepare("UPDATE buckets SET account_id = NULL WHERE id = 'bucket-Do'").run(), /account_id is required/);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
 
@@ -84,4 +84,25 @@ test('migration 4 on a server with no buckets in use leaves none', () => {
   for (const [i, name] of ['Reply', 'Do'].entries()) db.prepare("INSERT INTO buckets (id, user_id, name, position, created_at) VALUES (?, 'u1', ?, ?, 0)").run(`b-${i}`, name, i);
   migrate(db);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM buckets').get() as { n: number }).n, 0);
+});
+
+test('migration 5 gives each existing bucket a hue, user by user in the order they are shown, and makes hues required', () => {
+  const db = atMigration3();
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.test', 'Sam', 'x', 0)").run();
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u2', 'jo@example.test', 'Jo', 'x', 0)").run();
+  for (const [id, user, email, position] of [['acct-b', 'u1', 'b@example.test', 1], ['acct-a', 'u1', 'a@example.test', 0], ['acct-j', 'u2', 'j@example.test', 0]] as const) {
+    db.prepare(`INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc,
+        smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state)
+      VALUES (?, ?, ?, 'Sam', ?, 'imap.example.test', 993, 'tls', 'sam', 'x', 'smtp.example.test', 465, 'tls', 'sam', 'x', 0, 'ok')`).run(id, user, email, position);
+  }
+  runMigration(db, MIGRATIONS[3]!);   // up to migration 4, so the buckets below are made as the live server had them
+  db.exec('PRAGMA user_version = 4');
+  const add = db.prepare('INSERT INTO buckets (id, user_id, account_id, name, position, created_at) VALUES (?, ?, ?, ?, ?, 0)');
+  for (const [id, user, account, position] of [['b-later', 'u1', 'acct-b', 0], ['a-second', 'u1', 'acct-a', 1], ['a-first', 'u1', 'acct-a', 0], ['j-only', 'u2', 'acct-j', 0]] as const) {
+    add.run(id, user, account, id, position);
+  }
+  migrate(db);
+  const hues = Object.fromEntries((db.prepare('SELECT id, hue FROM buckets').all() as { id: string; hue: number }[]).map((b) => [b.id, b.hue]));
+  assert.deepEqual(hues, { 'a-first': 250, 'a-second': 70, 'b-later': 340, 'j-only': 250 }, 'account order, then bucket order; each user has their own wheel');
+  assert.throws(() => db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at) VALUES ('b-x', 'u1', 'acct-a', 'X', 2, 0)").run(), /hue is required/);
 });

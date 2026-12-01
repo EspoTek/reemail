@@ -40,10 +40,10 @@ test('each account has its own buckets, numbered 0..n-1 within it', async () => 
   assert.deepEqual(await names(work), ['0:Reply', '1:Money']);
   assert.deepEqual(await names(home), ['0:Garden']);
   assert.deepEqual(await list(), [
-    { id: 'bucket-w-reply', accountId: work, name: 'Reply', position: 0 },
-    { id: 'bucket-w-money', accountId: work, name: 'Money', position: 1 },
-    { id: 'bucket-h-garden', accountId: home, name: 'Garden', position: 0 },
-  ], 'account by account, in account order');
+    { id: 'bucket-w-reply', accountId: work, name: 'Reply', position: 0, hue: 250 },
+    { id: 'bucket-w-money', accountId: work, name: 'Money', position: 1, hue: 340 },
+    { id: 'bucket-h-garden', accountId: home, name: 'Garden', position: 0, hue: 70 },
+  ], 'account by account, in account order; each hue as far as it can be from those of the buckets made before it, in any account');
   assert.deepEqual((events.find((e) => e.type === 'buckets') as Extract<ServerEvent, { type: 'buckets' }>).buckets, await list());
 });
 
@@ -132,7 +132,7 @@ test('REST for agents: list (per account), add, rename and delete go through the
   const added = await call(t, cookie, 'POST', '/api/buckets', { accountId: work, name: 'Tax' });
   assert.equal(added.statusCode, 200, added.body);
   const tax = added.json() as BucketView;
-  assert.deepEqual({ ...tax, id: 'x' }, { id: 'x', accountId: work, name: 'Tax', position: 0 });
+  assert.deepEqual({ ...tax, id: 'x' }, { id: 'x', accountId: work, name: 'Tax', position: 0, hue: 250 });
   assert.equal((await call(t, cookie, 'POST', '/api/buckets', { name: 'No account' })).statusCode, 400);
   assert.equal((await call(t, cookie, 'POST', '/api/buckets', { accountId: 'not-mine', name: 'X' })).statusCode, 404);
   await call(t, cookie, 'POST', '/api/buckets', { accountId: home, name: 'Garden' });
@@ -177,6 +177,24 @@ test('another user\'s buckets cannot be touched', async () => {
 test('a bucket cannot exist without an account', async () => {
   const { t, userId, work, act } = await setup();
   await act('New bucket', { type: 'addBucket', id: 'bucket-w-reply', accountId: work, name: 'Reply' });
-  assert.throws(() => t.db.prepare("INSERT INTO buckets (id, user_id, name, position, created_at) VALUES ('b-x', ?, 'X', 0, 0)").run(userId), /account_id is required/);
+  assert.throws(() => t.db.prepare("INSERT INTO buckets (id, user_id, name, position, created_at, hue) VALUES ('b-x', ?, 'X', 0, 0, 250)").run(userId), /account_id is required/);
   assert.throws(() => t.db.prepare("UPDATE buckets SET account_id = NULL WHERE id = 'bucket-w-reply'").run(), /account_id is required/);
+});
+
+test('hues: a new bucket takes the widest gap left on the wheel, and keeps its hue through delete, undo and redo', async () => {
+  const { t, work, home, act, undo, redo, list } = await setup();
+  const hueOf = async (id: string) => (await list()).find((b) => b.id === id)!.hue;
+  await act('New buckets', { type: 'addBucket', id: 'bucket-1', accountId: work, name: 'One' }, { type: 'addBucket', id: 'bucket-2', accountId: home, name: 'Two' },
+    { type: 'addBucket', id: 'bucket-3', accountId: work, name: 'Three' }, { type: 'addBucket', id: 'bucket-4', accountId: home, name: 'Four' });
+  assert.deepEqual((await list()).map((b) => b.hue).sort((a, b) => a - b), [70, 160, 250, 340], 'four buckets, a quarter of the wheel apart');
+  await act('Deleted', { type: 'deleteBucket', bucketId: 'bucket-3' });
+  await undo();
+  assert.equal(await hueOf('bucket-3'), 340, 'undo brings the bucket back with its own hue');
+  await redo();
+  await act('New bucket', { type: 'addBucket', id: 'bucket-5', accountId: home, name: 'Five' });
+  assert.equal(await hueOf('bucket-5'), 340, 'the gap a deleted bucket left is the widest, so the next bucket takes it');
+  await act('New bucket', { type: 'addBucket', id: 'bucket-6', accountId: work, name: 'Six' });
+  assert.equal(await hueOf('bucket-6'), 295, 'then halfway into the next widest gap');
+  assert.throws(() => t.db.prepare("UPDATE buckets SET hue = NULL WHERE id = 'bucket-1'").run(), /hue is required/);
+  assert.throws(() => t.db.prepare("UPDATE buckets SET hue = 360 WHERE id = 'bucket-1'").run(), /CHECK constraint failed/);
 });

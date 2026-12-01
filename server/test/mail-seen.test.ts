@@ -52,7 +52,7 @@ test('opening an unread thread marks its mail from other people read on the serv
 test('sorting an unread thread into a bucket marks it read on the server, and sorting a read one changes nothing there', async (t) => {
   const w = await world(t, { mail: unread('read') });
   const { db, imap } = w;
-  db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at) VALUES ('b1', 'u1', 'a1', 'Later', 0, 0)").run();
+  db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at, hue) VALUES ('b1', 'u1', 'a1', 'Later', 0, 0, 250)").run();
   w.act({ type: 'triage', threadId: threadOf(db, 'r1@example.org'), bucketId: 'b1', due: null });
   assert.deepEqual(kinds(db), ['seen', 'seen']);
   await waitFor('marked read', () => queued(db) === 0 && seenIn(imap, 'INBOX', 'r1@example.org') && seenIn(imap, 'INBOX', 'r2@example.org'));

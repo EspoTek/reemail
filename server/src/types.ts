@@ -61,7 +61,7 @@ export interface ThreadView {
 }
 
 /** A bucket belongs to one mail account; position orders the buckets within that account (0..n-1). */
-export interface BucketView { id: string; accountId: string; name: string; position: number }
+export interface BucketView { id: string; accountId: string; name: string; position: number; hue: number }   // hue: OKLCH degrees (state/hues.ts)
 
 /** An open todo (not ticked off, not deleted). Todos belong to the person, not to an account. */
 export interface TodoView {

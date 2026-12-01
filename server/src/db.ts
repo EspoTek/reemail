@@ -10,10 +10,14 @@
 //   them and keeps messages' locations. The mail engine also writes messages' parsed columns when it reads them again.
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
+import { hueExistingBuckets } from './state/hues.ts';
 
 export type DB = DatabaseSync;
 
-export const MIGRATIONS: string[] = [
+/** One step of the schema: SQL, or a function for a step that needs code (it runs in the same transaction). */
+export type Migration = string | ((db: DB) => void);
+
+export const MIGRATIONS: Migration[] = [
   `
   CREATE TABLE users (
     id            TEXT PRIMARY KEY,
@@ -321,8 +325,26 @@ export const MIGRATIONS: string[] = [
     created_at   INTEGER NOT NULL
   );
   CREATE INDEX history_user ON history (user_id, list, id);
-  `
+  `,
+
+  // 5: every bucket has a hue (src/state/hues.ts), required like its account. Existing buckets get theirs here.
+  (db) => {
+    db.exec(`
+      ALTER TABLE buckets ADD COLUMN hue INTEGER CHECK (hue >= 0 AND hue < 360);
+      CREATE TRIGGER buckets_hue_required_insert BEFORE INSERT ON buckets WHEN NEW.hue IS NULL
+        BEGIN SELECT RAISE(ABORT, 'buckets.hue is required'); END;
+      CREATE TRIGGER buckets_hue_required_update BEFORE UPDATE OF hue ON buckets WHEN NEW.hue IS NULL
+        BEGIN SELECT RAISE(ABORT, 'buckets.hue is required'); END;
+    `);
+    hueExistingBuckets(db);
+  },
 ];
+
+/** Run one migration (inside the caller's transaction). */
+export function runMigration(db: DB, m: Migration): void {
+  if (typeof m === 'string') db.exec(m);
+  else m(db);
+}
 
 export function openDb(dataDir: string): DB {
   const db = new DatabaseSync(join(dataDir, 'reemail.sqlite'));
@@ -343,7 +365,7 @@ export function migrate(db: DB): void {
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
   for (let v = version; v < MIGRATIONS.length; v++) {
     db.exec('BEGIN');
-    db.exec(MIGRATIONS[v]!);
+    runMigration(db, MIGRATIONS[v]!);
     db.exec(`PRAGMA user_version = ${v + 1}`);
     db.exec('COMMIT');
   }

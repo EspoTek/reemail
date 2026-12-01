@@ -7,6 +7,7 @@ import { HttpError, notFound } from '../http/errors.ts';
 import { Step, revert, type Touched } from './step.ts';
 import { clearList, drop, latestOrNull, push, type List } from './history.ts';
 import { queueMailChanges, queueSeen } from './mailchanges.ts';
+import { huesInUse, pickHue } from './hues.ts';
 import { bucketsEvent, threadsEvent, todosEvent, undoEvent, waitsEvent, type BucketRow, type ThreadRow, type WaitRow } from './views.ts';
 
 /** The most JSON a step's place may hold (bytes). */
@@ -142,7 +143,7 @@ function applyOne(db: DB, step: Step, userId: string, a: Action): void {
       requireOwnedAccount(db, userId, a.accountId);
       step.insert('buckets', {
         id: a.id, user_id: userId, account_id: a.accountId, name: trimmed(a.name, 'bucket name'),
-        position: bucketOrder(db, a.accountId).length, created_at: now,
+        position: bucketOrder(db, a.accountId).length, created_at: now, hue: pickHue(huesInUse(db, userId)),
       });
       return;
     }

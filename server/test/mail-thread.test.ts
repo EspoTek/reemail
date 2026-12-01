@@ -125,7 +125,7 @@ test('state on arrival: initial unread from \\Seen; live unread 1; done and bin 
   assert.equal(thread(db, threadOf(db, 'i1@x')).unread, 0);
   assert.equal(thread(db, threadOf(db, 'i2@x')).unread, 1);
 
-  db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at) VALUES ('b1', 'u1', 'a1', 'Soon', 0, 0)").run();
+  db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at, hue) VALUES ('b1', 'u1', 'a1', 'Soon', 0, 0, 250)").run();
   const done = threadOf(db, 'i1@x');
   const bucketed = threadOf(db, 'i2@x');
   db.prepare("UPDATE threads SET status = 'done', unread = 0 WHERE id = ?").run(done);

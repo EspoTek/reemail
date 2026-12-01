@@ -107,7 +107,9 @@ export const AccountViewSchema = z.object({
 const TestPart = z.object({ ok: z.boolean(), error: z.string().optional() });
 export const ConnectionTestSchema = z.object({ imap: TestPart, smtp: TestPart });
 
-export const BucketViewSchema = z.object({ id: z.string(), accountId: z.string(), name: z.string(), position: z.number().describe('The order within its account, from 0.') });
+export const BucketViewSchema = z.object({ id: z.string(), accountId: z.string(), name: z.string(), position: z.number().describe('The order within its account, from 0.'),
+  hue: z.number().int().describe('Its colour, as a hue in degrees on the OKLCH colour wheel. Picked when the bucket is made, as far as it can be from the hues of the user\'s other buckets.'),
+});
 
 const DiscoveredServer = z.object({ host: z.string(), port: z.number(), tls: z.enum(['tls', 'starttls']), username: z.string() });
 export const DiscoveredSchema = z.object({

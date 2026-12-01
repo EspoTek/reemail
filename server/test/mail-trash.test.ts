@@ -96,7 +96,7 @@ test('Bin to Done moves the binned mail from the Trash to the Archive, and undo 
 test('taking a thread out of Bin by an action, not undo, moves its mail back to INBOX', async (t) => {
   const w = await world(t, { mail: twoThreads });
   const { db, imap } = w;
-  db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at) VALUES ('b1', 'u1', 'a1', 'Later', 0, 0)").run();
+  db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at, hue) VALUES ('b1', 'u1', 'a1', 'Later', 0, 0, 250)").run();
   const jo = threadOf(db, 'j1@example.net');
 
   // Found again through search and brought back to new mail.
