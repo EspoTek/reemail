@@ -103,6 +103,12 @@
   .sq:hover { outline: 1px solid var(--ink); outline-offset: 0; }
   .sq:focus-visible { outline: 3px solid var(--ink); outline-offset: 0; }
   .sq.gone { visibility: hidden; }
+  /* Dragging a bucket to a new place (home and the buckets screen): the one being moved is outlined dashed, the place it
+     would take solid. Nothing moves until it is dropped. */
+  [data-drag-bucket] { touch-action: none; -webkit-user-select: none; user-select: none; }
+  body.dragging-bucket, body.dragging-bucket * { cursor: grabbing !important; }
+  .drag-src { outline: 2px dashed var(--ink) !important; outline-offset: -.45rem !important; }
+  .drop-here { outline: 4px solid var(--ink) !important; outline-offset: 0 !important; }
   /* a short square (a small window, large text, many buckets) drops its note and keeps its name */
   @container (max-height: 6.4rem) { .sq .note { display: none; } .sqs .sq .plate { height: auto; } }
 
@@ -921,9 +927,9 @@
   }
 
   // ───────── pieces ─────────
-  /** A bucket as a square: its name on a label, its texture underneath. o: { act, cls, count, note } */
+  /** A bucket as a square: its name on a label, its texture underneath. o: { act, cls, count, note, drag } */
   function sqHtml(b, texIdx, hk, o) {
-    return '<button class="sq' + (o.cls ? ' ' + o.cls : '') + '" data-act="' + o.act + '" data-arg="' + esc(b.id) + '">' +
+    return '<button class="sq' + (o.cls ? ' ' + o.cls : '') + '" data-act="' + o.act + '" data-arg="' + esc(b.id) + '"' + (o.drag ? dragAttrs(b) : '') + '>' +
       '<span class="plate"><span class="nm">' + nameHtml(b, hk) + '</span>' +
       (o.count ? '<span class="ct">' + o.count + '</span>' : '') +
       (o.note ? '<span class="note">' + o.note + '</span>' : '') + '</span>' +
@@ -1105,7 +1111,7 @@
         var duePart = b.overdue ? '<b>' + b.overdue + ' carried over</b>' : b.dueToday ? b.dueToday + ' due today' : '';
         var an = multiAll ? accountShort(b.accountId) : '';
         var note = duePart ? (an ? duePart + ' · ' + esc(low(an)) : duePart) : (an ? esc(low(an)) : '');
-        return sqHtml(b, RE.bucketIndex(b.id), hk, { act: 'bucket', cls: b.count ? '' : 'zero', count: b.count || '', note: note });
+        return sqHtml(b, RE.bucketIndex(b.id), hk, { act: 'bucket', cls: b.count ? '' : 'zero', count: b.count || '', note: note, drag: true });
       });
       squares.push(todoSqHtml());
       var lay = gridLayout(squares.length, V.homePage);
@@ -1429,7 +1435,7 @@
           (pos < sibs.length - 1 ? '<button data-act="bkt-down" data-arg="' + esc(b.id) + '">down</button>' : '') +
           '<button data-act="bkt-rename" data-arg="' + esc(b.id) + '">rename</button>' +
           '<button data-act="bkt-del" data-arg="' + esc(b.id) + '">delete</button></span>';
-        return '<div class="bkr' + (idx === V.bkt.sel ? ' on' : '') + '" data-act="bkt-row" data-arg="' + idx + '">' +
+        return '<div class="bkr' + (idx === V.bkt.sel ? ' on' : '') + '" data-act="bkt-row" data-arg="' + idx + '"' + dragAttrs(b) + '>' +
           '<span class="sw" aria-hidden="true"><span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></span>' +
           '<span class="bnm">' + nameHtml(b, hk) + (multiAll ? '<span class="bac">' + esc(low(accountShort(b.accountId))) + '</span>' : '') + '</span>' +
           '<span class="bs">' + esc(countText) + actsHtml + '</span></div>';
@@ -1730,7 +1736,7 @@
     var secs = [
       ['anywhere', [['a', 'accounts'], ['n', 'night or day'], ['+  -', 'text size, four steps'], [MOD + '+z', 'undo the last thing'], [redoKey, 'redo'], ['esc', 'back'], ['?', 'this page']]],
       ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view the email as sent (HTML)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details']]],
-      ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets']]],
+      ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets'], ['drag', 'drag a bucket onto another to move it there']]],
       ['sorting', [[letters, 'file it there, then:'], ['enter', 'no date'], ['1 2 3 4', 'today, tomorrow, later'], ['p', 'pick any date'],
         ['r', 'reply straight away'], ['f', 'forward'], ['t', 'make a to-do from this email'], ['x', 'done, nothing to do'], ['s', 'skip for now'], [DEL, 'bin'], ['b', 'new bucket']]],
       ['a bucket: the list', [['↓ ↑  j k', 'choose'], ['space  ←', 'next page, previous page'], ['enter', 'open it'],
@@ -1740,7 +1746,7 @@
       ['writing mail', [[MOD + '+enter', 'send'], [ALT + '+c', 'show Cc'], [ALT + '+a', 'reply all (when replying)'], [ALT + '+e', 'edit recipients (when replying)'], [ALT + '+f', 'attach a file'], ['esc', 'back (the draft is kept)']]],
       ['search', [['enter', 'search, or open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
       ['to-dos', [['t', 'add a to-do'], ['x', 'tick off'], ['e', 'edit text'], ['d', 'set or clear date'], ['enter', 'open linked email, or edit'], [DEL, 'delete'], ['esc', 'home']]],
-      ['buckets', [['↓ ↑  j k', 'choose'], ['enter', 'open bucket'], ['r', 'rename'], ['u  d', 'move up or down'], [DEL, 'delete'], ['b', 'new bucket'], ['esc', 'home']]],
+      ['buckets', [['↓ ↑  j k', 'choose'], ['enter', 'open bucket'], ['r', 'rename'], ['u  d', 'move up or down'], ['drag', 'drag a bucket onto another to move it there'], [DEL, 'delete'], ['b', 'new bucket'], ['esc', 'home']]],
       ['waiting', [['w', 'wait on someone'], ['j  k', 'move'], [DEL, 'stop waiting']]],
       ['it is here', [['space', 'read it'], ['r', 'reply'], ['f', 'forward'], ['enter', 'sort it'], ['esc', 'got it']]],
       ['the accounts panel', [['0 1 2', 'switch account'], ['/', 'search old mail'], ['m', 'manage accounts'], ['q', 'sign out']]],
@@ -3646,6 +3652,82 @@
     var nextIdx = ids(RE.buckets()).indexOf(b.id);
     if (nextIdx !== -1) V.bkt.sel = nextIdx;
   }
+  // ───────── dragging buckets into a new order ─────────
+  // A bucket dropped onto another of the same account's takes that one's place, and the ones between shift along: the
+  // same step as moving it with u and d, so undo takes it back. Mouse, pen and touch alike (pointer events).
+
+  /** What makes a bucket draggable: its id and its account (it can only move among its own account's buckets). */
+  function dragAttrs(b) { return ' data-drag-bucket="' + esc(b.id) + '" data-account="' + esc(b.accountId) + '"'; }
+
+  var DRAG = null;            // { id, accountId, x, y, on, target } from pointerdown until the pointer is let go
+  var dragEndedAt = -Infinity; // the click that ends a drag (it comes straight after) is not a click on the bucket
+
+  function dropBucketOn(id, targetId) {
+    var b = RE.bucketOrNull(id), t = RE.bucketOrNull(targetId);
+    if (!b || !t || b.accountId !== t.accountId) return;
+    var to = ids(RE.buckets(b.accountId)).indexOf(t.id);
+    if (to === -1) return;
+    RE.at(V.name === 'buckets' ? { screen: 'buckets', accountId: RE.scope(), bucketId: b.id } : { screen: 'home', accountId: RE.scope() });
+    RE.moveBucket(b.id, to);
+    if (V.name === 'buckets') {
+      var nextIdx = ids(RE.buckets()).indexOf(b.id);
+      if (nextIdx !== -1) V.bkt.sel = nextIdx;
+    }
+  }
+  /** Marks the bucket being dragged and the place it would go; run again after every move, since a render may redraw them. */
+  function markDrag() {
+    app.querySelectorAll('[data-drag-bucket]').forEach(function (el) {
+      el.classList.toggle('drag-src', DRAG !== null && DRAG.on && el.dataset.dragBucket === DRAG.id);
+      el.classList.toggle('drop-here', DRAG !== null && DRAG.on && el.dataset.dragBucket === DRAG.target);
+    });
+  }
+  function endDrag(drop) {
+    var d = DRAG;
+    if (d === null) return;
+    DRAG = null;
+    document.body.classList.remove('dragging-bucket');
+    markDrag();
+    if (!d.on) return;
+    dragEndedAt = performance.now();
+    if (drop && d.target !== null) dropBucketOn(d.id, d.target);
+  }
+  document.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || !e.isPrimary || !e.target.closest) return;
+    var el = e.target.closest('[data-drag-bucket]');
+    var btn = e.target.closest('button');
+    // A row's own buttons (rename, delete...) are for clicking.
+    if (!el || (btn && btn !== el)) return;
+    DRAG = { id: el.dataset.dragBucket, accountId: el.dataset.account, x: e.clientX, y: e.clientY, on: false, target: null };
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (DRAG === null) return;
+    if (!DRAG.on) {
+      // A small wobble while clicking is still a click.
+      if (Math.abs(e.clientX - DRAG.x) + Math.abs(e.clientY - DRAG.y) < 8) return;
+      DRAG.on = true;
+      document.body.classList.add('dragging-bucket');
+    }
+    var under = document.elementFromPoint(e.clientX, e.clientY);
+    var t = under && under.closest ? under.closest('[data-drag-bucket]') : null;
+    DRAG.target = t && t.dataset.dragBucket !== DRAG.id && t.dataset.account === DRAG.accountId ? t.dataset.dragBucket : null;
+    markDrag();
+  });
+  document.addEventListener('pointerup', function () { endDrag(true); });
+  document.addEventListener('pointercancel', function () { endDrag(false); });
+  document.addEventListener('click', function (e) {
+    if (performance.now() - dragEndedAt > 300) return;
+    dragEndedAt = -Infinity;
+    e.stopPropagation();
+    e.preventDefault();
+  }, true);
+  // Escape lets go without moving anything, and does nothing else.
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || DRAG === null || !DRAG.on) return;
+    e.stopPropagation();
+    e.preventDefault();
+    endDrag(false);
+  }, true);
+
   function askDelBucket(bucketId) { V.delb = { id: bucketId }; V.name = 'delbucket'; render(); }
   function confirmDelBucket() {
     var id = V.delb && V.delb.id;
