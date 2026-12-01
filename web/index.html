@@ -13,8 +13,8 @@
    * INK: Mono, on an e-reader.
    *
    * Two inks: paper and ink, and one mid grey for secondary text. The one colour is each bucket's
-   * own quiet hue: its paper is tinted with it, and so is the whole window while an email is going
-   * into it. Mail never brings colour in (see the grey filter below).
+   * own hue: a bucket's ink is printed in it (its name, lines and texture), and so is the whole page
+   * while an email is going into it. Mail never brings colour in (see --print below).
    * No motion, with one exception: while a bucket is dragged to a new place the others slide aside
    * to make room, unless prefers-reduced-motion asks for none. Everything else is a page turn.
    * Nothing scrolls: text that does not fit becomes more pages, and so does a long list.
@@ -31,17 +31,17 @@
     --ps: 17px;                   /* the space between two paragraphs */
     --bar: 47px;                  /* the top line and the legend; set with the text size, in whole pixels */
     --measure: 36rem;
-    --tint-l: .905;               /* a bucket's paper: oklch(var(--tint-l) var(--tint-c) <its hue>). Every hue fits */
-    --tint-c: .045;               /* in sRGB at these, and grey text keeps 5:1 on it */
-    --tink-l: .44; --tink-c: .07; /* the other way (data-tint="ink"): ink and grey in the bucket's hue on plain paper. */
-    --tgrey-l: .50; --tgrey-c: .05;  /* Every hue fits in sRGB, ink keeps 6:1 and grey 4.5:1 on paper */
+    /* A bucket's ink and grey: oklch(<l> <c> <its hue>). Every hue fits in sRGB at these, and on paper the ink keeps
+       6:1 and the grey 4.5:1. drawHueFilters() reads them. */
+    --hue-l: .44; --hue-c: .07; --hue-grey-l: .50; --hue-grey-c: .05;
+    --print: grayscale(1);        /* how what is on the page is printed: see below */
     color-scheme: light;
   }
   /* Until the script has read the saved choice, night follows the OS. */
   @media (prefers-color-scheme: dark) {
-    :root:not([data-night]) { --paper: var(--b); --ink: var(--a); --grey: #a6a6a6; --tint-l: .28; --tink-l: .80; --tink-c: .10; --tgrey-l: .66; --tgrey-c: .06; color-scheme: dark; }
+    :root:not([data-night]) { --paper: var(--b); --ink: var(--a); --grey: #a6a6a6; --hue-l: .80; --hue-c: .10; --hue-grey-l: .66; --hue-grey-c: .06; color-scheme: dark; }
   }
-  :root[data-night="1"] { --paper: var(--b); --ink: var(--a); --grey: #a6a6a6; --tint-l: .28; --tink-l: .80; --tink-c: .10; --tgrey-l: .66; --tgrey-c: .06; color-scheme: dark; }
+  :root[data-night="1"] { --paper: var(--b); --ink: var(--a); --grey: #a6a6a6; --hue-l: .80; --hue-c: .10; --hue-grey-l: .66; --hue-grey-c: .06; color-scheme: dark; }
 
   *, *::before, *::after { box-sizing: border-box; }
   /* A bucket being dragged is left out: Sortable slides the others aside with inline transitions. */
@@ -66,11 +66,14 @@
   ::placeholder { color: var(--grey); opacity: 1; }
   u { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .2em; }
   p { margin: 0; }
-  /* Mail brings its own colour (emoji, mostly). On this page it is printed in ink like everything else. In #app the
-     bucket colours are let through: what is greyed is everything that is neither a bucket's hued paper nor holds one,
-     so the text on a bucket (its name could hold an emoji) is greyed inside it. */
-  #top, #legend, #side, .help { filter: grayscale(1); }
-  :is(#app, .hued, #app :has(.hued)) > :not(.hued):not(:has(.hued)) { filter: grayscale(1); }
+  /* Mail brings its own colour (emoji, mostly). On this page it is printed in ink like everything else, through
+     --print, which greys it. Inside a bucket's colour (a .hued element, and the whole page while an email is going into
+     a bucket) --print is that hue's filter instead, #hue-<hue> (drawHueFilters), which greys and then prints ink, grey
+     and paper as the bucket's ink, the bucket's grey and paper: its name, lines and texture come out in its colour and
+     an emoji still loses its own. In #app what is printed is everything that is neither .hued nor holds one, so a
+     .hued element's own border is not (it is drawn in the bucket's ink below). */
+  #top, #legend, #side, .help { filter: var(--print); }
+  :is(#app, .hued, #app :has(.hued)) > :not(.hued):not(:has(.hued)) { filter: var(--print); }
   .lbl { font: 400 .72rem/1.5 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--grey); }
 
   /* ── the quiet corner: which account ── */
@@ -114,21 +117,6 @@
   .sq:hover { outline: 1px solid var(--ink); outline-offset: 0; }
   .sq:focus-visible { outline: 3px solid var(--ink); outline-offset: 0; }
   .sq.gone { visibility: hidden; }
-  /* A bucket's colour: style="--h: <hue>" from the server (after .sq, whose paper it replaces). The window takes it
-     while an email is going into that bucket. */
-  .hued, body.tinted { background-color: oklch(var(--tint-l) var(--tint-c) var(--h)); }
-  body.tinted #legend { background-color: transparent; }   /* the window shows through the legend too (its own paper would be greyed) */
-  /* The other way to show a bucket's colour, while the owner tries both (the ; key, saved per browser): the paper stays
-     plain and the ink takes the colour, the bucket's name, lines and texture on a bucket, and the whole page on the
-     "by when?" step. Text inside these is not greyed, so an emoji there keeps its own colour. */
-  :root[data-tint="ink"] .hued, :root[data-tint="ink"] body.tinted {
-    background-color: var(--paper);
-    --ink: oklch(var(--tink-l) var(--tink-c) var(--h));
-    --grey: oklch(var(--tgrey-l) var(--tgrey-c) var(--h));
-    color: var(--ink);
-  }
-  :root[data-tint="ink"] .hued *, :root[data-tint="ink"] body.tinted :is(#top, #legend, #app *) { filter: none !important; }
-  :root[data-tint="ink"] body.tinted #legend { background-color: var(--paper); }
   /* Dragging a bucket to a new place (home and the buckets screen, with Sortable): the bucket follows the pointer, the
      others slide aside, and the place it will land is an empty dashed outline. */
   [data-drag-bucket] { touch-action: none; -webkit-user-select: none; user-select: none; }
@@ -575,6 +563,12 @@
     .lh, .lr { column-gap: .7rem; padding: 0 .4rem; }
     .sugs { left: 0; }
   }
+  /* A bucket's colour: style="--h: <hue>; --print: url(#hue-<hue>)" (hueStyle). What is inside goes through --print;
+     the element's own border is drawn here, last, over each part's own border colour. On an inked row (.on) a swatch
+     keeps its paper, so its texture shows. */
+  .hued { --hue-ink: oklch(var(--hue-l) var(--hue-c) var(--h)); }
+  .sq.hued, .strip.hued, .lr .b .sw.hued, .lr .loc .sw.hued, .bkr .sw.hued { border-color: var(--hue-ink); }
+  .lr.on .sw.hued, .bkr.on .sw.hued { background: var(--paper); }
 </style>
 </head>
 <body>
@@ -583,6 +577,7 @@
 <footer id="legend" aria-label="Keys for this step"></footer>
 <aside id="side" aria-label="Accounts"></aside>
 <div id="layer"></div>
+<svg id="hues" width="0" height="0" aria-hidden="true" focusable="false" style="position: absolute"></svg>
 <input type="date" id="date" tabindex="-1" aria-hidden="true">
 <input type="file" id="att-pick" multiple tabindex="-1" aria-hidden="true" hidden>
 
@@ -601,7 +596,7 @@
   var MOD = MAC ? 'cmd' : 'ctrl';
   var ALT = MAC ? 'opt' : 'alt';
   var DEL = MAC ? 'del' : 'bksp';   // what the key that bins is called on this keyboard (both keys work)
-  var NIGHT_KEY = 'reemail:ink:night', SIZE_KEY = 'reemail:ink:size', SORT_KEY = 'reemail:ink:sort', TINT_KEY = 'reemail:ink:tint';
+  var NIGHT_KEY = 'reemail:ink:night', SIZE_KEY = 'reemail:ink:size', SORT_KEY = 'reemail:ink:sort';
   // Letters that mean a command on the same screens where bucket letters are live. Buckets never get these.
   var RESERVED = 'anwbxsirftcv';
   // The four text sizes: the root size everything is set in, and one line of reading text (a whole
@@ -620,8 +615,7 @@
   if (CLAIM !== null) history.replaceState(null, '', location.pathname);
 
   // ───────── night, text size and the order of a list: the reader's own settings ─────────
-  // tint: where a bucket's colour goes, 'paper' (its paper is tinted) or 'ink' (its ink is), while the owner tries both
-  var P = { night: false, size: 1, sort: RE.SORTS[0].id, tint: 'paper' };   // the first sort is action date
+  var P = { night: false, size: 1, sort: RE.SORTS[0].id };   // the first sort is action date
   (function () {
     var n = RE.store.get(NIGHT_KEY);
     if (n === null) P.night = window.matchMedia('(prefers-color-scheme: dark)').matches;   // nothing chosen yet: start from the OS
@@ -639,15 +633,9 @@
       }
       P.sort = o;
     }
-    var tn = RE.store.get(TINT_KEY);
-    if (tn !== null) {                                                                       // nothing chosen yet: paper
-      if (tn !== 'paper' && tn !== 'ink') throw new Error('ink: the saved tint is "' + tn + '", expected paper or ink');
-      P.tint = tn;
-    }
   })();
   function applyPrefs() {
     root.dataset.night = P.night ? '1' : '0';
-    root.dataset.tint = P.tint;
     root.style.fontSize = SIZES[P.size].px + 'px';
     root.style.setProperty('--lh', SIZES[P.size].lh + 'px');
     root.style.setProperty('--ps', Math.round(SIZES[P.size].lh * .6) + 'px');
@@ -859,10 +847,10 @@
     });
     return map;
   }
-  // A bucket's colour: the hue the server picked for it. A bucket made a moment ago has none until the server answers
-  // (hue null), and shows plain paper until then.
+  // A bucket's colour: the hue the server picked for it, printed through its filter (drawHueFilters). A bucket made a
+  // moment ago has none until the server answers (hue null), and is printed in plain ink until then.
   function hueClass(b) { return b.hue === null ? '' : ' hued'; }
-  function hueStyle(b) { return b.hue === null ? '' : ' style="--h:' + b.hue + '"'; }
+  function hueStyle(b) { return b.hue === null ? '' : ' style="--h:' + b.hue + ';--print:url(#hue-' + b.hue + ')"'; }
   function nameHtml(b, hk) {
     var h = hk && hk[b.id];
     if (!h || h.key === null) return esc(b.name);
@@ -1775,7 +1763,7 @@
     var letters = bs.map(function (b) { return hk[b.id].key; }).filter(Boolean).join(' ') || 'letter';
     var redoKey = MAC ? MOD + '+shift+z' : MOD + '+shift+z  ctrl+y';
     var secs = [
-      ['anywhere', [['a', 'accounts'], ['n', 'night or day'], [';', 'bucket colours on the paper or on the text'], ['+  -', 'text size, four steps'], [MOD + '+z', 'undo the last thing'], [redoKey, 'redo'], ['esc', 'back'], ['?', 'this page']]],
+      ['anywhere', [['a', 'accounts'], ['n', 'night or day'], ['+  -', 'text size, four steps'], [MOD + '+z', 'undo the last thing'], [redoKey, 'redo'], ['esc', 'back'], ['?', 'this page']]],
       ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view the email as sent (HTML)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details']]],
       ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets'], ['drag', 'move a bucket to a new place']]],
       ['sorting', [[letters, 'file it there, then:'], ['enter', 'no date'], ['1 2 3 4', 'today, tomorrow, later'], ['p', 'pick any date'],
@@ -1892,7 +1880,6 @@
       add('-', 'smaller text', function () { setSize(-1); }, { keys: ['-', '_'], set: 'text size', right: true, pri: 6, hide: !reading || P.size === 0 });
       add('+', 'bigger text', function () { setSize(1); }, { keys: ['+', '='], set: 'text size', right: true, pri: 6, hide: !reading || P.size === SIZES.length - 1 });
       add('n', P.night ? 'day' : 'night', toggleNight, { right: true, pri: 7, hide: !(V.help || (V.name === 'home' && !V.side && !arrival())) });
-      add(';', P.tint === 'paper' ? 'coloured text' : 'coloured paper', toggleTint, { right: true, pri: 7, hide: !(V.help || (V.name === 'home' && !V.side && !arrival())) });
       if (full) {
         if (V.lastSkip) add(MOD + '+z', 'undo', unskip, { keys: ['mod+z'], right: true, extra: 'skipped', extraPri: 5 });
         else {
@@ -2712,6 +2699,7 @@
   function render() {
     // Redrawing would pull the page out from under a bucket being dragged. It waits: every drag ends with a render.
     if (dragging) return;
+    drawHueFilters();
     snap();
     var a = arrival();
     if (a) {
@@ -2729,13 +2717,65 @@
     restoreFields();
     setupSorting();
   }
-  /** While an email is going into a bucket (its date is being asked), the window takes that bucket's colour. */
+  /** While an email is going into a bucket (its date is being asked), the whole page is printed in that bucket's colour. */
   function tintWindow(a) {
     var b = !a && !V.help && !V.side && V.name === 'sort' && V.step === 'due' && V.pending ? RE.bucketOrNull(V.pending) : null;
-    var on = b !== null && b.hue !== null;
-    document.body.classList.toggle('tinted', on);
-    if (on) document.body.style.setProperty('--h', b.hue);
-    else document.body.style.removeProperty('--h');
+    if (b !== null && b.hue !== null) document.body.style.setProperty('--print', 'url(#hue-' + b.hue + ')');
+    else document.body.style.removeProperty('--print');
+  }
+
+  // ───────── bucket colours ─────────
+  // Each hue in use has a filter, #hue-<hue>, in <svg id="hues">. It greys what it is given, as grayscale(1) does, and
+  // then maps grey levels onto the bucket's colours: the page's ink becomes the bucket's ink, its grey the bucket's
+  // grey and its paper stays paper, with the levels between in between. So text and lines come out in the bucket's
+  // colour, and an emoji loses its own like everywhere else. Made again when the hues in use, or day and night, change.
+  var hueSvg = $('hues'), huesDrawn = '';
+  var STEPS = 100;                                    // the points of each channel's lookup table
+  function hexRgb(v) {
+    var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(v.trim());
+    if (!m) throw new Error('ink: expected a #rrggbb colour, got "' + v + '"');
+    return [m[1], m[2], m[3]].map(function (x) { return parseInt(x, 16) / 255; });
+  }
+  /** The grey level a filter sees: the first step of each #hue filter, on sRGB values. */
+  function level(rgb) { return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2]; }
+  /** OKLCH to sRGB, 0..1 (the tokens keep every hue inside sRGB, so nothing is clipped). */
+  function oklchRgb(L, C, h) {
+    var a = C * Math.cos(h * Math.PI / 180), b = C * Math.sin(h * Math.PI / 180);
+    var l = Math.pow(L + .3963377774 * a + .2158037573 * b, 3), m = Math.pow(L - .1055613458 * a - .0638541728 * b, 3),
+      s = Math.pow(L - .0894841775 * a - 1.291485548 * b, 3);
+    return [4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s,
+      -.0041960863 * l - .7034186147 * m + 1.707614701 * s].map(function (v) {
+      v = Math.max(0, Math.min(1, v));
+      return v <= .0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - .055;
+    });
+  }
+  function drawHueFilters() {
+    var cs = getComputedStyle(root);
+    var num = function (name) { var v = parseFloat(cs.getPropertyValue(name)); if (isNaN(v)) throw new Error('ink: ' + name + ' is not a number'); return v; };
+    var paper = hexRgb(cs.getPropertyValue('--paper')), ink = hexRgb(cs.getPropertyValue('--ink')), grey = hexRgb(cs.getPropertyValue('--grey'));
+    var L = num('--hue-l'), C = num('--hue-c'), GL = num('--hue-grey-l'), GC = num('--hue-grey-c');
+    var hues = RE.ready() ? RE.buckets('all').map(function (b) { return b.hue; }).filter(function (h, i, all) { return h !== null && all.indexOf(h) === i; }) : [];
+    var key = [paper, ink, grey, L, C, GL, GC, hues].join('|');
+    if (key === huesDrawn) return;
+    huesDrawn = key;
+    var lum = '.2126 .7152 .0722 0 0 ';
+    hueSvg.innerHTML = hues.map(function (h) {
+      // Grey level -> colour: straight lines between the three points, flat beyond them.
+      var pts = [[level(paper), paper], [level(grey), oklchRgb(GL, GC, h)], [level(ink), oklchRgb(L, C, h)]]
+        .sort(function (p, q) { return p[0] - q[0]; });
+      var at = function (x, c) {
+        if (x <= pts[0][0]) return pts[0][1][c];
+        for (var i = 1; i < pts.length; i++) {
+          if (x <= pts[i][0]) { var t = (x - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]); return pts[i - 1][1][c] + t * (pts[i][1][c] - pts[i - 1][1][c]); }
+        }
+        return pts[pts.length - 1][1][c];
+      };
+      var table = function (c) { var v = []; for (var k = 0; k <= STEPS; k++) v.push(at(k / STEPS, c).toFixed(4)); return v.join(' '); };
+      return '<filter id="hue-' + h + '" color-interpolation-filters="sRGB">' +
+        '<feColorMatrix type="matrix" values="' + lum + lum + lum + '0 0 0 1 0"/>' +
+        '<feComponentTransfer><feFuncR type="table" tableValues="' + table(0) + '"/><feFuncG type="table" tableValues="' + table(1) + '"/>' +
+        '<feFuncB type="table" tableValues="' + table(2) + '"/></feComponentTransfer></filter>';
+    }).join('');
   }
 
   // ───────── notices, links and places for undo/redo ─────────
@@ -4280,16 +4320,11 @@
     RE.setAccount(id);
     if (rerunSearch) runSearch();
   }
-  function toggleTint() {
-    P.tint = P.tint === 'paper' ? 'ink' : 'paper';
-    RE.store.set(TINT_KEY, P.tint);
-    applyPrefs();
-    render();
-  }
   function toggleNight() {
     P.night = !P.night;
     RE.store.set(NIGHT_KEY, P.night ? '1' : '0');
     applyPrefs();
+    drawHueFilters();   // the paper and ink the filters map from have changed
     measure();
   }
   function setSize(d) {
