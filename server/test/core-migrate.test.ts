@@ -1,0 +1,87 @@
+// The round-three migration of buckets to mail accounts, run on a database made at migration 3 as the live server has
+// it: buckets with mail in them go to that mail's account (copied when two accounts used one), unused buckets go, and
+// the old undo history is dropped.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { MIGRATIONS, migrate } from '../src/db.ts';
+
+function atMigration3(): DatabaseSync {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON;');
+  for (const sql of MIGRATIONS.slice(0, 3)) db.exec(sql);
+  db.exec('PRAGMA user_version = 3');
+  return db;
+}
+
+test('migration 4 gives each bucket with mail to that mail\'s account, copying it for a second account', () => {
+  const db = atMigration3();
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.test', 'Sam', 'x', 0)").run();
+  for (const [id, email, position] of [['acct-b', 'b@example.test', 1], ['acct-a', 'a@example.test', 0]] as const) {
+    db.prepare(`INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc,
+        smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state)
+      VALUES (?, 'u1', ?, 'Sam', ?, 'imap.example.test', 993, 'tls', 'sam', 'x', 'smtp.example.test', 465, 'tls', 'sam', 'x', 0, 'ok')`).run(id, email, position);
+  }
+  ['Reply', 'Do', 'Money', 'Read', 'Keep', 'Tax'].forEach((name, position) => {
+    db.prepare("INSERT INTO buckets (id, user_id, name, position, created_at) VALUES (?, 'u1', ?, ?, 0)").run(`bucket-${name}`, name, position);
+  });
+  const threads: [string, string, string, string | null][] = [
+    ['t-a-reply', 'acct-a', 'bucket', 'bucket-Reply'],
+    ['t-a-do', 'acct-a', 'bucket', 'bucket-Do'],
+    ['t-a-money', 'acct-a', 'done', 'bucket-Money'],    // Done from Money: still points at it
+    ['t-b-reply', 'acct-b', 'bucket', 'bucket-Reply'],
+    ['t-b-reply2', 'acct-b', 'trash', 'bucket-Reply'],
+    ['t-b-do', 'acct-b', 'inbox', 'bucket-Do'],         // new mail in a thread Done from Do
+    ['t-b-read', 'acct-b', 'bucket', 'bucket-Read'],
+    ['t-b-new', 'acct-b', 'inbox', null],
+  ];
+  for (const [id, account, status, bucket] of threads) {
+    db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, has_incoming, status, bucket_id,
+        due, kicked_at, unread, created_at, updated_at) VALUES (?, 'u1', ?, 'S', 'F', 'f@example.test', 0, '', 1, ?, ?, NULL, NULL, 0, 0, 0)`)
+      .run(id, account, status, bucket);
+  }
+  db.prepare("INSERT INTO undo_log (user_id, label, inverse_json, created_at) VALUES ('u1', 'Moved to Reply', '[]', 0)").run();
+
+  migrate(db);
+
+  assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, MIGRATIONS.length);
+  const buckets = db.prepare(`SELECT b.id, b.account_id, b.name, b.position FROM buckets b JOIN mail_accounts a ON a.id = b.account_id
+    ORDER BY a.position, b.position`).all() as { id: string; account_id: string; name: string; position: number }[];
+  assert.deepEqual(buckets.map((b) => [b.account_id, b.position, b.name]), [
+    ['acct-a', 0, 'Reply'], ['acct-a', 1, 'Do'], ['acct-a', 2, 'Money'],
+    ['acct-b', 0, 'Reply'], ['acct-b', 1, 'Do'], ['acct-b', 2, 'Read'],
+  ], 'unused buckets (Keep, Tax) are gone; positions run 0..n-1 per account in the old order');
+  const byKey = new Map(buckets.map((b) => [`${b.account_id}:${b.name}`, b.id]));
+  assert.equal(byKey.get('acct-a:Reply'), 'bucket-Reply', 'the first account keeps the row');
+  assert.equal(byKey.get('acct-b:Read'), 'bucket-Read', 'a bucket only one account used stays that account\'s');
+  assert.notEqual(byKey.get('acct-b:Reply'), 'bucket-Reply');
+  assert.match(byKey.get('acct-b:Reply')!, /^[0-9a-f]{18}$/);
+
+  const pointing = Object.fromEntries((db.prepare('SELECT id, bucket_id FROM threads').all() as { id: string; bucket_id: string | null }[])
+    .map((t) => [t.id, t.bucket_id]));
+  assert.deepEqual(pointing, {
+    't-a-reply': 'bucket-Reply', 't-a-do': 'bucket-Do', 't-a-money': 'bucket-Money',
+    't-b-reply': byKey.get('acct-b:Reply'), 't-b-reply2': byKey.get('acct-b:Reply'), 't-b-do': byKey.get('acct-b:Do'),
+    't-b-read': 'bucket-Read', 't-b-new': null,
+  }, 'every thread points at its own account\'s bucket, in any status, and none lost its bucket');
+  const statuses = db.prepare("SELECT COUNT(*) AS n FROM threads WHERE status = 'bucket'").get() as { n: number };
+  assert.equal(statuses.n, 4, 'statuses are untouched');
+
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'undo_log'").get() as { n: number }).n, 0);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM history').get() as { n: number }).n, 0, 'the old undo history is cleared');
+  assert.throws(() => db.prepare("INSERT INTO buckets (id, user_id, name, position, created_at) VALUES ('b-x', 'u1', 'X', 0, 0)").run(), /account_id is required/);
+  assert.throws(() => db.prepare("UPDATE buckets SET account_id = NULL WHERE id = 'bucket-Do'").run(), /account_id is required/);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+
+  // Removing an account takes its buckets with it.
+  db.prepare("DELETE FROM mail_accounts WHERE id = 'acct-b'").run();
+  assert.deepEqual((db.prepare('SELECT name FROM buckets ORDER BY position').all() as { name: string }[]).map((b) => b.name), ['Reply', 'Do', 'Money']);
+});
+
+test('migration 4 on a server with no buckets in use leaves none', () => {
+  const db = atMigration3();
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.test', 'Sam', 'x', 0)").run();
+  for (const [i, name] of ['Reply', 'Do'].entries()) db.prepare("INSERT INTO buckets (id, user_id, name, position, created_at) VALUES (?, 'u1', ?, ?, 0)").run(`b-${i}`, name, i);
+  migrate(db);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM buckets').get() as { n: number }).n, 0);
+});

@@ -1,0 +1,290 @@
+// Sending replies, forwards and new email, against a local SMTP server on 127.0.0.1 only. Nothing here reaches a real address.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import { SMTPServer } from 'smtp-server';
+import { simpleParser } from 'mailparser';
+import { openMemoryDb } from '../src/db.ts';
+import type { DB } from '../src/db.ts';
+import { encryptSecret } from '../src/crypto.ts';
+import type { Config } from '../src/config.ts';
+import type { Draft, MailEngine, MailEngineEvents } from '../src/types.ts';
+import MailComposer from 'nodemailer/lib/mail-composer';
+import { forward, plainLinks, recipients } from '../src/mail/send.ts';
+import type { SendContext } from '../src/mail/send.ts';
+import { createMailEngineWith } from '../src/mail/index.ts';
+import { ensureSentCopy } from '../src/mail/sync.ts';
+import type { SentFolder } from '../src/mail/sync.ts';
+
+const KEY = randomBytes(32);
+const TEST_PASSWORD = 'local-test-password';
+interface Received { from: string; to: string[]; raw: Buffer }
+const received: Received[] = [];
+let server: SMTPServer;
+let port: number;
+
+before(async () => {
+  server = new SMTPServer({
+    logger: false,
+    authMethods: ['PLAIN', 'LOGIN'],
+    onAuth(auth, _session, cb) {
+      if (auth.username === 'sam' && auth.password === TEST_PASSWORD) cb(null, { user: 'sam' });
+      else cb(Object.assign(new Error('535 5.7.8 Authentication credentials invalid'), { responseCode: 535 }));
+    },
+    onRcptTo(address, _session, cb) {
+      if (address.address.startsWith('refuse')) cb(Object.assign(new Error('Mailbox unavailable: no such user here'), { responseCode: 550 }));
+      else cb();
+    },
+    onData(stream, session, cb) {
+      const chunks: Buffer[] = [];
+      stream.on('data', (c: Buffer) => chunks.push(c));
+      stream.on('end', () => {
+        const from = session.envelope.mailFrom;
+        received.push({ from: from === false ? '' : from.address, to: session.envelope.rcptTo.map(r => r.address), raw: Buffer.concat(chunks) });
+        cb();
+      });
+    },
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  port = (server.server.address() as AddressInfo).port;
+});
+
+after(async () => {
+  await new Promise<void>(resolve => server.close(() => resolve()));
+});
+
+interface Calls { threads: [string, string[]][] }
+
+function setup(smtpPassword = TEST_PASSWORD): { db: DB; engine: MailEngine; calls: Calls } {
+  const db = openMemoryDb();
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.com', 'Sam', 'x', 0)").run();
+  db.prepare(`INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc,
+                smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state)
+              VALUES ('a1', 'u1', 'sam@example.com', 'Sam Ortega', 0, '127.0.0.1', 1, 'tls', 'sam', ?, '127.0.0.1', ?, 'starttls', 'sam', ?, 0, 'ok')`)
+    .run(encryptSecret(KEY, TEST_PASSWORD), port, encryptSecret(KEY, smtpPassword));
+  db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, has_incoming, status, unread, created_at, updated_at)
+              VALUES ('t1', 'u1', 'a1', 'Shelf order', 'Robin Vale', 'robin@example.org', 1000, 'Thursday?', 1, 'inbox', 1, 0, 0)`).run();
+  const addMessage = (id: string, messageId: string, from: string, replyTo: string | null, date: number, references: string[]) =>
+    db.prepare(`INSERT INTO messages (id, account_id, thread_id, folder_path, uidvalidity, uid, message_id, in_reply_to, references_json, subject,
+                  from_name, from_email, to_json, cc_json, reply_to_json, date, body_text, snippet, attachments_json, mine, created_at)
+                VALUES (?, 'a1', 't1', 'INBOX', 1, ?, ?, NULL, ?, 'Shelf order', 'Robin Vale', ?, '[]', '[]', ?, ?, 'Thursday?', 'Thursday?', '[]', 0, 0)`)
+      .run(id, date, messageId, JSON.stringify(references), from, replyTo, date);
+  addMessage('m0', 'r0@example.org', 'robin@example.org', null, 500, []);
+  addMessage('m1', 'q1@example.org', 'robin@example.org', JSON.stringify([{ name: 'Robin Desk', email: 'desk@example.org' }]), 1000, ['r0@example.org']);
+  const calls: Calls = { threads: [] };
+  const events: MailEngineEvents = {
+    threadsChanged: (userId, ids) => { calls.threads.push([userId, ids]); },
+    arrival: () => { throw new Error('no arrivals expected'); },
+    accountChanged: () => { throw new Error('no account changes expected'); },
+  };
+  const config: Config = { dataDir: '/nonexistent', secretKey: KEY, host: '127.0.0.1', port: 0, publicUrl: 'http://127.0.0.1' };
+  // The local test server uses smtp-server's built-in self-signed certificate.
+  const engine = createMailEngineWith({ db, config, events }, { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000, log: () => {} });
+  return { db, engine, calls };
+}
+
+const ROBIN_DESK = { name: 'Robin Desk', email: 'desk@example.org' };
+const draft = (text: string, extra: Partial<Draft> = {}): Draft => ({ text, to: [ROBIN_DESK], cc: [], attachments: [], ...extra });
+
+test('recipients: Reply-To wins over From, and reply all adds everyone else except your own addresses', () => {
+  const { db } = setup();
+  db.prepare("INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc, smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state) VALUES ('a2', 'u1', 'other@example.com', 'Sam', 1, 'x', 1, 'tls', 'x', 'x', 'x', 1, 'tls', 'x', 'x', 0, 'ok')").run();
+  db.prepare("UPDATE messages SET to_json = ?, cc_json = ? WHERE id = 'm1'").run(
+    JSON.stringify([{ name: 'Sam Ortega', email: 'SAM@example.com' }, { name: 'Jo Park', email: 'jo@example.net' }]),
+    JSON.stringify([{ name: 'Robin Desk', email: 'desk@example.org' }, { name: 'Sam', email: 'other@example.com' }, { name: 'Lee', email: 'lee@example.net' }, { name: 'Jo', email: 'JO@example.net' }]));
+  const r = recipients(db, 'u1', 't1');
+  assert.deepEqual(r.account, { email: 'sam@example.com', name: 'Sam Ortega' });
+  assert.deepEqual(r.reply, { to: [ROBIN_DESK], cc: [] });
+  assert.deepEqual(r.all, { to: [ROBIN_DESK], cc: [{ name: 'Jo Park', email: 'jo@example.net' }, { name: 'Lee', email: 'lee@example.net' }] });
+  // Without Reply-To the sender is answered; with no sender address there is nobody to answer.
+  db.prepare("UPDATE messages SET reply_to_json = NULL WHERE id = 'm1'").run();
+  assert.deepEqual(recipients(db, 'u1', 't1').reply.to, [{ name: 'Robin Vale', email: 'robin@example.org' }]);
+  db.prepare("UPDATE messages SET from_email = '', from_name = '' WHERE id = 'm1'").run();
+  assert.deepEqual(recipients(db, 'u1', 't1').reply.to, []);
+  assert.throws(() => recipients(db, 'u2', 't1'), (err: Error & { statusCode?: number }) => err.statusCode === 404);
+});
+
+test('sendReply sends a proper reply over STARTTLS, to and cc as drafted, and stores it in the thread', async () => {
+  const { db, engine, calls } = setup();
+  received.length = 0;
+  const text = 'Thursday is perfect — see you at 10.\nSam';
+  const view = await engine.sendReply('u1', 't1', draft(text, { cc: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
+
+  assert.equal(received.length, 1);
+  const got = received[0]!;
+  assert.equal(got.from, 'sam@example.com');
+  assert.deepEqual(got.to, ['desk@example.org', 'jo@example.net']);
+  const mail = await simpleParser(got.raw);
+  assert.deepEqual(mail.from?.value.map(a => [a.name, a.address]), [['Sam Ortega', 'sam@example.com']]);
+  assert.ok(mail.to && !Array.isArray(mail.to) && mail.cc && !Array.isArray(mail.cc));
+  assert.deepEqual(mail.to.value.map(a => [a.name, a.address]), [['Robin Desk', 'desk@example.org']]);
+  assert.deepEqual(mail.cc.value.map(a => [a.name, a.address]), [['Jo Park', 'jo@example.net']]);
+  assert.equal(mail.subject, 'Re: Shelf order');
+  assert.equal(mail.inReplyTo, '<q1@example.org>');
+  assert.deepEqual(mail.references, ['<r0@example.org>', '<q1@example.org>']);
+  assert.match(mail.messageId ?? '', /^<[0-9a-f-]{36}@example\.com>$/);
+  const contentType = mail.headers.get('content-type') as { value: string; params: Record<string, string> };
+  assert.equal(contentType.value, 'text/plain');
+  assert.equal(contentType.params.charset?.toLowerCase(), 'utf-8');
+  assert.equal(mail.text?.trimEnd(), text);
+  assert.equal(mail.attachments.length, 0);
+
+  const stored = { ...db.prepare('SELECT * FROM messages WHERE id = ?').get(view.id) };
+  assert.equal(stored.message_id, mail.messageId!.slice(1, -1));
+  assert.deepEqual([stored.mine, stored.folder_path, stored.uid, stored.thread_id, stored.body_text, stored.problem, stored.has_html], [1, '', 0, 't1', text, null, 0]);
+  assert.deepEqual(JSON.parse(stored.references_json as string), ['r0@example.org', 'q1@example.org']);
+  assert.deepEqual(JSON.parse(stored.cc_json as string), [{ name: 'Jo Park', email: 'jo@example.net' }]);
+  assert.deepEqual(view.to, [ROBIN_DESK]);
+  assert.deepEqual([view.mine, view.body, view.problem, view.hasHtml], [true, text, null, false]);
+
+  const t = { ...db.prepare("SELECT * FROM threads WHERE id = 't1'").get() };
+  assert.equal(t.date, view.date);
+  assert.deepEqual([t.from_email, t.snippet, t.status, t.unread], ['robin@example.org', 'Thursday?', 'inbox', 1]);
+  assert.deepEqual(calls.threads, [['u1', ['t1']]]);
+
+  // The exact bytes that went out are queued for Sent.
+  const copy = db.prepare('SELECT message_id, raw, due_at FROM sent_copies').all() as { message_id: string; raw: Uint8Array; due_at: number }[];
+  assert.equal(copy.length, 1);
+  assert.equal(copy[0]!.message_id, stored.message_id);
+  assert.ok(Buffer.from(copy[0]!.raw).equals(got.raw), 'the queued copy is the message the SMTP server received');
+  assert.equal(copy[0]!.due_at, view.date + 10_000);
+});
+
+test('attachments: uploads go out with the email, are listed on it, and are deleted once sent', async () => {
+  const { db, engine } = setup();
+  received.length = 0;
+  const pdf = Buffer.from('%PDF-1.4 not really a pdf');
+  db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('up1', 'u1', 'quote.pdf', 'application/pdf', ?, ?, 0)").run(pdf.length, pdf);
+  db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('up2', 'u1', 'notes.txt', 'text/plain', 5, ?, 0)").run(Buffer.from('notes'));
+  const view = await engine.sendReply('u1', 't1', draft('Both attached.', { attachments: ['up2', 'up1'] }));
+  const mail = await simpleParser(received[0]!.raw);
+  assert.deepEqual(mail.attachments.map(a => [a.filename, a.contentType, a.content.toString()]), [['notes.txt', 'text/plain', 'notes'], ['quote.pdf', 'application/pdf', pdf.toString()]]);
+  assert.deepEqual(view.attachments, [{ filename: 'notes.txt', contentType: 'text/plain', size: 5 }, { filename: 'quote.pdf', contentType: 'application/pdf', size: pdf.length }]);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM uploads').get() as { n: number }).n, 0);
+});
+
+test('attachments: someone else\'s or a missing upload is refused, and so is more than 18 MB, before anything is sent', async () => {
+  const { db, engine } = setup();
+  received.length = 0;
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u2', 'jo@example.com', 'Jo', 'x', 0)").run();
+  db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('theirs', 'u2', 'x.txt', 'text/plain', 1, ?, 0)").run(Buffer.from('x'));
+  await assert.rejects(engine.sendReply('u1', 't1', draft('hi', { attachments: ['theirs'] })), (err: Error & { statusCode?: number }) => err.statusCode === 404);
+  const big = Buffer.alloc(10 * 1024 * 1024, 1);
+  for (const id of ['b1', 'b2']) db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES (?, 'u1', 'big.bin', 'application/octet-stream', ?, ?, 0)").run(id, big.length, big);
+  await assert.rejects(engine.sendReply('u1', 't1', draft('hi', { attachments: ['b1', 'b2'] })), (err: Error & { statusCode?: number }) => {
+    assert.equal(err.statusCode, 413);
+    assert.match(err.message, /20\.0 MB, more than the 18 MB/);
+    return true;
+  });
+  assert.equal(received.length, 0);
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM uploads WHERE user_id = 'u1'").get() as { n: number }).n, 2, 'nothing sent, so the uploads stay');
+});
+
+test('a reply needs someone to go to and some text', async () => {
+  const { engine } = setup();
+  await assert.rejects(engine.sendReply('u1', 't1', draft('hi', { to: [] })), (err: Error & { statusCode?: number }) => err.statusCode === 400);
+  await assert.rejects(engine.sendReply('u1', 't1', draft('  \n ')), (err: Error & { statusCode?: number }) => err.statusCode === 400);
+});
+
+test('compose: a new email starts its own thread, out of sight until someone answers', async () => {
+  const { db, engine, calls } = setup();
+  received.length = 0;
+  const { threadId, message } = await engine.compose('u1', 'a1', '  Delivery on Friday ', draft('Can you take the delivery?', { to: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
+  const mail = await simpleParser(received[0]!.raw);
+  assert.equal(mail.subject, 'Delivery on Friday');
+  assert.equal(mail.inReplyTo, undefined);
+  assert.equal(mail.references, undefined);
+  assert.deepEqual(received[0]!.to, ['jo@example.net']);
+  const t = { ...db.prepare('SELECT * FROM threads WHERE id = ?').get(threadId) };
+  assert.deepEqual([t.user_id, t.account_id, t.status, t.has_incoming, t.unread, t.subject, t.from_email], ['u1', 'a1', 'inbox', 0, 0, 'Delivery on Friday', 'jo@example.net']);
+  const stored = { ...db.prepare('SELECT * FROM messages WHERE id = ?').get(message.id) };
+  assert.deepEqual([stored.thread_id, stored.mine, stored.uid], [threadId, 1, 0]);
+  assert.deepEqual(calls.threads, [['u1', [threadId]]]);
+  await assert.rejects(engine.compose('u2', 'a1', 'x', draft('hi')), (err: Error & { statusCode?: number }) => err.statusCode === 404);
+});
+
+test('forward: the text, then the original email as written, with its attachments; stored in the same thread', async () => {
+  const { db } = setup();
+  received.length = 0;
+  const original = await new MailComposer({
+    from: { name: 'Robin Vale', address: 'robin@example.org' }, to: 'sam@example.com', subject: 'Shelf order', messageId: '<q1@example.org>',
+    date: new Date(1000), html: '<p>Order attached.</p><p>On Mon, Jo wrote:</p><blockquote>earlier</blockquote><p><a href="https://shop.example/o/42">Track it</a></p>',
+    attachments: [{ filename: 'order.pdf', content: Buffer.from('ORDER'), contentType: 'application/pdf' }],
+  }).compile().build();
+  const fetched: string[] = [];
+  const ctx: SendContext = {
+    db, secretKey: KEY, tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000,
+    fetchSource: async (userId, messageId) => { fetched.push(`${userId}/${messageId}`); return original; },
+  };
+  const sentFwd = await forward(ctx, 'u1', 't1', draft('FYI, see below.', { to: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
+  assert.deepEqual(fetched, ['u1/m1']);
+  const mail = await simpleParser(received[0]!.raw);
+  assert.equal(mail.subject, 'Fwd: Shelf order');
+  assert.equal(mail.inReplyTo, undefined);
+  assert.deepEqual(mail.references, ['<r0@example.org>', '<q1@example.org>']);
+  const text = mail.text ?? '';
+  assert.match(text, /^FYI, see below\.\n\n---------- Forwarded message ---------\nFrom: Robin Vale <robin@example\.org>\nDate: Thu, 01 Jan 1970 00:00:01 GMT\nSubject: Shelf order\n/);
+  assert.match(text, /Order attached\./);
+  assert.match(text, /earlier/, 'nothing of the original is cut');
+  assert.match(text, /Track it <https:\/\/shop\.example\/o\/42>/);
+  assert.doesNotMatch(text, /[-]/);
+  assert.deepEqual(mail.attachments.map(a => [a.filename, a.content.toString()]), [['order.pdf', 'ORDER']]);
+  assert.equal(sentFwd.threadId, 't1');
+  assert.equal(({ ...db.prepare('SELECT thread_id FROM messages WHERE id = ?').get(sentFwd.view.id) }).thread_id, 't1');
+});
+
+test('plainLinks writes link markers as text <url>', () => {
+  assert.equal(plainLinks('See the orderhttps://x.example/1 and https://y.examplehttps://y.example.'),
+    'See the order <https://x.example/1> and https://y.example.');
+});
+
+test('an SMTP refusal throws with the server\'s words and stores nothing', async () => {
+  const { db, engine, calls } = setup();
+  db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('up1', 'u1', 'a.txt', 'text/plain', 1, ?, 0)").run(Buffer.from('a'));
+  await assert.rejects(engine.sendReply('u1', 't1', draft('hello', { to: [{ name: '', email: 'refuse@example.org' }], attachments: ['up1'] })), (err: Error & { statusCode?: number }) => {
+    assert.equal(err.statusCode, 502);
+    assert.match(err.message, /^Your reply was not sent\./);
+    assert.match(err.message, /no such user here/);
+    return true;
+  });
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number }).n, 2);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM sent_copies').get() as { n: number }).n, 0);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM uploads').get() as { n: number }).n, 1, 'the attachment stays for another try');
+  assert.deepEqual(calls.threads, []);
+});
+
+test('a wrong SMTP password is reported as such', async () => {
+  const { engine } = setup('not-the-password');
+  await assert.rejects(engine.sendReply('u1', 't1', draft('hello')), /did not accept the username or password/);
+});
+
+test('someone else\'s thread is not found', async () => {
+  const { engine } = setup();
+  await assert.rejects(engine.sendReply('u2', 't1', draft('hello')), (err: Error & { statusCode?: number }) => err.statusCode === 404);
+});
+
+test('testConnection: a working SMTP login, and an IMAP port nobody answers on', async () => {
+  const { engine } = setup();
+  const result = await engine.testConnection({
+    email: 'sam@example.com', name: 'Sam',
+    imap: { host: '127.0.0.1', port: 1, tls: 'tls', username: 'sam', password: TEST_PASSWORD },
+    smtp: { host: '127.0.0.1', port, tls: 'starttls', username: 'sam', password: TEST_PASSWORD },
+  });
+  assert.deepEqual(result.smtp, { ok: true });
+  assert.equal(result.imap.ok, false);
+  assert.match(result.imap.ok ? '' : result.imap.error, /refused the connection on port 1/);
+});
+
+test('ensureSentCopy appends the exact message only when Sent does not have it', async () => {
+  const appended: Buffer[] = [];
+  const folder = (present: boolean): SentFolder => ({
+    has: async id => { assert.equal(id, 'x1@example.com'); return present; },
+    append: async raw => { appended.push(raw); },
+  });
+  const raw = Buffer.from('Message-ID: <x1@example.com>\r\n\r\nhi\r\n');
+  assert.equal(await ensureSentCopy(folder(true), 'x1@example.com', raw), 'found');
+  assert.equal(appended.length, 0);
+  assert.equal(await ensureSentCopy(folder(false), 'x1@example.com', raw), 'appended');
+  assert.deepEqual(appended, [raw]);
+});
