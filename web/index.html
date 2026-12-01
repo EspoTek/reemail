@@ -15,8 +15,9 @@
    * Two inks: paper and ink, and one mid grey for secondary text. The one colour is each bucket's
    * own hue: a bucket's ink is printed in it (its name, lines and texture), and so is the whole page
    * while an email is going into it. Mail never brings colour in (see --print below).
-   * No motion, with one exception: while a bucket is dragged to a new place the others slide aside
-   * to make room, unless prefers-reduced-motion asks for none. Everything else is a page turn.
+   * No motion, with two exceptions, both stilled by prefers-reduced-motion: while a bucket is dragged
+   * to a new place the others slide aside to make room, and the ring that waits for an email as it was
+   * sent ticks round. Everything else is a page turn.
    * Nothing scrolls: text that does not fit becomes more pages, and so does a long list.
    */
   :root {
@@ -45,7 +46,7 @@
 
   *, *::before, *::after { box-sizing: border-box; }
   /* A bucket being dragged is left out: Sortable slides the others aside with inline transitions. */
-  *:not([data-drag-bucket]), *::before, *::after { transition: none !important; animation: none !important; }
+  *:not([data-drag-bucket]):not(.spin), *::before, *::after { transition: none !important; animation: none !important; }
   [hidden] { display: none !important; }
   html { height: 100%; font-size: 18px; }
   body {
@@ -569,7 +570,11 @@
   .as-sent-in { width: min(100%, 52rem); display: flex; flex-direction: column; border: 1px solid var(--ink); background: var(--paper); }
   .as-sent-hd { flex: none; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .55rem .9rem .5rem; border-bottom: 1px solid var(--ink); }
   .as-sent-pg { position: relative; flex: 1 1 0; min-height: 0; }
-  .as-sent-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--grey); }
+  .as-sent-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ink); }
+  /* Eight dots in a ring, one dark with a fading tail, stepping round an eighth at a time like a page turning. */
+  .spin { width: 2rem; height: 2rem; animation: spin 1s steps(8) infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   /* Mail is written for white paper, by day and by night. It shows once it has loaded, over the line that waits for it. */
   .as-sent iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; visibility: hidden; }
   .as-sent iframe.ready { visibility: visible; }
@@ -2802,6 +2807,10 @@
     }
   }
   // ───────── the email as it was sent ─────────
+  var SPINNER = '<svg class="spin" viewBox="0 0 32 32" aria-hidden="true">' + [1, .15, .15, .15, .15, .3, .5, .75].map(function (o, i) {
+    var a = (i * 45 - 90) * Math.PI / 180;
+    return '<circle cx="' + (16 + 11 * Math.cos(a)).toFixed(2) + '" cy="' + (16 + 11 * Math.sin(a)).toFixed(2) + '" r="2.4" fill="currentColor" opacity="' + o + '"/>';
+  }).join('') + '</svg>';
   function openAsSent(msgId) { V.asSent = { id: msgId }; render(); }
   function closeAsSent() { V.asSent = null; render(); }
   /** Draws the modal when it opens, and only then: drawing it again would load the email again. */
@@ -2814,7 +2823,7 @@
     // The server sends it sandboxed (no scripts, forms or plugins; links open a new tab); the frame says the same.
     box.innerHTML = '<div class="as-sent" role="dialog" aria-modal="true" aria-label="The email as it was sent"><div class="as-sent-in">' +
       '<div class="as-sent-hd"><span class="lbl">as it was sent</span><button class="mact" data-act="as-sent-close">close</button></div>' +
-      '<div class="as-sent-pg"><p class="as-sent-wait">Getting it from the mail server.</p>' +
+      '<div class="as-sent-pg"><div class="as-sent-wait" role="status" aria-label="Getting the email from the mail server">' + SPINNER + '</div>' +
       '<iframe src="' + esc(url) + '" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="The email as it was sent"></iframe></div></div></div>';
     var frame = box.querySelector('iframe');
     frame.addEventListener('load', function () { frame.classList.add('ready'); });
