@@ -1,0 +1,81 @@
+/*
+ * The desktop app's own two pages (connect, and cannot reach) in Ink's look: paper and ink, one
+ * mid grey, no hue and no motion. Values follow mockups/10-ink/index.html.
+ */
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url(fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2) format('woff2-variations');
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url(fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2) format('woff2-variations');
+}
+
+:root {
+  --a: #ebebeb;
+  --b: #111111;
+  --paper: var(--a);
+  --ink: var(--b);
+  --grey: #5b5b5b;
+  --read: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', Verdana, 'DejaVu Sans', sans-serif;
+  --mono: 'Atkinson Hyperlegible Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+  --lh: 29px;
+  --bar: 47px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: var(--b); --ink: var(--a); --grey: #a6a6a6; color-scheme: dark; }
+}
+
+*, *::before, *::after { box-sizing: border-box; transition: none !important; animation: none !important; }
+[hidden] { display: none !important; }
+html { height: 100%; font-size: 18px; }
+body {
+  height: 100%; margin: 0; overflow: hidden;
+  background: var(--paper); color: var(--ink);
+  font: 400 1rem/var(--lh) var(--read);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  display: grid; grid-template-rows: var(--bar) minmax(0, 1fr) var(--bar);
+}
+button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
+button:focus { outline: none; }
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+input { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; margin: 0; outline: none; caret-color: var(--ink); }
+::selection { background: var(--ink); color: var(--paper); }
+::placeholder { color: var(--grey); opacity: 1; }
+p, h1 { margin: 0; }
+
+.lbl { font: 400 .72rem/1.5 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--grey); }
+.say { font-size: min(2.2rem, 5vh + .5rem); line-height: 1.2; font-weight: 400; letter-spacing: -.02em; overflow-wrap: anywhere; }
+
+main { grid-row: 2; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 0 2rem; }
+.form { margin: auto; flex: none; width: min(100%, 34rem); padding-bottom: 6vh; }
+.form label { display: block; margin-top: 1.9rem; }
+.fld { display: block; width: 100%; margin-top: .5rem; padding: .1rem 0 .3rem; font-size: 1.5rem; line-height: 1.3; border-bottom: 1px solid var(--ink); }
+.fld:focus { border-bottom-width: 2px; padding-bottom: calc(.3rem - 1px); }
+.tip { margin-top: .7rem; color: var(--grey); min-height: calc(var(--lh) * 2); }
+.tip.err { color: var(--ink); }
+.where { margin-top: 1.1rem; font: 400 .9rem/1.5 var(--mono); color: var(--grey); overflow-wrap: anywhere; }
+
+.go { margin-top: 1.2rem; padding: .55rem 1.3rem; border: 1px solid var(--ink); font-weight: 700; }
+.go:hover { background: var(--ink); color: var(--paper); }
+.go:disabled { cursor: default; color: var(--grey); border-color: var(--grey); background: none; }
+
+/* the legend: the only chrome, one line of the keys that work now */
+footer {
+  grid-row: 3; border-top: 1px solid var(--ink); display: flex; align-items: stretch; padding: 0 1.4rem;
+  font: 400 .76rem/1 var(--mono); white-space: nowrap; min-width: 0;
+}
+.lg { display: inline-flex; align-items: baseline; flex: none; margin-right: 2.4ch; padding: .75rem 0; color: var(--grey); align-self: center; }
+.lg b { font-weight: 700; color: var(--ink); padding: .2rem .5ch; margin: 0 .5ch 0 -.5ch; }
+button.lg:hover b { background: var(--ink); color: var(--paper); }
+button.lg:hover span { color: var(--ink); }
+button.lg:disabled { cursor: default; }
+button.lg:disabled:hover b { background: none; color: var(--ink); }
+button.lg:disabled:hover span { color: var(--grey); }

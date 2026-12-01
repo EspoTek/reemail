@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reemail</title>
+<link rel="stylesheet" href="ink.css">
+</head>
+<body>
+<div></div>
+<main>
+  <form class="form" id="form" novalidate>
+    <h1 class="say">Connect to your reemail server</h1>
+    <label>
+      <span class="lbl">server address</span>
+      <input id="address" class="fld" type="text" inputmode="url" autocomplete="url" spellcheck="false" autocapitalize="off" placeholder="https://mail.example.com" required>
+    </label>
+    <p class="tip" id="tip" role="status" aria-live="polite"></p>
+    <button class="go" id="go" type="submit">Connect</button>
+  </form>
+</main>
+<footer>
+  <button class="lg" id="lg-go" type="submit" form="form"><b>enter</b><span>connect</span></button>
+  <button class="lg" id="lg-back" type="button" hidden><b>esc</b><span>back</span></button>
+</footer>
+<script src="connect.js"></script>
+</body>
+</html>
