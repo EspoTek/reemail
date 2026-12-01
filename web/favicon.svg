@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- reemail's tab icon: a little steam engine seen head-on, drawn in Ink's style (ink on paper, a hatch texture,
+       nothing else). An original drawing, 2026-12-01. -->
+  <defs>
+    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="2.6" height="6" fill="#111111"/>
+    </pattern>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="12" fill="#ebebeb" stroke="#111111" stroke-width="2"/>
+  <!-- chimney and its cap -->
+  <rect x="26" y="9" width="12" height="11" fill="#111111"/>
+  <rect x="22.5" y="6" width="19" height="4.5" rx="1" fill="#111111"/>
+  <!-- the smokebox front, hatched, with its round door -->
+  <circle cx="32" cy="34" r="15" fill="url(#hatch)" stroke="#111111" stroke-width="3"/>
+  <circle cx="32" cy="34" r="8" fill="#ebebeb" stroke="#111111" stroke-width="2.5"/>
+  <circle cx="32" cy="34" r="1.8" fill="#111111"/>
+  <!-- the buffer beam and its two buffers -->
+  <rect x="9" y="49.5" width="46" height="6" fill="#111111"/>
+  <circle cx="13.5" cy="52.5" r="4.2" fill="#ebebeb" stroke="#111111" stroke-width="2.5"/>
+  <circle cx="50.5" cy="52.5" r="4.2" fill="#ebebeb" stroke="#111111" stroke-width="2.5"/>
+</svg>
