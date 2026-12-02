@@ -16,7 +16,7 @@ function updateNote(status) {
     case 'installing':
       return 'Installing the update. reemail will open again by itself.';
     case 'failed':
-      return `The update did not finish: ${status.error}`;
+      return `Could not update: ${status.error}`;
     default:
       return '';
   }

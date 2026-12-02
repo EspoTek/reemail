@@ -4,7 +4,7 @@
 const MESSAGES = {
   unreachable: 'Could not reach that address. Check the address and your network connection, then try again.',
   not_reemail: 'That address answered, but it is not a reemail server. Check the address and try again.',
-  server_old: 'This reemail server is older than this app. Update the server, then try again.',
+  server_old: 'This reemail server needs an update to work with this app.',
   app_old: 'This reemail server needs a newer version of this app.',
 };
 
@@ -57,7 +57,7 @@ function showUpdate(status) {
   if (status.phase === 'off') {
     tip.textContent = 'Install the newest version of reemail, then open it again.';
   } else if (status.phase === 'current' && asked) {
-    tip.textContent = 'There is no newer version of this app yet. Try again later.';
+    tip.textContent = 'A newer version is not ready yet, so try again later.';
   } else {
     tip.textContent = updateNote(status);
   }
