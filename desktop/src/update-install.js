@@ -10,9 +10,14 @@
 import { app } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, chmod, copyFile, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { access, chmod, copyFile, mkdir, rename, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+// Electron's own fs reads .asar files as folders, so removing an app bundle with it stops at its app.asar. The
+// original fs sees them as the plain files they are.
+import originalFs from 'original-fs';
+
+const rm = originalFs.promises.rm;
 
 const run = promisify(execFile);
 
