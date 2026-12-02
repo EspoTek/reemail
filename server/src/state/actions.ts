@@ -25,6 +25,13 @@ function ownThread(db: DB, userId: string, id: string): ThreadRow {
   return row;
 }
 
+/** A thread to sort. Spam is sorted only once Not spam has taken it out of the Junk folder. */
+function sortableThread(db: DB, userId: string, id: string): ThreadRow {
+  const t = ownThread(db, userId, id);
+  if (t.status === 'spam') throw new HttpError(400, 'This email is in spam. Take it out with Not spam first, then sort it.');
+  return t;
+}
+
 function ownWait(db: DB, userId: string, id: string): WaitRow {
   const row = db.prepare('SELECT * FROM waits WHERE id = ? AND user_id = ?').get(id, userId) as WaitRow | undefined;
   if (row === undefined) throw notFound('wait', id);
@@ -85,27 +92,34 @@ function applyOne(db: DB, step: Step, userId: string, a: Action): void {
   const now = Date.now();
   switch (a.type) {
     case 'triage': {
-      const t = ownThread(db, userId, a.threadId);
+      const t = sortableThread(db, userId, a.threadId);
       const b = ownBucket(db, userId, a.bucketId);
       if (b.account_id !== t.account_id) throw new HttpError(400, `The bucket ${b.name} belongs to another email account than this email, so it cannot go there.`);
       step.update('threads', a.threadId, { status: 'bucket', bucket_id: a.bucketId, due: realDate(a.due), unread: 0, kicked_at: null });
       return;
     }
     case 'setDue':
-      ownThread(db, userId, a.threadId);
+      sortableThread(db, userId, a.threadId);
       step.update('threads', a.threadId, { due: realDate(a.due), kicked_at: null });
       return;
     case 'done':
     case 'trash':
-      ownThread(db, userId, a.threadId);
+      sortableThread(db, userId, a.threadId);
       step.update('threads', a.threadId, { status: a.type, due: null, unread: 0, kicked_at: null });
       return;
     case 'untriage':
-      ownThread(db, userId, a.threadId);
+      sortableThread(db, userId, a.threadId);
       step.update('threads', a.threadId, { status: 'inbox', bucket_id: null, due: null, kicked_at: null });
       return;
+    case 'notSpam': {
+      const t = ownThread(db, userId, a.threadId);
+      if (t.status !== 'spam') throw new HttpError(400, 'This email is not in spam.');
+      // To new mail, to be sorted like any other. Its mail moves from Junk to INBOX on the server (mailchanges.ts).
+      step.update('threads', a.threadId, { status: 'inbox' });
+      return;
+    }
     case 'kick':
-      ownThread(db, userId, a.threadId);
+      sortableThread(db, userId, a.threadId);
       step.update('threads', a.threadId, { kicked_at: now });
       return;
     case 'addWaiting':
@@ -119,7 +133,7 @@ function applyOne(db: DB, step: Step, userId: string, a: Action): void {
       return;
     case 'waitOnThread': {
       requireFreeId(db, 'waits', a.id);
-      const t = ownThread(db, userId, a.threadId);
+      const t = sortableThread(db, userId, a.threadId);
       step.insert('waits', {
         // A sender with no display name is shown by address.
         id: a.id, user_id: userId, account_id: t.account_id, who: t.from_name.trim() || t.from_email,

@@ -8,6 +8,7 @@ import { installGuard } from '../auth/guard.ts';
 import { authRoutes } from '../auth/routes.ts';
 import { SESSION_COOKIE } from '../auth/sessions.ts';
 import { accountRoutes } from '../api/accounts.ts';
+import { folderRoutes } from '../api/folders.ts';
 import { bucketRoutes } from '../api/buckets.ts';
 import { contactRoutes } from '../api/contacts.ts';
 import { messageRoutes } from '../api/messages.ts';
@@ -68,6 +69,7 @@ export async function buildApp(ctx: Ctx, logger: FastifyServerOptions['logger'])
     sendRoutes(api, ctx);
     messageRoutes(api, ctx);
     accountRoutes(api, ctx);
+    folderRoutes(api, ctx);
     bucketRoutes(api, ctx);
     searchRoutes(api, ctx);
     contactRoutes(api, ctx);

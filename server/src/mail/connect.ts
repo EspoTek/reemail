@@ -27,6 +27,7 @@ export interface AccountRow {
   sent_path: string | null;
   archive_path: string | null;
   trash_path: string | null;
+  junk_path: string | null;
 }
 
 export type ServerSettings = AccountSettings['imap'];

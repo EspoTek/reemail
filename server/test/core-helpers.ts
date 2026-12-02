@@ -19,12 +19,15 @@ export const PUBLIC_URL = 'http://reemail.test';
 export interface FakeEngine extends MailEngine {
   calls: string[];
   nextTest: ConnectionTest;
+  /** What the mail server lists as folders that can be switched on; 'offline' when the account is not connected. */
+  folders: { path: string; label: string }[] | 'offline';
 }
 
 export function fakeEngine(): FakeEngine {
   const engine: FakeEngine = {
     calls: [],
     nextTest: { imap: { ok: true }, smtp: { ok: true } },
+    folders: 'offline',
     async start() {},
     async stop() {},
     accountAdded(id) { engine.calls.push(`added:${id}`); },
@@ -38,6 +41,11 @@ export function fakeEngine(): FakeEngine {
     async compose() { throw new Error('the fake engine does not send'); },
     async fetchSource() { throw new Error('the fake engine has no mail server'); },
     changesQueued(id) { engine.calls.push(`changes:${id}`); },
+    async listFolders() {
+      if (engine.folders === 'offline') throw Object.assign(new Error('offline'), { statusCode: 503 });
+      return engine.folders;
+    },
+    foldersChanged(id) { engine.calls.push(`folders:${id}`); },
   };
   return engine;
 }
@@ -87,7 +95,7 @@ export async function owner(t: TestApp): Promise<{ cookie: string; userId: strin
 }
 
 /** A same-origin request as the web app makes it. */
-export function call(t: TestApp, cookie: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) {
+export function call(t: TestApp, cookie: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: object) {
   return t.app.inject({ method, url, headers: { cookie, origin: PUBLIC_URL }, ...(payload === undefined ? {} : { payload }) });
 }
 
@@ -118,9 +126,9 @@ export function seedMessage(t: TestApp, accountId: string, threadId: string, bod
 export function seedThread(t: TestApp, userId: string, accountId: string, subject = 'Re: Fwd: Invoice 42'): string {
   const id = newId();
   const now = Date.now();
-  t.db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, has_incoming,
+  t.db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet,
       status, bucket_id, due, kicked_at, unread, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 'Jules Vendor', 'jules@vendor.test', ?, 'Please pay', 1, 'inbox', NULL, NULL, NULL, 1, ?, ?)`)
+    VALUES (?, ?, ?, ?, 'Jules Vendor', 'jules@vendor.test', ?, 'Please pay', 'inbox', NULL, NULL, NULL, 1, ?, ?)`)
     .run(id, userId, accountId, subject, now, now, now);
   seedMessage(t, accountId, id, 'Please pay invoice 42.', now);
   return id;

@@ -42,7 +42,7 @@ export function sendRoutes(app: FastifyInstance, ctx: Ctx): void {
     schema: {
       tags: ['mail'],
       summary: 'Who a reply goes to',
-      description: '`reply`: the latest email from someone else\'s Reply-To, else its sender. `all`: everyone else on that email as Cc too, without your own addresses.',
+      description: '`reply`: the latest email from someone else\'s Reply-To, else its sender. `all`: everyone else on that email as Cc too, without your own addresses. In a thread holding only your own mail, the people your latest email went to.',
       params,
       response: { '4xx': error },
     },
@@ -50,17 +50,17 @@ export function sendRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.post('/api/threads/:id/reply', {
     config: { auth: 'full' },
-    schema: { tags: ['mail'], summary: 'Reply in a thread', description: `Answers the thread's latest email from someone else. ${sends} Returns the sent message.`, params, body: jsonSchema(ReplyBody), response: { '4xx': error, '5xx': error } },
+    schema: { tags: ['mail'], summary: 'Reply in a thread', description: `Answers the thread's latest email from someone else (or your own, when there is none). ${sends} Returns the sent message.`, params, body: jsonSchema(ReplyBody), response: { '4xx': error, '5xx': error } },
   }, async (request) => ctx.engine.sendReply(authOf(request).userId, (request.params as { id: string }).id, draftOf(request.body as Draft)));
 
   app.post('/api/threads/:id/forward', {
     config: { auth: 'full' },
-    schema: { tags: ['mail'], summary: 'Forward a thread\'s latest email', description: `The text, then the thread's latest email from someone else as it was written, with its attachments. ${sends} 503 when the account is not connected (the original is fetched from the mail server). Returns the sent message.`, params, body: jsonSchema(ReplyBody), response: { '4xx': error, '5xx': error } },
+    schema: { tags: ['mail'], summary: 'Forward a thread\'s latest email', description: `The text, then the thread's latest email from someone else (or your own, when there is none) as it was written, with its attachments. ${sends} 503 when the account is not connected (the original is fetched from the mail server). Returns the sent message.`, params, body: jsonSchema(ReplyBody), response: { '4xx': error, '5xx': error } },
   }, async (request) => ctx.engine.forward(authOf(request).userId, (request.params as { id: string }).id, draftOf(request.body as Draft)));
 
   app.post('/api/compose', {
     config: { auth: 'full' },
-    schema: { tags: ['mail'], summary: 'Send a new email', description: `${sends} The new conversation stays out of sight until someone answers it. Returns { threadId, message }.`, body: jsonSchema(ComposeBody), response: { '4xx': error, '5xx': error } },
+    schema: { tags: ['mail'], summary: 'Send a new email', description: `${sends} The new conversation is a thread of its own. Returns { threadId, message }.`, body: jsonSchema(ComposeBody), response: { '4xx': error, '5xx': error } },
   }, async (request) => {
     const body = request.body as z.infer<typeof ComposeBody>;
     return ctx.engine.compose(authOf(request).userId, body.accountId, body.subject, draftOf(body));

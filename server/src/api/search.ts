@@ -17,7 +17,7 @@ export function searchRoutes(app: FastifyInstance, ctx: Ctx): void {
     schema: {
       tags: ['mail'],
       summary: 'Search threads',
-      description: 'Threads in any status (new, in a bucket, done or binned) where every word appears, ignoring case, in the subject or in the sender\'s name or address or the text of one of the emails. Newest first, at most 50, each with all its messages, as { threads }. 400 when q is shorter than 2 characters.',
+      description: 'Threads in any status (new, in a bucket, done, binned or in spam) where every word appears, ignoring case, in the subject or in the sender\'s name or address or the text of one of the emails. Newest first, at most 50, each with all its messages, as { threads }. 400 when q is shorter than 2 characters.',
       querystring: jsonSchema(SearchQuery),
       response: { '4xx': jsonSchema(ErrorSchema, 'output') },
     },

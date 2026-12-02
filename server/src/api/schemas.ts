@@ -65,6 +65,7 @@ export const Action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('done'), threadId: Id }),
   z.strictObject({ type: z.literal('trash'), threadId: Id }),
   z.strictObject({ type: z.literal('untriage'), threadId: Id }),
+  z.strictObject({ type: z.literal('notSpam'), threadId: Id }),
   z.strictObject({ type: z.literal('kick'), threadId: Id }),
   z.strictObject({
     type: z.literal('addWaiting'), id: ClientId, accountId: Id,

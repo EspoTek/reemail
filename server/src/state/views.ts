@@ -13,8 +13,7 @@ export interface ThreadRow {
   from_email: string;
   date: number;
   snippet: string;
-  has_incoming: number;
-  status: 'inbox' | 'bucket' | 'done' | 'trash';
+  status: 'inbox' | 'bucket' | 'done' | 'trash' | 'spam';
   bucket_id: string | null;
   due: string | null;
   kicked_at: number | null;
@@ -97,10 +96,11 @@ export interface BucketRow {
 }
 
 /**
- * The active set: what the web app holds. Unfinished threads that contain mail from someone else, plus any
- * thread an open wait points at (an acknowledged wait no longer pulls its thread in). `t` is the threads alias.
+ * The active set: what the web app holds. Unfinished threads, including ones that hold only your own mail (the
+ * owner's call, 2026-12-02: reemail hides nothing), plus any thread an open wait points at (an acknowledged wait no
+ * longer pulls its thread in). `t` is the threads alias.
  */
-const ACTIVE = `((t.has_incoming = 1 AND t.status IN ('inbox', 'bucket'))
+const ACTIVE = `(t.status IN ('inbox', 'bucket')
   OR t.id IN (SELECT w.thread_id FROM waits w WHERE w.user_id = t.user_id AND w.acked = 0 AND w.thread_id IS NOT NULL))`;
 
 function messageView(m: MessageRow): MessageView {
@@ -147,6 +147,11 @@ function loadThreads(db: DB, where: string, params: (string | number)[]): Thread
   ).iterate(...params) as unknown as Iterable<MessageRow>;
   for (const m of messages) byThread.get(m.thread_id)!.push(messageView(m));
   return threads.map((t) => threadView(t, byThread.get(t.id)!));
+}
+
+/** An account's spam (Check spam), newest first, each with its messages. */
+export function spamThreads(db: DB, userId: string, accountId: string): ThreadView[] {
+  return loadThreads(db, "t.user_id = ? AND t.account_id = ? AND t.status = 'spam'", [userId, accountId]);
 }
 
 export function activeThreads(db: DB, userId: string): ThreadView[] {

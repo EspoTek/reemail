@@ -1,6 +1,6 @@
 // Changes on the mail server for the sorting done in reemail: Done moves a thread's INBOX mail to the account's Archive
-// folder, Bin moves it to the Trash folder, undo (and taking a thread out of Bin) moves it back, and reading a thread
-// sets \Seen on its mail. The core queues them in mail_changes (src/state/mailchanges.ts); this makes them, in order, on
+// folder, Bin moves it to the Trash folder, Not spam moves spam from the Junk folder to INBOX, undo (and taking a thread
+// out of Bin) moves it back, and reading a thread sets \Seen on its mail. The core queues them in mail_changes (src/state/mailchanges.ts); this makes them, in order, on
 // the account's own connection. Besides filing replies in Sent, this is the only code that changes the mail server, and
 // the read-only guard test holds it to two calls, each by UID, each with the folder opened read-write only for that
 // call: ImapFlow's messageMove, and messageFlagsAdd with \Seen.
@@ -102,7 +102,11 @@ function sortOf(change: QueuedChange): { what: string; where: string; args: stri
   if (change.to_special !== null) {
     return { what: change.to_special === 'archive' ? 'archived' : 'moved to the trash', where: "kind = 'move' AND to_special = ?", args: [change.to_special] };
   }
-  if (change.from_special === null) throw new Error(`reemail: queued move ${change.id} is between two named folders, which reemail never queues`);
+  if (change.from_special === null) {
+    // Between two named folders: Not spam (Junk to INBOX) and its undo (INBOX back to Junk).
+    if (change.to_path === 'INBOX') return { what: 'moved out of spam', where: "kind = 'move' AND from_special IS NULL AND to_path = 'INBOX'", args: [] };
+    return { what: 'moved back to spam', where: "kind = 'move' AND from_path = 'INBOX' AND to_path IS NOT NULL", args: [] };
+  }
   return { what: `moved back from the ${change.from_special}`, where: "kind = 'move' AND to_path IS NOT NULL AND from_special = ?", args: [change.from_special] };
 }
 

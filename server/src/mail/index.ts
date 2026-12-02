@@ -5,7 +5,7 @@ import type { ConnectionOptions } from 'node:tls';
 import type { AccountSettings, ConnectionTest, MailEngine, MailEngineDeps } from '../types.ts';
 import { AccountRunner } from './account.ts';
 import { describeError, imapClient, smtpTransport, withTimeout } from './connect.ts';
-import { compose, forward, sendReply } from './send.ts';
+import { compose, forward, httpError, sendReply } from './send.ts';
 import type { Sent, SendContext } from './send.ts';
 import { fetchSource } from './source.ts';
 
@@ -99,6 +99,18 @@ export function createMailEngineWith(deps: MailEngineDeps, options: EngineOption
     changesQueued(accountId) {
       // An account that is not running yet works through its queue when it connects.
       runners.get(accountId)?.changesQueued();
+    },
+
+    async listFolders(accountId) {
+      const runner = runners.get(accountId);
+      const folders = runner === undefined ? 'offline' : await runner.listFolders();
+      if (folders === 'offline') throw httpError(503, "This account isn't connected right now, so its folders can't be listed.");
+      return folders;
+    },
+
+    foldersChanged(accountId) {
+      // An account that is not running yet reads its folders when it connects.
+      runners.get(accountId)?.foldersChanged();
     },
   };
 }

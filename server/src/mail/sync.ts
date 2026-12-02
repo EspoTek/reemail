@@ -7,8 +7,8 @@ import type { DB } from '../db.ts';
 import { tx } from '../db.ts';
 import { userFacing } from './connect.ts';
 import type { AccountRow } from './connect.ts';
-import { ingestMessages } from './ingest.ts';
-import type { FetchedMessage, IngestMode, IngestResult } from './ingest.ts';
+import { forgetGoneSpam, ingestMessages } from './ingest.ts';
+import type { FetchedMessage, FolderRole, IngestMode, IngestResult } from './ingest.ts';
 import { readMessage } from './parse.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -20,7 +20,7 @@ export const BATCH_MESSAGES = 50;
 export const BATCH_BYTES = 8 * 1024 * 1024;
 const SIZE_CHUNK = 1000;
 
-export type FolderRole = 'inbox' | 'sent';
+export type { FolderRole };
 
 /** Opens a mailbox with EXAMINE. This is the only way the engine opens mailboxes. */
 export async function examine(client: ImapFlow, path: string): Promise<{ lock: MailboxLockObject; box: MailboxObject }> {
@@ -45,6 +45,46 @@ export function findSentPath(folders: ListResponse[]): string {
     if (hit) return hit.path;
   }
   throw userFacing("Can't find a Sent folder on this account, so replies sent from reemail can't be filed there.");
+}
+
+const selectable = (folders: ListResponse[]) => folders.filter(f => !f.flags.has('\\Noselect') && !f.flags.has('\\NonExistent'));
+
+/** Common names of a spam folder, best first (compared without case). */
+const JUNK_PATHS = ['junk', 'spam', 'junk e-mail', 'junk email', 'bulk mail', 'inbox.junk', 'inbox.spam', 'inbox/junk', 'inbox/spam'];
+
+/**
+ * The Junk (spam) folder among the account's folders (from LIST): the one the server flags \Junk, else one with a
+ * common name. Null when the server has none, a documented outcome: Check spam then says so, and reemail never makes one.
+ */
+export function junkFolderOrNull(folders: ListResponse[]): string | null {
+  const open = selectable(folders);
+  const flagged = open.find(f => f.specialUse === '\\Junk' && f.specialUseSource === 'extension') ?? open.find(f => f.specialUse === '\\Junk');
+  if (flagged) return flagged.path;
+  for (const path of JUNK_PATHS) {
+    const named = open.find(f => f.path.toLowerCase() === path);
+    if (named) return named.path;
+  }
+  return null;
+}
+
+/** A folder the owner can switch on for an account. label: its path for people, without a leading INBOX. */
+export interface SwitchableFolder { path: string; label: string }
+
+/**
+ * The folders the owner can switch on for an account: every one that can be opened, except INBOX (always read), Sent
+ * (read as your own mail), Junk (Check spam shows it), Drafts (not mail anyone sent) and All Mail (a copy of every
+ * email, your sent mail too).
+ */
+export function switchableFolders(folders: ListResponse[], sentPath: string, junkPath: string | null): SwitchableFolder[] {
+  return selectable(folders)
+    .filter(f => f.path.toUpperCase() !== 'INBOX' && f.path !== sentPath && f.path !== junkPath
+      && f.specialUse !== '\\Drafts' && f.specialUse !== '\\All' && f.specialUse !== '\\Sent' && f.specialUse !== '\\Junk')
+    .map(f => {
+      const parts = f.delimiter ? f.path.split(f.delimiter) : [f.path];
+      if (parts.length > 1 && parts[0]!.toUpperCase() === 'INBOX') parts.shift();
+      return { path: f.path, label: parts.join(' / ') };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /** Progress through a first pass, kept in memory so a dropped connection resumes where it stopped. */
@@ -73,7 +113,7 @@ export async function syncFolder(client: ImapFlow, ctx: FolderSyncContext, path:
     const state = ctx.db.prepare('SELECT uidvalidity, last_uid FROM folder_sync WHERE account_id = ? AND path = ?')
       .get(ctx.account.id, path) as FolderSyncRow | undefined;
     const mode: IngestMode = state && state.uidvalidity === uidvalidity ? 'live' : 'initial';
-    const label = role === 'inbox' ? 'INBOX' : 'Sent';
+    const label = role === 'sent' ? 'Sent' : path;
 
     let uids: number[];
     if (mode === 'live') {
@@ -81,7 +121,7 @@ export async function syncFolder(client: ImapFlow, ctx: FolderSyncContext, path:
       const last = state!.last_uid;
       uids = (await searchUids(client, { uid: `${last + 1}:*` }, path)).filter(u => u > last);
     } else {
-      const query = role === 'inbox' ? { all: true } : { since: new Date(Date.now() - SENT_HISTORY_DAYS * DAY) };
+      const query = role === 'sent' ? { since: new Date(Date.now() - SENT_HISTORY_DAYS * DAY) } : { all: true };
       const resume = ctx.progress.get(path);
       const after = resume && resume.uidvalidity === uidvalidity ? resume.lastUid : 0;
       uids = (await searchUids(client, query, path)).filter(u => u > after);
@@ -113,6 +153,16 @@ export async function syncFolder(client: ImapFlow, ctx: FolderSyncContext, path:
       // Nothing to fetch still marks the pass as done, from the folder's next UID on.
       if (batches.length === 0) saveFolderState(ctx.db, ctx.account.id, path, role, uidvalidity, box.uidNext - 1);
       ctx.progress.delete(path);
+    }
+    if (role === 'junk') {
+      // Spam the server has emptied out of Junk, or another mail client deleted or moved, leaves Check spam.
+      const present = new Set(await searchUids(client, { all: true }, path));
+      if (ctx.stopped()) return;
+      const gone = tx(ctx.db, () => forgetGoneSpam(ctx.db, ctx.account, path, uidvalidity, present));
+      if (gone.length > 0) {
+        ctx.log(`${ctx.account.email}: ${gone.length} spam email${gone.length === 1 ? '' : 's'} no longer in ${path}`);
+        ctx.onBatch({ threadIds: gone, arrivals: [], stored: 0, changesQueued: false });
+      }
     }
   } finally {
     lock.release();
@@ -169,7 +219,7 @@ async function fetchBatch(client: ImapFlow, ctx: FolderSyncContext, uids: number
     if (!msg.flags) throw new Error(`reemail: the server sent no flags for UID ${msg.uid} in ${path}`);
     if (msg.internalDate === undefined) throw new Error(`reemail: the server sent no INTERNALDATE for UID ${msg.uid} in ${path}`);
     const parsed = await readMessage(msg.source, reason => ctx.log(`${ctx.account.email}: couldn't read UID ${msg.uid} in ${path} (${reason}); stored as it arrived`));
-    out.push({ parsed, folderPath: path, inSent: role === 'sent', uidvalidity, uid: msg.uid, seen: msg.flags.has('\\Seen'), receivedAt: new Date(msg.internalDate).getTime() });
+    out.push({ parsed, folderPath: path, role, uidvalidity, uid: msg.uid, seen: msg.flags.has('\\Seen'), receivedAt: new Date(msg.internalDate).getTime() });
   }
   return out;
 }

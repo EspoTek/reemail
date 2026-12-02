@@ -25,12 +25,13 @@ function setup(): { db: DB; account: AccountRow } {
 }
 
 let uid = 0;
+const roleOf = (folder: string) => folder === 'INBOX' ? 'inbox' as const : folder === 'Sent' ? 'sent' as const : folder === 'Junk' ? 'junk' as const : 'folder' as const;
 function msg(p: Partial<ParsedMessage> & { messageId: string; from: ParsedMessage['from']; date: number }, opts: { seen?: boolean; folder?: string } = {}): FetchedMessage {
   const parsed: ParsedMessage = {
     inReplyTo: null, references: [], subject: 'Shelf order', replyTo: null, to: [ME], cc: [], bodyText: 'text of ' + p.messageId,
     snippet: 'snippet of ' + p.messageId, attachments: [], problem: null, hasHtml: false, ...p,
   };
-  return { parsed, folderPath: opts.folder ?? 'INBOX', inSent: opts.folder === 'Sent', uidvalidity: 7, uid: ++uid, seen: opts.seen ?? false, receivedAt: p.date };
+  return { parsed, folderPath: opts.folder ?? 'INBOX', role: roleOf(opts.folder ?? 'INBOX'), uidvalidity: 7, uid: ++uid, seen: opts.seen ?? false, receivedAt: p.date };
 }
 
 function ingest(db: DB, account: AccountRow, m: FetchedMessage[], mode: IngestMode = 'live') {
@@ -82,9 +83,8 @@ test('summary: latest date either way, sender and snippet from the latest messag
   const { db, account } = setup();
   ingest(db, account, [msg({ messageId: 'q1@x', from: ROBIN, date: T0, subject: 'Quote', snippet: 'can you quote' })]);
   const id = threadOf(db, 'q1@x');
-  assert.equal(thread(db, id).has_incoming, 1);
-  // Your reply (From matches the account, case-insensitively) moves the date but not the sender or snippet.
-  ingest(db, account, [msg({ messageId: 'q2@x', from: { name: 'Sam', email: 'sam@EXAMPLE.com' }, to: [ROBIN], date: T0 + 1000, inReplyTo: 'q1@x', subject: 'Re: Quote', snippet: 'here it is' })]);
+  // Your reply, found in Sent, moves the date but not the sender or snippet.
+  ingest(db, account, [msg({ messageId: 'q2@x', from: ME, to: [ROBIN], date: T0 + 1000, inReplyTo: 'q1@x', subject: 'Re: Quote', snippet: 'here it is' }, { folder: 'Sent' })]);
   let t = thread(db, id);
   assert.equal(t.date, T0 + 1000);
   assert.equal(t.from_email, ROBIN.email);
@@ -109,14 +109,46 @@ test('mail in Sent is yours even when sent from another of your addresses', () =
   assert.deepEqual([thread(db, id).status, thread(db, id).unread], ['done', 0]);
 });
 
-test('a thread holding only your own mail is hidden (has_incoming 0) and shows who you wrote to', () => {
+test('a thread holding only your own mail is not unread and shows who you wrote to', () => {
   const { db, account } = setup();
   ingest(db, account, [msg({ messageId: 'o1@x', from: ME, to: [JO], date: T0, subject: 'Hello' }, { folder: 'Sent' })]);
   const t = thread(db, threadOf(db, 'o1@x'));
-  assert.equal(t.has_incoming, 0);
   assert.equal(t.unread, 0);
   assert.equal(t.status, 'inbox');
   assert.equal(t.from_email, JO.email);
+});
+
+test('mail in INBOX from your own address is mail you received: a note to yourself, a shop\'s order notification', () => {
+  const { db, account } = setup();
+  ingest(db, account, [msg({ messageId: 'note@x', from: ME, to: [ME], date: T0, subject: 'Submit the tax form' })]);
+  ingest(db, account, [msg({ messageId: 'order@x', from: ME, to: [ME], replyTo: [ROBIN], date: T0 + 1, subject: 'New order #12' })]);
+  for (const id of ['note@x', 'order@x']) {
+    assert.equal((db.prepare('SELECT mine FROM messages WHERE message_id = ?').get(id) as { mine: number }).mine, 0);
+    const t = thread(db, threadOf(db, id));
+    assert.deepEqual([t.unread, t.status, t.from_email], [1, 'inbox', ME.email]);
+  }
+});
+
+test('mail you sent yourself, read from Sent before INBOX, shows once it is delivered', () => {
+  const { db, account } = setup();
+  db.prepare("INSERT INTO waits (id, user_id, account_id, who, email, note, created_at, acked) VALUES ('w', 'u1', 'a1', 'Sam', ?, '', 0, 1)").run(ME.email);
+  ingest(db, account, [msg({ messageId: 'self@x', from: ME, to: [ME], date: T0, subject: 'Reminder' }, { folder: 'Sent' })]);
+  const id = threadOf(db, 'self@x');
+  assert.equal(thread(db, id).unread, 0);
+  db.prepare("UPDATE threads SET status = 'done' WHERE id = ?").run(id);
+
+  const r = ingest(db, account, [msg({ messageId: 'self@x', from: ME, to: [ME], date: T0, subject: 'Reminder' })]);
+  assert.equal(r.stored, 0);
+  assert.deepEqual(r.threadIds, [id]);
+  assert.deepEqual(r.arrivals, [{ waitId: 'w', threadId: id }]);
+  const row = { ...db.prepare("SELECT folder_path, mine FROM messages WHERE message_id = 'self@x'").get() };
+  assert.deepEqual(row, { folder_path: 'INBOX', mine: 0 });
+  const t = thread(db, id);
+  assert.deepEqual([t.unread, t.status], [1, 'inbox']);
+
+  // Seen in Sent again (a later pass): it stays mail you received.
+  ingest(db, account, [msg({ messageId: 'self@x', from: ME, to: [ME], date: T0, subject: 'Reminder' }, { folder: 'Sent' })]);
+  assert.equal((db.prepare("SELECT mine FROM messages WHERE message_id = 'self@x'").get() as { mine: number }).mine, 0);
 });
 
 test('state on arrival: initial unread from \\Seen; live unread 1; done and bin reopen; a bucket stays; your mail changes nothing', () => {
@@ -179,7 +211,7 @@ test('waiting on: live mail from the person fills the wait; initial sync and you
 
   let r = ingest(db, account, [msg({ messageId: 'old@x', from: ROBIN, date: T0 })], 'initial');
   assert.deepEqual(r.arrivals, []);
-  r = ingest(db, account, [msg({ messageId: 'mine@x', from: ME, to: [ROBIN], date: T0 + 1, subject: 'Ping' })]);
+  r = ingest(db, account, [msg({ messageId: 'mine@x', from: ME, to: [ROBIN], date: T0 + 1, subject: 'Ping' }, { folder: 'Sent' })]);
   assert.deepEqual(r.arrivals, []);
 
   r = ingest(db, account, [msg({ messageId: 'new@x', from: ROBIN, date: T0 + 2, subject: 'Answer' })]);

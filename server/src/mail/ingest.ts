@@ -4,6 +4,7 @@
 import type { DB } from '../db.ts';
 import { newId } from '../crypto.ts';
 import type { Person } from '../types.ts';
+import { loadAccount } from './connect.ts';
 import type { AccountRow } from './connect.ts';
 import { PARSER_VERSION } from './parse.ts';
 import type { AttachmentInfo, ParsedMessage } from './parse.ts';
@@ -15,12 +16,18 @@ const SUBJECT_WINDOW = 30 * DAY;
 /** IMAP calls the inbox INBOX on every server (RFC 3501), and the engine syncs it by that name. */
 const INBOX = 'INBOX';
 
+/**
+ * What a folder holds. 'sent': mail you sent, whichever of your addresses it was sent from. 'inbox' and 'folder' (one
+ * the owner switched on for the account): mail you received, to sort. 'junk': the account's spam folder, whose mail is
+ * shown only by Check spam until Not spam takes it out.
+ */
+export type FolderRole = 'inbox' | 'sent' | 'folder' | 'junk';
+
 /** One message fetched from a folder. */
 export interface FetchedMessage {
   parsed: ParsedMessage;
   folderPath: string;
-  /** Found in the account's Sent folder: yours, whichever of your addresses it was sent from. */
-  inSent: boolean;
+  role: FolderRole;
   uidvalidity: number;
   uid: number;
   /** The server's \Seen flag. */
@@ -45,7 +52,7 @@ export interface IngestResult {
   changesQueued: boolean;
 }
 
-interface ExistingRow { id: string; folder_path: string; uidvalidity: number; uid: number }
+interface ExistingRow { id: string; thread_id: string; folder_path: string; uidvalidity: number; uid: number; mine: number; status: string }
 interface ThreadRow { id: string; status: string; unread: number }
 
 export function ingestMessages(db: DB, account: AccountRow, messages: FetchedMessage[], mode: IngestMode, now: number): IngestResult {
@@ -53,45 +60,70 @@ export function ingestMessages(db: DB, account: AccountRow, messages: FetchedMes
   const arrivals: IngestResult['arrivals'] = [];
   let changesQueued = false;
   let stored = 0;
-  const own = account.email.toLowerCase();
 
   for (const m of messages) {
     const p = m.parsed;
-    const existing = db.prepare('SELECT id, folder_path, uidvalidity, uid FROM messages WHERE account_id = ? AND message_id = ? LIMIT 1')
+    const received = m.role === 'inbox' || m.role === 'folder';
+    const existing = db.prepare(`SELECT m.id, m.thread_id, m.folder_path, m.uidvalidity, m.uid, m.mine, t.status FROM messages m
+                                 JOIN threads t ON t.id = m.thread_id WHERE m.account_id = ? AND m.message_id = ? LIMIT 1`)
       .get(account.id, p.messageId) as ExistingRow | undefined;
     if (existing) {
       // Known already. Record where it lives now when it is a reply sent from reemail now seen in a folder, a
       // folder read again after its UIDVALIDITY changed, or mail back in INBOX from elsewhere (undo moved it back
       // from the archive, perhaps before reemail recorded that move). Otherwise it is the same mail in a second
-      // folder. Either way it is not new mail: nothing else changes (no unread, no status, no wait arrival).
+      // folder, and it is not new mail: nothing else changes (no unread, no status, no wait arrival)...
       const backInInbox = m.folderPath === INBOX && existing.folder_path !== INBOX;
       if (existing.uid === 0 || backInInbox || (existing.folder_path === m.folderPath && existing.uidvalidity !== m.uidvalidity)) {
         db.prepare('UPDATE messages SET folder_path = ?, uidvalidity = ?, uid = ? WHERE id = ?').run(m.folderPath, m.uidvalidity, m.uid, existing.id);
       }
+      // ...unless it is mail you sent to yourself, read from Sent (or sent from reemail) before its delivery to INBOX,
+      // or spam taken out of the Junk folder in another mail client. Arriving where you receive mail, it is mail you
+      // received like any other.
+      if (received && (existing.mine === 1 || existing.status === 'spam')) {
+        if (existing.status === 'spam') {
+          db.prepare('UPDATE messages SET folder_path = ?, uidvalidity = ?, uid = ? WHERE id = ?').run(m.folderPath, m.uidvalidity, m.uid, existing.id);
+        }
+        db.prepare('UPDATE messages SET mine = 0 WHERE id = ?').run(existing.id);
+        if (receiveInto(db, existing.thread_id, mode, m.seen, now)) changesQueued = true;
+        refreshSummary(db, existing.thread_id, account, now);
+        changed.add(existing.thread_id);
+        if (mode === 'live') arrivals.push(...matchWaits(db, account, p.from, existing.thread_id, now));
+      }
       continue;
     }
 
-    const mine = m.inSent || p.from.email.toLowerCase() === own;
+    // Yours only when found in Sent. Mail in INBOX was delivered to you, whatever its From says: mail you send
+    // yourself, and the notifications a shop or service sends in your own name, are mail to deal with.
+    const mine = m.role === 'sent';
     const date = p.date ?? m.receivedAt;
+
+    if (m.role === 'junk') {
+      // Spam: a thread of its own (it never joins a conversation or brings one back), unread as the server has it, and
+      // no wait arrival. Check spam shows it.
+      const threadId = newId();
+      db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet,
+                    status, bucket_id, due, kicked_at, unread, created_at, updated_at)
+                  VALUES (?, ?, ?, '', '', '', 0, '', 'spam', NULL, NULL, NULL, ?, ?, ?)`)
+        .run(threadId, account.user_id, account.id, m.seen ? 0 : 1, now, now);
+      insertMessage(db, {
+        id: newId(), accountId: account.id, threadId, folderPath: m.folderPath, uidvalidity: m.uidvalidity, uid: m.uid,
+        parsed: p, date, mine: false, now,
+      });
+      refreshSummary(db, threadId, account, now);
+      changed.add(threadId);
+      stored++;
+      continue;
+    }
+
     let threadId = findThread(db, account, p, date);
     if (threadId === null) {
       threadId = newId();
-      db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, has_incoming,
+      db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet,
                     status, bucket_id, due, kicked_at, unread, created_at, updated_at)
-                  VALUES (?, ?, ?, '', '', '', 0, '', 0, 'inbox', NULL, NULL, NULL, ?, ?, ?)`)
+                  VALUES (?, ?, ?, '', '', '', 0, '', 'inbox', NULL, NULL, NULL, ?, ?, ?)`)
         .run(threadId, account.user_id, account.id, mine ? 0 : unreadFor(mode, m.seen), now, now);
     } else if (!mine) {
-      const t = db.prepare('SELECT id, status, unread FROM threads WHERE id = ?').get(threadId) as ThreadRow | undefined;
-      if (!t) throw new Error(`reemail: thread ${threadId} vanished while storing a message`);
-      // A reply to something finished (Done) or binned is new again (the owner's call for the Bin, 2026-12-01: otherwise
-      // the reply would show on their phone but not in reemail). A thread in a bucket keeps its bucket, due date and kick.
-      const status = t.status === 'done' || t.status === 'trash' ? 'inbox' : t.status;
-      // Its older mail stays in the archive, as in any mail client: undo of that Done no longer brings it back.
-      if (t.status === 'done') db.prepare('UPDATE messages SET moved_from = NULL WHERE thread_id = ?').run(threadId);
-      const unread = unreadFor(mode, m.seen) === 1 ? 1 : t.unread;
-      db.prepare('UPDATE threads SET status = ?, unread = ? WHERE id = ?').run(status, unread, threadId);
-      // Its older mail goes back out of Trash, so the server emptying its Trash never deletes it.
-      if (t.status === 'trash' && queueOutOfBin(db, threadId, now)) changesQueued = true;
+      if (receiveInto(db, threadId, mode, m.seen, now)) changesQueued = true;
     }
 
     insertMessage(db, {
@@ -105,6 +137,24 @@ export function ingestMessages(db: DB, account: AccountRow, messages: FetchedMes
     if (mode === 'live' && !mine) arrivals.push(...matchWaits(db, account, p.from, threadId, now));
   }
   return { threadIds: [...changed], arrivals, stored, changesQueued };
+}
+
+/**
+ * Mail received into an existing thread. A reply to something finished (Done) or binned is new again (the owner's
+ * call for the Bin, 2026-12-01: otherwise the reply would show on their phone but not in reemail), and so is spam
+ * taken out of Junk in another mail client. A thread in a bucket keeps its bucket, due date and kick. True when changes
+ * for the mail server were queued.
+ */
+function receiveInto(db: DB, threadId: string, mode: IngestMode, seen: boolean, now: number): boolean {
+  const t = db.prepare('SELECT id, status, unread FROM threads WHERE id = ?').get(threadId) as ThreadRow | undefined;
+  if (!t) throw new Error(`reemail: thread ${threadId} vanished while storing a message`);
+  const status = t.status === 'done' || t.status === 'trash' || t.status === 'spam' ? 'inbox' : t.status;
+  // Its older mail stays in the archive, as in any mail client: undo of that Done no longer brings it back.
+  if (t.status === 'done') db.prepare('UPDATE messages SET moved_from = NULL WHERE thread_id = ?').run(threadId);
+  const unread = unreadFor(mode, seen) === 1 ? 1 : t.unread;
+  db.prepare('UPDATE threads SET status = ?, unread = ? WHERE id = ?').run(status, unread, threadId);
+  // Its older mail goes back out of Trash, so the server emptying its Trash never deletes it.
+  return t.status === 'trash' && queueOutOfBin(db, threadId, now);
 }
 
 function unreadFor(mode: IngestMode, seen: boolean): number {
@@ -142,16 +192,19 @@ export function insertMessage(db: DB, m: NewMessage): void {
  * The thread a message belongs to, or null for a new thread (a documented outcome the caller branches on).
  * 1. In-Reply-To or References names a stored message.  2. A stored message replies to this one (it was
  * stored first).  3. A reply-prefixed subject matches a recent thread that shares a participant.
+ * A spam thread is never joined: mail that answers spam starts a thread of its own.
  */
 export function findThread(db: DB, account: AccountRow, p: ParsedMessage, date: number): string | null {
   const ids = [...new Set([p.inReplyTo, ...p.references].filter((id): id is string => id !== null && id !== ''))];
   if (ids.length > 0) {
-    const row = db.prepare(`SELECT thread_id FROM messages WHERE account_id = ? AND message_id IN (${ids.map(() => '?').join(',')})
-                            ORDER BY date DESC LIMIT 1`).get(account.id, ...ids) as { thread_id: string } | undefined;
+    const row = db.prepare(`SELECT m.thread_id FROM messages m JOIN threads t ON t.id = m.thread_id
+                            WHERE m.account_id = ? AND t.status <> 'spam' AND m.message_id IN (${ids.map(() => '?').join(',')})
+                            ORDER BY m.date DESC LIMIT 1`).get(account.id, ...ids) as { thread_id: string } | undefined;
     if (row) return row.thread_id;
   }
 
-  const child = db.prepare('SELECT thread_id FROM messages WHERE account_id = ? AND in_reply_to = ? ORDER BY date LIMIT 1')
+  const child = db.prepare(`SELECT m.thread_id FROM messages m JOIN threads t ON t.id = m.thread_id
+                             WHERE m.account_id = ? AND t.status <> 'spam' AND m.in_reply_to = ? ORDER BY m.date LIMIT 1`)
     .get(account.id, p.messageId) as { thread_id: string } | undefined;
   if (child) return child.thread_id;
 
@@ -161,7 +214,7 @@ export function findThread(db: DB, account: AccountRow, p: ParsedMessage, date: 
   const own = account.email.toLowerCase();
   const people = new Set([p.from, ...p.to, ...p.cc].map(x => x.email.toLowerCase()).filter(e => e !== own));
   if (people.size === 0) return null;
-  const candidates = db.prepare('SELECT id, subject FROM threads WHERE account_id = ? AND date BETWEEN ? AND ? ORDER BY date DESC')
+  const candidates = db.prepare("SELECT id, subject FROM threads WHERE account_id = ? AND status <> 'spam' AND date BETWEEN ? AND ? ORDER BY date DESC")
     .all(account.id, date - SUBJECT_WINDOW, date + SUBJECT_WINDOW) as { id: string; subject: string }[];
   for (const t of candidates) {
     if (normaliseSubject(t.subject) !== subject) continue;
@@ -182,8 +235,8 @@ interface SummaryRow { subject: string; from_name: string; from_email: string; s
 
 /**
  * date = the latest message either way; subject, sender and snippet from the latest message that is not
- * yours. A thread that so far holds only your own mail (hidden from the UI by has_incoming = 0) shows
- * your latest message, with the person you wrote to as its "from".
+ * yours. A thread that so far holds only your own mail shows your latest message, with the person you wrote to
+ * as its "from".
  */
 export function refreshSummary(db: DB, threadId: string, account: AccountRow, now: number): void {
   const latest = db.prepare('SELECT MAX(date) AS date FROM messages WHERE thread_id = ?').get(threadId) as { date: number | null };
@@ -200,8 +253,42 @@ export function refreshSummary(db: DB, threadId: string, account: AccountRow, no
     const to = (JSON.parse(own.to_json) as Person[])[0] ?? { name: account.name, email: account.email };
     s = { subject: own.subject, name: to.name, email: to.email, snippet: own.snippet };
   }
-  db.prepare(`UPDATE threads SET subject = ?, from_name = ?, from_email = ?, snippet = ?, date = ?, has_incoming = ?, updated_at = ? WHERE id = ?`)
-    .run(s.subject, s.name, s.email, s.snippet, latest.date, incoming ? 1 : 0, now, threadId);
+  db.prepare(`UPDATE threads SET subject = ?, from_name = ?, from_email = ?, snippet = ?, date = ?, updated_at = ? WHERE id = ?`)
+    .run(s.subject, s.name, s.email, s.snippet, latest.date, now, threadId);
+}
+
+/**
+ * Migration 6 (2026-12-02): mail stored as yours because its From was the account's own address, though it was found
+ * in INBOX (and perhaps since moved to Archive or Trash), becomes mail you received. Mail found in Sent, or sent from
+ * reemail and not yet seen in a folder (uid 0), stays yours.
+ */
+export function receiveOwnAddressMail(db: DB, now: number): void {
+  const where = `m.mine = 1 AND m.uid > 0
+    AND m.folder_path NOT IN (SELECT f.path FROM folder_sync f WHERE f.account_id = m.account_id AND f.role = 'sent')`;
+  const threads = db.prepare(`SELECT DISTINCT m.thread_id, m.account_id FROM messages m WHERE ${where}`)
+    .all() as { thread_id: string; account_id: string }[];
+  db.prepare(`UPDATE messages SET mine = 0 WHERE id IN (SELECT m.id FROM messages m WHERE ${where})`).run();
+  for (const t of threads) refreshSummary(db, t.thread_id, loadAccount(db, t.account_id), now);
+}
+
+// ───────────── spam that left Junk ─────────────
+
+/**
+ * Spam no longer in the Junk folder (the server emptied it, or another mail client deleted or moved it elsewhere) is
+ * forgotten: its spam thread goes, and so does any undo or redo step that names it, since the email it would bring back
+ * is gone. Mail moved from Junk to INBOX or a switched-on folder comes back as new mail when that folder is read.
+ * `present`: every UID in the folder now. Returns the ids of the threads that went.
+ */
+export function forgetGoneSpam(db: DB, account: AccountRow, path: string, uidvalidity: number, present: Set<number>): string[] {
+  const rows = db.prepare(`SELECT m.thread_id, m.uidvalidity, m.uid FROM messages m JOIN threads t ON t.id = m.thread_id
+                           WHERE m.account_id = ? AND t.status = 'spam' AND m.folder_path = ? AND m.uid > 0`)
+    .all(account.id, path) as { thread_id: string; uidvalidity: number; uid: number }[];
+  const gone = [...new Set(rows.filter(r => r.uidvalidity !== uidvalidity || !present.has(r.uid)).map(r => r.thread_id))];
+  for (const id of gone) {
+    db.prepare('DELETE FROM history WHERE user_id = ? AND instr(changes_json, ?) > 0').run(account.user_id, JSON.stringify(id));
+    db.prepare('DELETE FROM threads WHERE id = ?').run(id);
+  }
+  return gone;
 }
 
 // ───────────── waiting on ─────────────

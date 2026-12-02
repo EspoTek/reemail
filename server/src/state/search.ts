@@ -1,4 +1,4 @@
-// Search: threads in any status whose subject, or some email's sender or text, holds every word asked for.
+// Search: threads in any status (spam too) whose subject, or some email's sender or text, holds every word asked for.
 import type { DB } from '../db.ts';
 import type { ThreadView } from '../types.ts';
 import { HttpError, notFound } from '../http/errors.ts';

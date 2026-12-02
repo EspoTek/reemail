@@ -106,3 +106,77 @@ test('migration 5 gives each existing bucket a hue, user by user in the order th
   assert.deepEqual(hues, { 'a-first': 250, 'a-second': 70, 'b-later': 340, 'j-only': 250 }, 'account order, then bucket order; each user has their own wheel');
   assert.throws(() => db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at) VALUES ('b-x', 'u1', 'acct-a', 'X', 2, 0)").run(), /hue is required/);
 });
+
+test('migration 6 makes mail found in INBOX from your own address mail you received, and drops has_incoming', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON;');
+  for (const m of MIGRATIONS.slice(0, 5)) runMigration(db, m);
+  db.exec('PRAGMA user_version = 5');
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.test', 'Sam', 'x', 0)").run();
+  db.prepare(`INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc,
+      smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state, sent_path)
+    VALUES ('a1', 'u1', 'sam@example.test', 'Sam', 0, 'imap.example.test', 993, 'tls', 'sam', 'x', 'smtp.example.test', 465, 'tls', 'sam', 'x', 0, 'ok', 'Sent Items')`).run();
+  db.prepare("INSERT INTO folder_sync (account_id, path, role, uidvalidity, last_uid) VALUES ('a1', 'Sent Items', 'sent', 1, 9), ('a1', 'INBOX', 'inbox', 1, 9)").run();
+  const addThread = (id: string, status: string, hasIncoming: number) => db.prepare(`INSERT INTO threads (id, user_id, account_id, subject,
+      from_name, from_email, date, snippet, has_incoming, status, bucket_id, due, kicked_at, unread, created_at, updated_at)
+    VALUES (?, 'u1', 'a1', 'S', 'F', 'f@example.test', 0, '', ?, ?, NULL, NULL, NULL, 0, 0, 0)`).run(id, hasIncoming, status);
+  const addMessage = (id: string, thread: string, folder: string, uid: number, mine: number, from: string, date: number) =>
+    db.prepare(`INSERT INTO messages (id, account_id, thread_id, folder_path, uidvalidity, uid, message_id, in_reply_to, references_json, subject,
+        from_name, from_email, to_json, cc_json, date, body_text, snippet, attachments_json, mine, created_at)
+      VALUES (?, 'a1', ?, ?, 1, ?, ?, NULL, '[]', ?, 'N', ?, '[{"name":"Sam","email":"sam@example.test"}]', '[]', ?, 'b', ?, '[]', ?, 0)`)
+      .run(id, thread, folder, uid, id + '@x', 'Subject ' + id, from, date, 'snippet ' + id, mine);
+  addThread('t-order', 'inbox', 0);
+  addMessage('order', 't-order', 'INBOX', 1, 1, 'sam@example.test', 10);
+  addThread('t-note', 'done', 0);
+  addMessage('note', 't-note', 'Archive', 2, 1, 'sam@example.test', 20);
+  addThread('t-sent', 'inbox', 0);
+  addMessage('sent', 't-sent', 'Sent Items', 3, 1, 'sam@example.test', 30);
+  addMessage('unseen', 't-sent', '', 0, 1, 'sam@example.test', 40);
+
+  migrate(db);
+
+  const mine = Object.fromEntries((db.prepare('SELECT id, mine FROM messages').all() as { id: string; mine: number }[]).map((m) => [m.id, m.mine]));
+  assert.deepEqual(mine, { order: 0, note: 0, sent: 1, unseen: 1 });
+  const threads = Object.fromEntries((db.prepare('SELECT id, status, subject FROM threads').all() as
+    { id: string; status: string; subject: string }[]).map((t) => [t.id, [t.status, t.subject]]));
+  assert.deepEqual(threads, {
+    't-order': ['inbox', 'Subject order'],
+    't-note': ['done', 'Subject note'],
+    't-sent': ['inbox', 'S'],
+  }, 'statuses are untouched; only threads with such mail are summarised again');
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('threads') WHERE name = 'has_incoming'").get() as { n: number }).n, 0);
+});
+
+test('migration 7 rebuilds threads and folder_sync with foreign keys off, losing nothing, and turns them back on', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON;');
+  for (const m of MIGRATIONS.slice(0, 6)) runMigration(db, m);
+  db.exec('PRAGMA user_version = 6');
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.test', 'Sam', 'x', 0)").run();
+  db.prepare(`INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc,
+      smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state)
+    VALUES ('a1', 'u1', 'sam@example.test', 'Sam', 0, 'imap.example.test', 993, 'tls', 'sam', 'x', 'smtp.example.test', 465, 'tls', 'sam', 'x', 0, 'ok')`).run();
+  db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at, hue) VALUES ('b1', 'u1', 'a1', 'Pay', 0, 0, 250)").run();
+  db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, status, bucket_id, due, kicked_at,
+      unread, created_at, updated_at) VALUES ('t1', 'u1', 'a1', 'Invoice', 'Jules', 'jules@example.test', 5, 'pay', 'bucket', 'b1', '2026-12-24', NULL, 1, 1, 2)`).run();
+  db.prepare(`INSERT INTO messages (id, account_id, thread_id, folder_path, uidvalidity, uid, message_id, in_reply_to, references_json, subject,
+      from_name, from_email, to_json, cc_json, date, body_text, snippet, attachments_json, mine, created_at)
+    VALUES ('m1', 'a1', 't1', 'INBOX', 1, 1, 'm1@x', NULL, '[]', 'Invoice', 'Jules', 'jules@example.test', '[]', '[]', 5, 'pay', 'pay', '[]', 0, 0)`).run();
+  db.prepare("INSERT INTO todos (id, user_id, text, due, thread_id, account_id, created_at, done_at) VALUES ('d1', 'u1', 'Pay it', NULL, 't1', 'a1', 0, NULL)").run();
+  db.prepare("INSERT INTO folder_sync (account_id, path, role, uidvalidity, last_uid) VALUES ('a1', 'INBOX', 'inbox', 1, 1)").run();
+
+  migrate(db);
+
+  assert.equal((db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys, 1);
+  assert.deepEqual({ ...db.prepare('SELECT status, bucket_id, due, unread, subject FROM threads').get() }, { status: 'bucket', bucket_id: 'b1', due: '2026-12-24', unread: 1, subject: 'Invoice' });
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number }).n, 1, 'no message went with the old threads table');
+  assert.equal((db.prepare("SELECT thread_id FROM todos WHERE id = 'd1'").get() as { thread_id: string }).thread_id, 't1');
+  assert.deepEqual({ ...db.prepare('SELECT path, role, last_uid FROM folder_sync').get() }, { path: 'INBOX', role: 'inbox', last_uid: 1 });
+  db.prepare("UPDATE threads SET status = 'spam' WHERE id = 't1'").run();
+  db.prepare("INSERT INTO folder_sync (account_id, path, role, uidvalidity, last_uid) VALUES ('a1', 'Junk', 'junk', 1, 0)").run();
+  assert.throws(() => db.prepare("UPDATE threads SET status = 'lost' WHERE id = 't1'").run(), /CHECK/);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  // The rebuilt threads table is still the one messages point at: deleting a thread takes its messages with it.
+  db.prepare("DELETE FROM threads WHERE id = 't1'").run();
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number }).n, 0);
+});

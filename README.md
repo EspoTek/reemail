@@ -23,8 +23,8 @@ Windows, Linux) all connect to it, so sorting done on one machine shows on every
 Sorting stays in reemail, and it reads your mailboxes read-only. It changes your mail server in
 these ways only: it files a copy of each email it sends in your Sent folder; when you mark a
 thread Done it moves that thread's mail from your inbox to your Archive folder, and Bin moves it
-to your Trash folder (undo moves it back); and mail you read in reemail is marked read on the
-server. It never deletes anything, and it never creates folders: without an Archive or Trash
+to your Trash folder; Not spam moves an email from your Junk folder to your inbox (undo moves
+any of these back); and mail you read in reemail is marked read on the server. It never deletes anything, and it never creates folders: without an Archive or Trash
 folder, the account says so and those moves wait until there is one.
 
 ## Layout

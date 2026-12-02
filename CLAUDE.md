@@ -69,12 +69,18 @@ The real app is being built now:
   shared with other services: keep the server lean), reached at https://reemail.example.com
   through the box's Cloudflare tunnel. Setting up through an agent is switched off for now.
 
+**What reemail reads.** INBOX and Sent, the account's Junk folder (shown only by Check spam), and
+any other folder the owner switches on for the account, whose mail is sorted like INBOX's and stays
+in its folder. Nothing is hidden (the owner, 2026-12-02): mail in INBOX is mail received even from
+your own address, and a thread holding only your own mail shows like any other.
+
 **Where sorting lives, and what reemail changes on the mail servers.** Buckets, action dates,
 done, bin, kick, todos and waiting-on live in reemail's database. reemail reads mailboxes
 read-only (IMAP `EXAMINE`, `BODY.PEEK`) and changes the mail servers in exactly these ways:
 it appends each email it sends (reply, forward, new) to the Sent folder; marking a thread Done
 moves its INBOX messages to the account's Archive folder and Bin moves them to its Trash folder
-(undo moves them back, and so does taking a thread out of the Bin any other way); and mail read
+(undo moves them back, and so does taking a thread out of the Bin any other way); Not spam moves
+an email from the account's Junk folder to INBOX (undo moves it back); and mail read
 in reemail (opened, or sorted while unread) gets `\Seen` on the server. Those changes are queued
 in the database (`mail_changes`) and made only by `server/src/mail/changes.ts`, by UID, moves with
 `UID MOVE`, or with UID COPY, STORE and `UID EXPUNGE` on a server without MOVE, and never with a

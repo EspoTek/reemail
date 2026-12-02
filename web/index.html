@@ -236,10 +236,13 @@
   .lst.due { --lcols: .9rem minmax(0, 11rem) 5.8rem minmax(0, 1fr) 6.6rem 4.6rem; }
   .lst.srch { --lcols: minmax(0, 13rem) minmax(0, 1fr) 7.5rem 4.6rem; }
   .lst.tdl { --lcols: 1.5rem minmax(0, 1fr) 7rem; }
+  .lst.spam { --lcols: minmax(0, 13rem) minmax(0, 1fr) 4.6rem; }
+  .lst.fldr { --lcols: minmax(0, 1fr) 5.5rem; }
   .lh, .lr { display: grid; grid-template-columns: var(--lcols); column-gap: 1.1rem; padding: 0 .7rem; }
   .lh { flex: none; align-items: baseline; padding-bottom: .6rem; border-bottom: 1px solid var(--ink); }
   .lt { grid-column: 1 / -3; display: flex; align-items: baseline; gap: .75rem; min-width: 0; }
-  .lst.tdl .lt { grid-column: 1 / -2; }
+  .lst.tdl .lt, .lst.spam .lt, .lst.fldr .lt { grid-column: 1 / -2; }
+  .lt .sub-ac { flex: 0 1 auto; min-width: 0; font: 400 .78rem/1 var(--mono); color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lt h2 { margin: 0; min-width: 0; font-size: 1.6rem; line-height: 1.2; font-weight: 700; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lt h2 .rn { all: inherit; display: inline; cursor: text; }
   .lt h2 .rn:hover, .lt h2 .rn:focus-visible { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
@@ -535,6 +538,19 @@
   .acr.on .la { display: inline-flex; margin-left: 1.5ch; }
   .acr .la button { font: 400 .74rem/1 var(--mono); padding: .3rem .8ch; margin: -.3rem 0; }
   .acr .la button:hover { background: var(--paper); color: var(--ink); }
+  .deck .go { margin: -.6rem 0 1.2rem; }
+  /* account folders: a calm settings list with an on/off switch each */
+  .fldr-note { flex: none; padding: .6rem .7rem .7rem; color: var(--grey); border-bottom: 1px solid var(--ink); }
+  .lst.fldr .sw-col { display: flex; justify-content: flex-end; align-items: center; }
+  .fldr-sw {
+    display: inline-block; min-width: 3.4rem; text-align: center;
+    font: 400 .74rem/1.4 var(--mono); padding: .14rem .6ch;
+    border: 1px solid var(--grey); color: var(--grey);
+  }
+  .fldr-sw.on { border-color: var(--ink); background: var(--ink); color: var(--paper); font-weight: 700; }
+  .lr.on .fldr-sw { border-color: var(--paper); color: var(--paper); background: none; }
+  .lr.on .fldr-sw.on { background: var(--paper); color: var(--ink); border-color: var(--paper); font-weight: 700; }
+  .fldr-sw[disabled] { opacity: .65; cursor: default; }
   /* a reply that did not go */
   .serr { flex: none; margin-bottom: var(--lh); }
   .serr .g { color: var(--grey); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
@@ -561,6 +577,8 @@
     .lst.due { --lcols: .7rem minmax(0, 6.5rem) 1.4rem minmax(0, 1fr) 5.6rem 3.8rem; }
     .lst.srch { --lcols: minmax(0, 7.5rem) minmax(0, 1fr) 5.2rem 3.8rem; }
     .lst.tdl { --lcols: 1.4rem minmax(0, 1fr) 5.4rem; }
+    .lst.spam { --lcols: minmax(0, 7.5rem) minmax(0, 1fr) 3.8rem; }
+    .lst.fldr { --lcols: minmax(0, 1fr) 4.8rem; }
     .lr .b .bn { display: none; }
     .lh, .lr { column-gap: .7rem; padding: 0 .4rem; }
     .sugs { left: 0; }
@@ -709,8 +727,8 @@
   })();
 
   function freshV() { return {
-    // home | sort | list | walk | reply | sent | compose | sentcompose | search | read | buckets | renamebucket | delbucket | todos | addtodo | waiting | addwait | newbucket
-    // setup screens: boot | signin | owner | agent | accounts | remove | addacct | saved
+    // home | sort | list | walk | reply | sent | compose | sentcompose | search | spam | read | buckets | renamebucket | delbucket | todos | addtodo | waiting | addwait | newbucket
+    // setup screens: boot | signin | owner | agent | accounts | folders | remove | addacct | saved
     name: 'boot',
     asSent: null,            // { id }: the email (a message id) open as it was sent, over whatever screen is under it
     step: 'pick',            // sort: pick | due      list, walk, read, todos: act | due | move
@@ -742,9 +760,10 @@
     sentComp: null,          // { mode, to, subject, accountId, threadId, back }
     contacts: null,          // cached Person[] from GET /api/contacts
     contactsBusy: false,
-    // search & external email reader (for search results and linked todo emails)
+    // search & external email reader (for search results, spam and linked todo emails)
     search: { q: '', results: [], idx: 0, busy: false, asked: false, err: null, focus: true, sel: null, from: 'home' },
-    read: null,              // { id, from: 'search'|'todos', loading, err }
+    spam: null,              // { accountId, junkPath, ids, idx, pickSel, picked, loading, err, worked, from }
+    read: null,              // { id, from: 'search'|'todos'|'spam', loading, err }
     // buckets management
     bkt: { sel: 0 },
     delb: null,              // { id }
@@ -763,6 +782,7 @@
     noticeTimer: null,
     agent: null,             // the agent setup screen
     acc: { sel: 0 },         // the accounts screen: the highlighted account
+    folders: null,           // { accountId, list, sel, loading, busyPath, err }
     rm: null                 // removing an account: { id, busy, err }
   }; }
   var V = freshV();
@@ -1054,6 +1074,7 @@
     var ld = lead(t);
     var rest = t.messages.filter(function (m) { return m !== ld; }).reverse();
     var h = (o.cover || '') + hdHtml(t, o) +
+      (o.spamNote ? '<p class="prob">' + esc(o.spamNote) + '</p>' : '') +
       (ld.problem ? '<p class="prob">' + esc(ld.problem) + '</p>' : '') +
       RE.bodyHtml(ld.body);
     if (rest.length) {
@@ -1065,7 +1086,7 @@
           ? '<span class="fn">You</span>' + (m.from && m.from.email ? '<span class="fa">' + esc(m.from.email) + '</span>' : '')
           : senderHtml(m.from);
         var mright = '<span class="mright">' +
-          (m.hasHtml ? '<button class="mact" data-act="as-sent" data-arg="' + esc(m.id) + '">view as sent</button>' : '') +
+          (t.status !== 'spam' && m.hasHtml ? '<button class="mact" data-act="as-sent" data-arg="' + esc(m.id) + '">view as sent</button>' : '') +
           '<span class="when">' + esc(whenText(m.date)) + '</span></span>';
         h += '<div class="mh"><span class="from">' + who + '</span>' + mright + '</div>' +
           (m.problem ? '<p class="prob">' + esc(m.problem) + '</p>' : '') +
@@ -1097,7 +1118,7 @@
           '<a class="ad" href="' + attUrl(f.messageId, f.index, true) + '" target="_blank" rel="noopener noreferrer">download</a></div>';
       }).join('') + '</div>']);
     }
-    if (ld.hasHtml) {
+    if (t.status !== 'spam' && ld.hasHtml) {
       rows.push(['html', '<button class="mact" data-act="as-sent" data-arg="' + esc(ld.id) + '">view as sent</button>']);
     }
     if (t.messages.length > 1) rows.push(['conversation', esc(fmt.count(t.messages.length, 'message'))]);
@@ -1385,7 +1406,7 @@
   views.sent = function () {
     var t = RE.thread(V.rid);
     var b = t.status === 'bucket' ? RE.bucketOrNull(t.bucketId) : null;
-    var keep = b ? 'Keep in ' + b.name : t.status === 'done' ? 'Keep as done' : t.status === 'trash' ? 'Leave in bin' : 'Leave it in new';
+    var keep = b ? 'Keep in ' + b.name : t.status === 'done' ? 'Keep as done' : t.status === 'trash' ? 'Leave in bin' : t.status === 'spam' ? 'Leave in spam' : 'Leave it in new';
     var who = senderName(t.from), fn = firstName(t.from);
     function opt(k, act, label, note) {
       return '<button class="opt" data-act="' + act + '"><b>' + k + '</b><span>' + esc(label) + '</span><i>' + esc(note) + '</i></button>';
@@ -1404,7 +1425,7 @@
     var extra = sc.to.length > 1 ? ' and ' + fmt.count(sc.to.length - 1, 'other') : '';
     var isFwd = sc.mode === 'forward';
     var orig = isFwd && sc.threadId ? RE.threadOrNull(sc.threadId) : null;
-    var canDone = orig && orig.status !== 'done' && orig.status !== 'trash';
+    var canDone = orig && orig.status !== 'done' && orig.status !== 'trash' && orig.status !== 'spam';
     return '<section class="end"><p class="say">' + (isFwd ? 'Forwarded.' : 'Sent.') + '</p>' +
       '<p class="go">To ' + esc(who + extra) + '.</p><div class="opts wk">' +
       optHtml('w', 'sc-wait', 'Wait for ' + fn, 'Put their reply in front of you when it arrives.') +
@@ -1432,6 +1453,7 @@
     if (t.status === 'inbox') return '<span class="loc">new</span>';
     if (t.status === 'done') return '<span class="loc">done</span>';
     if (t.status === 'trash') return '<span class="loc">binned</span>';
+    if (t.status === 'spam') return '<span class="loc">in spam</span>';
     if (t.status === 'bucket') {
       var b = RE.bucketOrNull(t.bucketId);
       if (b) {
@@ -1450,15 +1472,94 @@
       '<span class="w">' + esc(low(fmt.when(t.date))) + '</span></div>';
   }
 
+  function spamThreads() {
+    if (!V.spam || !V.spam.ids) return [];
+    return V.spam.ids.map(function (id) { return RE.threadOrNull(id); })
+      .filter(function (t) { return t && t.status === 'spam'; });
+  }
+  function highlightedSpam() {
+    var list = spamThreads();
+    if (!list.length) { if (V.spam) V.spam.idx = 0; return null; }
+    V.spam.idx = clamp(V.spam.idx, 0, list.length - 1);
+    return list[V.spam.idx];
+  }
+  function spamRowHtml(t, i) {
+    var la = '<span class="la"><button data-act="sp-notspam" data-arg="' + esc(t.id) + '">not spam</button></span>';
+    return '<div class="lr' + (i === V.spam.idx ? ' on' : '') + '" data-act="sp-open" data-arg="' + esc(t.id) + '" data-row="' + i + '">' +
+      '<span class="f">' + senderHtml(t.from) + '</span>' +
+      '<span class="s"><span class="st' + (t.subject ? '' : ' none') + '">' + esc(t.subject || 'No subject') + '</span>' + la + '</span>' +
+      '<span class="w">' + esc(low(fmt.when(t.date))) + '</span></div>';
+  }
+  function spamEndHtml(say, sub) {
+    var sp = V.spam;
+    var dest = sp && sp.picked ? 'to choose another account.' : (sp && sp.from && sp.from !== 'home' ? 'to go back.' : 'to go home.');
+    var backLine = '<p class="go">Press ' + keyBtn('esc', 'sp-back') + ' ' + dest + '</p>';
+    return '<section class="end"><p class="say">' + esc(say) + '</p>' +
+      (sub ? '<p class="go">' + esc(sub) + '</p>' : '') + backLine + '</section>';
+  }
+  views.spam = function () {
+    var accts = RE.accounts();
+    if (!accts.length) return emptyHtml();
+    var sp = V.spam;
+    if (!sp) { goHomeState(); return views.home(); }
+    if (sp.accountId === null) {
+      sp.pickSel = clamp(sp.pickSel, 0, accts.length - 1);
+      var page = Math.floor(sp.pickSel / ACCTS_PER_PAGE), pages = Math.ceil(accts.length / ACCTS_PER_PAGE);
+      return '<section class="deck"><h2 class="ttl">Check spam</h2>' +
+        '<p class="go">Choose an account to check its spam folder.</p><div class="accts">' +
+        accts.slice(page * ACCTS_PER_PAGE, (page + 1) * ACCTS_PER_PAGE).map(function (a, i) {
+          var idx = page * ACCTS_PER_PAGE + i;
+          return '<div class="acr' + (idx === sp.pickSel ? ' on' : '') + '" data-act="sp-pick" data-arg="' + esc(a.id) + '" data-idx="' + idx + '">' +
+            '<span class="ae">' + esc(a.email) + '</span>' +
+            '<span class="as">' + esc(a.short) + '</span></div>';
+        }).join('') + '</div>' +
+        '<div class="folio">' + (pages > 1
+          ? '<button class="tn" data-act="sp-pick-prev"' + (page === 0 ? ' disabled' : '') + '>back</button><span class="pn">' + (page + 1) + ' / ' + pages + '</span>' +
+            '<button class="tn" data-act="sp-pick-next"' + (page >= pages - 1 ? ' disabled' : '') + '>next</button>'
+          : '') + '</div></section>';
+    }
+    var acct = accountById(sp.accountId);
+    if (!acct) {
+      if (RE.scope() === 'all' && accts.length > 1) { sp.accountId = null; return views.spam(); }
+      goHomeState(); return views.home();
+    }
+    if (sp.loading) return '<section class="end"><p class="say">Checking spam.</p></section>';
+    if (sp.err) return '<section class="end"><p class="say">Could not check spam.</p><p class="go">' + esc(sp.err) + '</p></section>';
+    var multi = accts.length > 1;
+    if (sp.junkPath === null) {
+      if (acct.syncState === 'new' || acct.syncState === 'syncing') {
+        return spamEndHtml('No spam folder yet.', 'Still connecting to ' + acct.short + ', so its folders have not been checked yet.');
+      }
+      return spamEndHtml('No spam folder.', multi
+        ? 'The mail server for ' + acct.short + ' does not have a spam folder.'
+        : 'This mail server does not have a spam folder.');
+    }
+    var t = highlightedSpam();
+    if (!t) {
+      if (sp.worked) {
+        return spamEndHtml('Nothing left in spam.', multi ? 'That is everything in spam for ' + acct.short + '.' : 'That is everything in spam.');
+      }
+      return spamEndHtml('Nothing in spam.', multi ? 'There is nothing in spam for ' + acct.short + ' right now.' : 'There is nothing in your spam folder right now.');
+    }
+    var list = spamThreads();
+    return '<section class="lst spam"><header class="lh">' +
+      '<div class="lt"><h2>Spam</h2>' + (multi ? '<span class="sub-ac">' + esc(low(acct.short)) + '</span>' : '') + '<span class="n">' + list.length + '</span></div>' +
+      '<span class="cl r">received</span></header>' +
+      '<div class="lrows" id="lrows"></div><div class="folio" id="lfolio"></div></section>';
+  };
+
   views.read = function () {
     var rd = V.read;
     if (rd.loading) return '<section class="end"><p class="say">Opening that email.</p></section>';
     if (rd.err) return '<section class="end"><p class="say">Could not open that email.</p><p class="go">' + esc(rd.err) + '</p></section>';
     var t = RE.threadOrNull(rd.id);
     if (!t) return '<section class="end"><p class="say">Could not find that email.</p></section>';
-    if (V.step === 'move') return moveHtml(t);
+    if (V.step === 'move' && t.status !== 'spam') return moveHtml(t);
     if (V.info) return infoHtml(t);
-    return readerHtml(t, { key: 'read:' + t.id, due: t.status === 'bucket' });
+    var spamNote = t.status === 'spam'
+      ? 'This email is in spam, so only its plain text is shown here; mark it not spam to move it to new mail.'
+      : '';
+    return readerHtml(t, { key: 'read:' + t.id, due: t.status === 'bucket', spamNote: spamNote });
   };
 
   // ───────── buckets management ─────────
@@ -1720,13 +1821,46 @@
         var idx = page * ACCTS_PER_PAGE + i;
         return '<div class="acr' + (idx === V.acc.sel ? ' on' : '') + '" data-act="acc-row" data-arg="' + idx + '">' +
           '<span class="ae">' + esc(a.email) + '</span>' +
-          '<span class="as">' + esc(syncLabel(a)) + '<span class="la"><button data-act="acc-remove" data-arg="' + idx + '">remove</button></span></span>' +
+          '<span class="as">' + esc(syncLabel(a)) + '<span class="la">' +
+          '<button data-act="acc-folders" data-arg="' + idx + '">folders</button>' +
+          '<button data-act="acc-remove" data-arg="' + idx + '">remove</button></span></span>' +
           (a.syncState === 'error' ? '<span class="ar">' + esc(a.syncError) + '</span>' : '') + '</div>';
       }).join('') + '</div>' +
       '<div class="folio">' + (pages > 1
         ? '<button class="tn" data-act="acc-prev"' + (page === 0 ? ' disabled' : '') + '>back</button><span class="pn">' + (page + 1) + ' / ' + pages + '</span>' +
           '<button class="tn" data-act="acc-next"' + (page >= pages - 1 ? ' disabled' : '') + '>next</button>'
         : '') + '</div></section>';
+  };
+
+  function folderRowHtml(f, i) {
+    var busy = V.folders && V.folders.busyPath === f.path;
+    var label = busy ? 'saving' : f.on ? 'on' : 'off';
+    return '<div class="lr' + (i === V.folders.sel ? ' on' : '') + '" data-act="fldr-toggle" data-arg="' + i + '" data-row="' + i + '">' +
+      '<span class="st">' + esc(f.label) + '</span>' +
+      '<span class="sw-col"><button type="button" class="fldr-sw' + (f.on ? ' on' : '') + '" role="switch" aria-checked="' + (f.on ? 'true' : 'false') + '" aria-label="' + esc(f.label) + '" data-act="fldr-toggle" data-arg="' + i + '"' + (V.folders.busyPath !== null ? ' disabled' : '') + '>' + label + '</button></span></div>';
+  }
+  views.folders = function () {
+    var fl = V.folders;
+    var acct = fl ? accountById(fl.accountId) : null;
+    if (!fl || !acct) { V.folders = null; V.name = 'accounts'; return views.accounts(); }
+    if (fl.loading) {
+      return '<section class="end"><p class="say">Checking folders.</p>' +
+        '<p class="go">Getting the folder list for ' + esc(acct.short) + '.</p></section>';
+    }
+    if (fl.err) {
+      return '<section class="end"><p class="say">Could not load folders.</p>' +
+        '<p class="go">' + esc(fl.err) + '</p></section>';
+    }
+    if (!fl.list.length) {
+      return '<section class="end"><p class="say">No other folders.</p>' +
+        '<p class="go">' + esc(acct.short) + ' has no other folders to switch on besides INBOX and Sent.</p></section>';
+    }
+    fl.sel = clamp(fl.sel, 0, fl.list.length - 1);
+    return '<section class="lst fldr"><header class="lh">' +
+      '<div class="lt"><h2>Folders</h2><span class="sub-ac">' + esc(acct.email) + '</span></div>' +
+      '<span class="cl r">read</span></header>' +
+      '<p class="fldr-note">Switch a folder on to sort its mail with new mail while keeping it in that folder on the mail server.</p>' +
+      '<div class="lrows" id="lrows"></div><div class="folio" id="lfolio"></div></section>';
   };
 
   views.remove = function () {
@@ -1785,7 +1919,7 @@
     var secs = [
       ['anywhere', [['a', 'accounts'], ['n', 'night or day'], ['+  -', 'text size, four steps'], [MOD + '+z', 'undo the last thing'], [redoKey, 'redo'], ['esc', 'back'], ['?', 'this page']]],
       ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view the email as sent (HTML)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details']]],
-      ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets'], ['drag', 'move a bucket to a new place']]],
+      ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets'], ['s', 'check spam'], ['drag', 'move a bucket to a new place']]],
       ['sorting', [[letters, 'file it there, then:'], ['enter', 'no date'], ['1 2 3 4', 'today, tomorrow, later'], ['p', 'pick any date'],
         ['r', 'reply straight away'], ['f', 'forward'], ['t', 'make a to-do from this email'], ['x', 'done, nothing to do'], ['s', 'skip for now'], [DEL, 'bin'], ['b', 'new bucket']]],
       ['a bucket: the list', [['↓ ↑  j k', 'choose'], ['space  ←', 'next page, previous page'], ['enter', 'open it'],
@@ -1793,13 +1927,15 @@
         ['o', 'sort: action date, newest, oldest'], ['e', 'rename the bucket (or click its name)'], ['esc', 'home']]],
       ['an open email', [['r f t x d m ' + KICK + ' ' + DEL, 'as in the list'], ['v', 'view as sent'], ['j  k', 'next email, previous email'], ['esc', 'back to the list']]],
       ['writing mail', [[MOD + '+enter', 'send'], [ALT + '+c', 'show Cc'], [ALT + '+a', 'reply all (when replying)'], [ALT + '+e', 'edit recipients (when replying)'], [ALT + '+f', 'attach a file'], ['esc', 'back (the draft is kept)']]],
-      ['search', [['enter', 'search, or open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
+      ['search', [['enter', 'search, or open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail, or not spam (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
+      ['check spam', [['↓ ↑  j k', 'choose'], ['enter', 'open'], ['u', 'not spam, move to new mail'], ['esc', 'back']]],
       ['to-dos', [['t', 'add a to-do'], ['x', 'tick off'], ['e', 'edit text'], ['d', 'set or clear date'], ['enter', 'open linked email, or edit'], [DEL, 'delete'], ['esc', 'home']]],
       ['buckets', [['↓ ↑  j k', 'choose'], ['enter', 'open bucket'], ['r', 'rename'], ['u  d', 'move up or down'], ['drag', 'move a bucket to a new place'], [DEL, 'delete'], ['b', 'new bucket'], ['esc', 'home']]],
       ['waiting', [['w', 'wait on someone'], ['j  k', 'move'], [DEL, 'stop waiting']]],
       ['it is here', [['space', 'read it'], ['r', 'reply'], ['f', 'forward'], ['enter', 'sort it'], ['esc', 'got it']]],
-      ['the accounts panel', [['0 1 2', 'switch account'], ['/', 'search old mail'], ['m', 'manage accounts'], ['q', 'sign out']]],
-      ['accounts', [['↓ ↑  j k', 'choose'], ['h', 'add an account'], [DEL, 'remove']]]
+      ['the accounts panel', [['0 1 2', 'switch account'], ['/', 'search old mail'], ['s', 'check spam'], ['m', 'manage accounts'], ['q', 'sign out']]],
+      ['accounts', [['↓ ↑  j k', 'choose'], ['f  enter', 'folders'], ['h', 'add an account'], [DEL, 'remove']]],
+      ['folders', [['↓ ↑  j k', 'choose'], ['enter', 'switch folder on or off'], ['esc', 'back to accounts']]]
     ];
     return '<div class="help"><div class="hw"><div class="htop"><h2>Keys</h2><span>The bottom line always shows what works right now.</span></div>' +
       '<div class="pg" id="hpg"><div class="flow" id="hflow">' + secs.map(function (s) {
@@ -1923,6 +2059,7 @@
         { keys: ['ArrowLeft', 'shift+space', 'PageUp'], repeat: true, hide: pg.page === 0, pri: 4 });
     }
     function viewAsSent(t) {
+      if (!t || t.status === 'spam') return;
       var ld = lead(t);
       if (!ld || !ld.hasHtml) return;
       add('v', 'view as sent', function () { openAsSent(ld.id); }, { pri: 3 });
@@ -2015,6 +2152,7 @@
         });
         sep();
         add('/', 'search mail', function () { toggleSide(false); openSearch(V.name); });
+        add('s', 'check spam', function () { toggleSide(false); openSpam(V.name); });
       }
       add('m', 'manage accounts', openAccounts);
       add('q', 'sign out', signOut);
@@ -2054,7 +2192,7 @@
     } else if (V.name === 'sentcompose') {
       var sc = V.sentComp, scOrig = sc.mode === 'forward' && sc.threadId ? RE.threadOrNull(sc.threadId) : null;
       add('w', 'wait for ' + low(firstName(sc.to[0])), scWait);
-      if (scOrig && scOrig.status !== 'done' && scOrig.status !== 'trash') add('x', 'done', scDoneOrig);
+      if (scOrig && scOrig.status !== 'done' && scOrig.status !== 'trash' && scOrig.status !== 'spam') add('x', 'done', scDoneOrig);
       add('enter', sc.mode === 'forward' ? 'back' : 'home', scFinish, { keys: ['Enter', 'Escape'] });
       common(true, false);
     } else if (V.name === 'addacct') {
@@ -2124,6 +2262,7 @@
       add('t', 'to-dos', openTodos, { pri: 2 });
       add('w', 'waiting', openWaiting, { pri: 3 });
       add('b', bs.length ? 'buckets' : 'new bucket', function () { if (bs.length) openBuckets(); else startBucket('home', null); }, { pri: 4 });
+      add('s', 'check spam', function () { openSpam('home'); }, { pri: 5 });
       sep();
       add('a', 'accounts', function () { toggleSide(true); }, { pri: 4 });
       common(true, false);
@@ -2242,21 +2381,92 @@
         add('a', '', function () { toggleSide(true); }, { hide: true });
         common(true, false);
       }
+    } else if (V.name === 'spam') {
+      var sp = V.spam;
+      if (!sp) {
+        add('esc', 'home', goHome, { keys: ['Escape', 'Enter'] });
+        common(true, false);
+      } else if (sp.accountId === null) {
+        var spAccts = RE.accounts();
+        if (spAccts.length) {
+          add('enter', 'check spam', function () { pickSpamAccount(spAccts[clamp(sp.pickSel, 0, spAccts.length - 1)].id); });
+          sep();
+          add('↓', 'next', function () { spamPickMove(1); }, { keys: ['ArrowDown', 'j'], set: 'choose', repeat: true, hide: sp.pickSel >= spAccts.length - 1, pri: 3 });
+          add('↑', 'previous', function () { spamPickMove(-1); }, { keys: ['ArrowUp', 'k'], set: 'choose', repeat: true, hide: sp.pickSel === 0, pri: 3 });
+          add('space', 'next page', function () { spamPickTurn(1); }, { keys: [' ', 'ArrowRight', 'PageDown'], hide: Math.floor(sp.pickSel / ACCTS_PER_PAGE) >= Math.ceil(spAccts.length / ACCTS_PER_PAGE) - 1, pri: 2 });
+          add('←', 'previous page', function () { spamPickTurn(-1); }, { keys: ['ArrowLeft', 'shift+space', 'PageUp'], hide: sp.pickSel < ACCTS_PER_PAGE, pri: 4 });
+          sep();
+        }
+        add('esc', 'back', closeSpam);
+        add('a', '', function () { toggleSide(true); }, { hide: true });
+        common(true, false);
+      } else if (sp.loading) {
+        add('esc', sp.picked || (sp.from && sp.from !== 'home') ? 'back' : 'home', spamBack);
+        add('a', '', function () { toggleSide(true); }, { hide: true });
+        common(true, false);
+      } else if (sp.err) {
+        add('r', 'try again', function () { loadSpam(sp.accountId); });
+        add('esc', sp.picked || (sp.from && sp.from !== 'home') ? 'back' : 'home', spamBack);
+        add('a', '', function () { toggleSide(true); }, { hide: true });
+        common(true, false);
+      } else {
+        var spBackLbl = sp.picked || (sp.from && sp.from !== 'home') ? 'back' : 'home';
+        t = sp.junkPath === null ? null : highlightedSpam();
+        if (!t) {
+          add('esc', spBackLbl, spamBack, { keys: ['Escape', 'Enter'] });
+          add('a', '', function () { toggleSide(true); }, { hide: true });
+          common(true, false);
+        } else {
+          list = spamThreads();
+          add('enter', 'open', function () { openSpamRow(t.id); });
+          add('u', 'not spam', function () { spamNotSpam(t.id); });
+          sep();
+          add('↓', 'next', function () { spamMove(1); }, { keys: ['ArrowDown', 'j'], set: 'choose', repeat: true, hide: sp.idx >= list.length - 1, pri: 3 });
+          add('↑', 'previous', function () { spamMove(-1); }, { keys: ['ArrowUp', 'k'], set: 'choose', repeat: true, hide: sp.idx === 0, pri: 3 });
+          add('space', 'next page', function () { spamTurn(1); }, { keys: [' ', 'ArrowRight', 'PageDown'], repeat: true, hide: LP.page >= LP.total - 1, pri: 2 });
+          add('←', 'previous page', function () { spamTurn(-1); }, { keys: ['ArrowLeft', 'shift+space', 'PageUp'], repeat: true, hide: LP.page === 0, pri: 4 });
+          sep();
+          add('esc', spBackLbl, spamBack, { pri: 1 });
+          add('a', '', function () { toggleSide(true); }, { hide: true });
+          common(true, false);
+        }
+      }
     } else if (V.name === 'read') {
       var rd = V.read;
+      var readBackLabel = rd && rd.from === 'todos' ? 'back to to-dos' : rd && rd.from === 'spam' ? 'back to spam' : 'back to search';
       t = rd && !rd.loading && !rd.err ? RE.threadOrNull(rd.id) : null;
       if (!t) {
-        add('esc', rd && rd.from === 'todos' ? 'back to to-dos' : 'back to search', closeRead);
+        add('esc', readBackLabel, closeRead);
         common(true, false);
-      } else if (V.step === 'due') {
+      } else if (V.step === 'due' && t.status !== 'spam') {
         q = 'by when?';
         dueItems();
         common(false, false);
-      } else if (V.step === 'move') {
+      } else if (V.step === 'move' && t.status !== 'spam') {
         moveItems(t);
       } else if (V.info) {
         details(true, toggleInfo, t);
         common(false, true);
+      } else if (t.status === 'spam') {
+        add('u', 'not spam', readNotSpam);
+        sep();
+        pages();
+        if (rd.from === 'spam') {
+          var spList = spamThreads(), spAt = ids(spList).indexOf(t.id);
+          sep();
+          add('j', 'next email', function () { readSpamStep(1); }, { keys: ['j', 'ArrowDown'], repeat: true, hide: spAt === -1 || spAt >= spList.length - 1, pri: 4 });
+          add('k', 'previous email', function () { readSpamStep(-1); }, { keys: ['k', 'ArrowUp'], repeat: true, hide: spAt <= 0, pri: 4 });
+        } else if (rd.from === 'search') {
+          var sAtS = V.search.results.indexOf(t.id);
+          sep();
+          add('j', 'next result', function () { readSearchStep(1); }, { keys: ['j', 'ArrowDown'], repeat: true, hide: sAtS === -1 || sAtS >= V.search.results.length - 1, pri: 4 });
+          add('k', 'previous result', function () { readSearchStep(-1); }, { keys: ['k', 'ArrowUp'], repeat: true, hide: sAtS <= 0, pri: 4 });
+        }
+        sep();
+        details(false, toggleInfo, t);
+        add('esc', readBackLabel, closeRead);
+        add('a', '', function () { toggleSide(true); }, { hide: true });
+        common(true, true);
       } else {
         add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); });
         add('f', 'forward', function () { openForward(t.id); }, { pri: 3 });
@@ -2277,7 +2487,7 @@
         sep();
         viewAsSent(t);
         details(false, toggleInfo, t);
-        add('esc', rd.from === 'todos' ? 'back to to-dos' : 'back to search', closeRead);
+        add('esc', readBackLabel, closeRead);
         add('a', '', function () { toggleSide(true); }, { hide: true });
         common(true, true);
       }
@@ -2341,7 +2551,7 @@
       var sb = t.status === 'bucket' ? RE.bucketOrNull(t.bucketId) : null;
       add('w', 'wait for ' + low(firstName(t.from)), sentWait);
       if (t.status !== 'done') add('x', 'done', sentDone);
-      add('k', sb ? 'keep in ' + low(sb.name) : t.status === 'done' ? 'keep as done' : t.status === 'trash' ? 'leave in bin' : 'leave it in new', sentKeep, { keys: ['k', 'Escape'] });
+      add('k', sb ? 'keep in ' + low(sb.name) : t.status === 'done' ? 'keep as done' : t.status === 'trash' ? 'leave in bin' : t.status === 'spam' ? 'leave in spam' : 'leave it in new', sentKeep, { keys: ['k', 'Escape'] });
       common(true, false);
     } else if (V.name === 'waiting') {
       list = RE.waiting();
@@ -2369,6 +2579,7 @@
     } else if (V.name === 'accounts') {
       list = RE.accounts();
       if (list.length) {
+        add('f', 'folders', function () { openFolders(list[clamp(V.acc.sel, 0, list.length - 1)].id); }, { keys: ['f', 'Enter'] });
         add(DEL, 'remove', function () { askRemove(list[clamp(V.acc.sel, 0, list.length - 1)].id); });
         sep();
         add('↓', 'next', function () { accMove(1); }, { keys: ['ArrowDown', 'j'], set: 'choose', repeat: true, hide: V.acc.sel >= list.length - 1, pri: 3 });
@@ -2382,6 +2593,34 @@
       add('esc', 'home', goHome);
       add('a', '', function () { toggleSide(true); }, { hide: true });
       common(true, false);
+    } else if (V.name === 'folders') {
+      var fl = V.folders;
+      if (!fl || fl.loading) {
+        add('esc', 'back to accounts', closeFolders);
+        add('a', '', function () { toggleSide(true); }, { hide: true });
+        common(false, false);
+      } else if (fl.err) {
+        add('r', 'try again', function () { loadFolders(fl.accountId); });
+        add('esc', 'back to accounts', closeFolders);
+        add('a', '', function () { toggleSide(true); }, { hide: true });
+        common(false, false);
+      } else if (!fl.list.length) {
+        add('esc', 'back to accounts', closeFolders, { keys: ['Escape', 'Enter'] });
+        add('a', '', function () { toggleSide(true); }, { hide: true });
+        common(false, false);
+      } else {
+        var curF = fl.list[clamp(fl.sel, 0, fl.list.length - 1)];
+        add('enter', curF.on ? 'switch off' : 'switch on', function () { toggleFolder(fl.sel); });
+        sep();
+        add('↓', 'next', function () { folderMove(1); }, { keys: ['ArrowDown', 'j'], set: 'choose', repeat: true, hide: fl.sel >= fl.list.length - 1, pri: 3 });
+        add('↑', 'previous', function () { folderMove(-1); }, { keys: ['ArrowUp', 'k'], set: 'choose', repeat: true, hide: fl.sel === 0, pri: 3 });
+        add('space', 'next page', function () { folderTurn(1); }, { keys: [' ', 'ArrowRight', 'PageDown'], repeat: true, hide: LP.page >= LP.total - 1, pri: 2 });
+        add('←', 'previous page', function () { folderTurn(-1); }, { keys: ['ArrowLeft', 'shift+space', 'PageUp'], repeat: true, hide: LP.page === 0, pri: 4 });
+        sep();
+        add('esc', 'back to accounts', closeFolders);
+        add('a', '', function () { toggleSide(true); }, { hide: true });
+        common(false, false);
+      }
     } else if (V.name === 'remove') {
       if (!V.rm.busy) {
         add('enter', 'remove account', confirmRemove);
@@ -2480,8 +2719,13 @@
       var rt = RE.threadOrNull(V.read.id);
       if (rt) {
         var rb = rt.status === 'bucket' ? RE.bucketOrNull(rt.bucketId) : null;
-        var loc = rt.status === 'inbox' ? 'new' : rb ? low(rb.name) : rt.status === 'done' ? 'done' : rt.status === 'trash' ? 'binned' : 'archived';
-        right = (V.read.from === 'todos' ? 'from to-do' : 'search') + ' · ' + loc;
+        var loc = rt.status === 'inbox' ? 'new' : rb ? low(rb.name) : rt.status === 'done' ? 'done' : rt.status === 'trash' ? 'binned' : rt.status === 'spam' ? 'in spam' : 'archived';
+        if (V.read.from === 'spam' && rt.status === 'spam') {
+          var spL = spamThreads(), spAtTop = ids(spL).indexOf(rt.id);
+          right = 'spam' + (spAtTop !== -1 ? (spL.length > 1 ? ' · ' + (spAtTop + 1) + ' of ' + spL.length : ' · the only one') : '');
+        } else {
+          right = (V.read.from === 'todos' ? 'from to-do' : V.read.from === 'spam' ? 'spam' : 'search') + ' · ' + loc;
+        }
       }
     }
     // Something that went wrong, the connection, or an undo/redo note comes first.
@@ -2540,7 +2784,8 @@
       return '<button class="ac' + (x.active ? ' on' : '') + '" data-act="acct" data-arg="' + esc(x.id) + '"><b>' + i + '</b>' +
         '<span class="l">' + esc(x.short) + '</span>' + (n ? '<span class="n">' + n + ' new</span>' : '') + '</button>';
     }).join('') + (accts.length ? '<div class="rule"></div>' +
-      '<button class="ac" data-act="side-search"><b>/</b><span class="l">Search mail</span></button>' : '') +
+      '<button class="ac" data-act="side-search"><b>/</b><span class="l">Search mail</span></button>' +
+      '<button class="ac" data-act="side-spam"><b>s</b><span class="l">Check spam</span></button>' : '') +
       '<button class="ac" data-act="manage"><b>m</b><span class="l">Manage accounts</span></button>' +
       '<button class="ac" data-act="signout"><b>q</b><span class="l">Sign out</span></button>';
     side.classList.toggle('open', V.side);
@@ -2634,7 +2879,9 @@
     if (hbox) paginate(PG.help, 'help', hbox, $('hflow'), $('hfolio'), clamp(Math.floor((hbox.clientWidth + GAP) / (17 * rem() + GAP)), 1, 3));
     if (V.name === 'list') fillList();
     else if (V.name === 'search') fillSearch();
+    else if (V.name === 'spam') fillSpam();
     else if (V.name === 'todos') fillTodos();
+    else if (V.name === 'folders') fillFolders();
     renderLegend();
   }
 
@@ -2686,6 +2933,57 @@
       ? '<button class="tn" data-act="s-prev"' + (p === 0 ? ' disabled' : '') + '>back</button>' +
         '<span class="pn">' + (p + 1) + ' / ' + total + '</span>' +
         '<button class="tn" data-act="s-next"' + (p >= total - 1 ? ' disabled' : '') + '>next</button>'
+      : '';
+  }
+
+  /** Cut the spam list into pages grouped by received date. */
+  function fillSpam() {
+    var box = $('lrows');
+    if (!box || !V.spam) return;
+    var list = spamThreads(), R = rowPx(), G = headPx(), H = box.clientHeight;
+    var pages = [], cur = null, used = 0, prev = null;
+    list.forEach(function (t, i) {
+      var g = fmt.group(t, 'newest'), head = !cur || g !== prev;
+      if (cur && used + R + (head ? G : 0) > H) { cur = null; head = true; }
+      if (!cur) { cur = { start: i, items: [] }; pages.push(cur); used = 0; }
+      if (head) { cur.items.push({ head: g }); used += G; }
+      cur.items.push({ t: t, i: i }); used += R; prev = g;
+    });
+    if (!pages.length) { LP = { page: 0, total: 1, starts: [0] }; box.innerHTML = ''; $('lfolio').innerHTML = ''; return; }
+    V.spam.idx = clamp(V.spam.idx, 0, list.length - 1);
+    var p = 0;
+    pages.forEach(function (pg, k) { if (pg.start <= V.spam.idx) p = k; });
+    LP = { page: p, total: pages.length, starts: pages.map(function (pg) { return pg.start; }) };
+    box.innerHTML = pages[p].items.map(function (it) {
+      return it.head ? '<div class="gh">' + esc(it.head) + '</div>' : spamRowHtml(it.t, it.i);
+    }).join('');
+    $('lfolio').innerHTML = pages.length > 1
+      ? '<button class="tn" data-act="sp-prev"' + (p === 0 ? ' disabled' : '') + '>back</button>' +
+        '<span class="pn">' + (p + 1) + ' / ' + pages.length + '</span>' +
+        '<button class="tn" data-act="sp-next"' + (p >= pages.length - 1 ? ' disabled' : '') + '>next</button>'
+      : '';
+  }
+
+  /** Cut the account's folder list into pages that fit the space now. */
+  function fillFolders() {
+    var box = $('lrows');
+    if (!box || !V.folders) return;
+    var list = V.folders.list || [];
+    var R = rowPx(), H = box.clientHeight;
+    var per = Math.max(1, Math.floor(H / R));
+    var total = Math.max(1, Math.ceil(list.length / per));
+    V.folders.sel = clamp(V.folders.sel, 0, Math.max(0, list.length - 1));
+    var p = Math.floor(V.folders.sel / per);
+    var starts = [];
+    for (var k = 0; k < total; k++) starts.push(k * per);
+    LP = { page: p, total: total, starts: starts };
+    box.innerHTML = list.slice(p * per, (p + 1) * per).map(function (f, j) {
+      return folderRowHtml(f, p * per + j);
+    }).join('');
+    $('lfolio').innerHTML = total > 1
+      ? '<button class="tn" data-act="fldr-prev"' + (p === 0 ? ' disabled' : '') + '>back</button>' +
+        '<span class="pn">' + (p + 1) + ' / ' + total + '</span>' +
+        '<button class="tn" data-act="fldr-next"' + (p >= total - 1 ? ' disabled' : '') + '>next</button>'
       : '';
   }
 
@@ -2856,6 +3154,12 @@
     } else if (V.name === 'read' && V.read) {
       p.threadId = V.read.id;
       p.from = V.read.from;
+    } else if (V.name === 'spam' && V.spam) {
+      p.accountId = V.spam.accountId || RE.scope();
+      p.picked = !!V.spam.picked;
+      p.from = V.spam.from || 'home';
+      var spt = highlightedSpam();
+      if (spt) p.threadId = spt.id;
     } else if (V.name === 'buckets') {
       var bs = RE.buckets();
       if (bs.length) p.bucketId = bs[clamp(V.bkt.sel, 0, bs.length - 1)].id;
@@ -2912,14 +3216,15 @@
     var events = evt.events || [];
     setNotice((evt.type === 'undo' ? 'undid · ' : 'redid · ') + (evt.label || 'last step'));
     V.side = false; V.help = false; V.info = false; V.pending = null; V.asSent = null;
-    V.form = null; V.tform = null; V.delb = null; V.rm = null; V.comp = null; V.sentComp = null;
+    V.form = null; V.tform = null; V.delb = null; V.rm = null; V.comp = null; V.sentComp = null; V.folders = null;
 
-    // Refresh any search result whose status was cleared to 'left' so its true status shows.
+    // Refresh any search or spam result whose status was cleared to 'left' so its true status shows.
     events.forEach(function (e) {
       if (e.type === 'threads' && e.removedIds) {
         e.removedIds.forEach(function (id) {
           var th = RE.threadOrNull(id);
-          if (th && th.status === 'left' && (V.search.results.indexOf(id) !== -1 || (p && p.threadId === id))) {
+          var inSpam = V.spam && V.spam.ids && V.spam.ids.indexOf(id) !== -1;
+          if (th && th.status === 'left' && (V.search.results.indexOf(id) !== -1 || inSpam || (p && p.threadId === id))) {
             RE.loadThread(id).catch(function () {});
           }
         });
@@ -3004,6 +3309,19 @@
         if (wi !== -1) V.wsel = wi;
       }
       return;
+    }
+    if (p && p.screen === 'spam') {
+      if (p.accountId && p.accountId !== 'all' && accountById(p.accountId)) {
+        ensureAccountVisible(p.accountId);
+        V.name = 'spam';
+        V.spam = {
+          accountId: p.accountId, junkPath: null, ids: [], idx: 0, pickSel: 0,
+          picked: !!p.picked, loading: true, err: null, worked: false, from: p.from || 'home'
+        };
+        loadSpam(p.accountId, p.threadId || null);
+        return;
+      }
+      goHomeState(); return;
     }
     if (p && p.screen === 'read') {
       if (goWhereThreadIs(t)) return;
@@ -3710,7 +4028,7 @@
     V.name = 'read'; V.step = 'act'; V.info = false; PG.main.key = null;
     V.read = { id: id, from: 'search', loading: false, err: null };
     var t = RE.threadOrNull(id);
-    if (t && (t.unread || t.kickedAt)) RE.open(id); else render();
+    if (t && t.status !== 'spam' && (t.unread || t.kickedAt)) RE.open(id); else render();
   }
   function readSearchStep(d) {
     var i = V.search.results.indexOf(V.read.id) + d;
@@ -3720,7 +4038,7 @@
   function closeRead() {
     var from = V.read ? V.read.from : 'home';
     V.read = null; V.step = 'act'; V.info = false;
-    V.name = from === 'todos' ? 'todos' : 'search';
+    V.name = from === 'todos' ? 'todos' : from === 'spam' ? 'spam' : 'search';
     if (V.name === 'search') V.search.focus = false;
     render();
   }
@@ -3738,6 +4056,132 @@
     var id = V.read.id;
     RE.at({ screen: 'read', accountId: RE.scope(), threadId: id, from: V.read.from });
     RE.trash(id);
+  }
+  function readNotSpam() {
+    var id = V.read.id, from = V.read.from;
+    if (from === 'spam' && V.spam) {
+      RE.at({ screen: 'spam', accountId: V.spam.accountId, threadId: id, picked: !!V.spam.picked, from: V.spam.from || 'home' });
+      var list = spamThreads(), at = ids(list).indexOf(id);
+      if (at !== -1) V.spam.idx = at;
+      V.spam.ids = V.spam.ids.filter(function (x) { return x !== id; });
+      V.spam.worked = true;
+      V.read = null; V.step = 'act'; V.info = false; V.name = 'spam';
+      RE.notSpam(id);
+      return;
+    }
+    RE.at({ screen: 'read', accountId: RE.scope(), threadId: id, from: from });
+    RE.notSpam(id);
+  }
+
+  // ───────── check spam ─────────
+  var spamSeq = 0;
+  function openSpam(from) {
+    var accts = RE.accounts();
+    var back = from && from !== 'spam' && from !== 'read' ? from : 'home';
+    if (!accts.length) { V.name = 'home'; render(); return; }
+    var directId = RE.scope() !== 'all' ? RE.scope() : (accts.length === 1 ? accts[0].id : null);
+    V.spam = {
+      accountId: directId, junkPath: null, ids: [], idx: 0, pickSel: 0,
+      picked: false, loading: directId !== null, err: null, worked: false, from: back
+    };
+    V.name = 'spam'; V.step = 'act'; V.info = false;
+    if (directId !== null) loadSpam(directId);
+    else render();
+  }
+  function pickSpamAccount(accountId) {
+    if (!V.spam) return;
+    var accts = RE.accounts();
+    var idx = ids(accts).indexOf(accountId);
+    if (idx !== -1) V.spam.pickSel = idx;
+    V.spam.accountId = accountId;
+    V.spam.picked = true;
+    V.spam.worked = false;
+    V.spam.idx = 0;
+    loadSpam(accountId);
+  }
+  function loadSpam(accountId, focusId) {
+    var tok = ++spamSeq;
+    var sp = V.spam;
+    if (!sp) return;
+    sp.accountId = accountId; sp.loading = true; sp.err = null; sp.ids = [];
+    render();
+    RE.spam(accountId).then(function (res) {
+      if (tok !== spamSeq || !RE.ready() || V.spam !== sp) return;
+      sp.loading = false;
+      sp.junkPath = res.junkPath;
+      sp.ids = ids(res.threads);
+      if (focusId) {
+        var at = sp.ids.indexOf(focusId);
+        sp.idx = at !== -1 ? at : 0;
+      } else {
+        sp.idx = clamp(sp.idx, 0, Math.max(0, sp.ids.length - 1));
+      }
+      render();
+    }, function (err) {
+      if (tok !== spamSeq || !RE.ready() || V.spam !== sp) return;
+      sp.loading = false;
+      sp.err = err.message;
+      render();
+    });
+  }
+  function spamPickMove(d) {
+    var n = RE.accounts().length, j = clamp(V.spam.pickSel + d, 0, n - 1);
+    if (j === V.spam.pickSel) return;
+    V.spam.pickSel = j; render();
+  }
+  function spamPickTurn(d) {
+    var n = RE.accounts().length, page = Math.floor(V.spam.pickSel / ACCTS_PER_PAGE) + d;
+    if (page < 0 || page * ACCTS_PER_PAGE >= n) return;
+    V.spam.pickSel = page * ACCTS_PER_PAGE; render();
+  }
+  function spamMove(d) {
+    var list = spamThreads(), i = clamp(V.spam.idx + d, 0, list.length - 1);
+    if (i === V.spam.idx) return;
+    V.spam.idx = i;
+    measure();
+  }
+  function spamTurn(d) {
+    var p = LP.page + d;
+    if (p < 0 || p >= LP.total) return;
+    V.spam.idx = LP.starts[p];
+    measure();
+  }
+  function openSpamRow(id) {
+    var list = spamThreads(), i = ids(list).indexOf(id);
+    if (i !== -1) V.spam.idx = i;
+    V.name = 'read'; V.step = 'act'; V.info = false; PG.main.key = null;
+    V.read = { id: id, from: 'spam', loading: false, err: null };
+    render();
+  }
+  function readSpamStep(d) {
+    var list = spamThreads(), i = ids(list).indexOf(V.read.id) + d;
+    if (i < 0 || i >= list.length) return;
+    openSpamRow(list[i].id);
+  }
+  function spamNotSpam(id) {
+    if (!V.spam) return;
+    var list = spamThreads(), at = ids(list).indexOf(id);
+    if (at !== -1) V.spam.idx = at;
+    RE.at({ screen: 'spam', accountId: V.spam.accountId, threadId: id, picked: !!V.spam.picked, from: V.spam.from || 'home' });
+    V.spam.ids = V.spam.ids.filter(function (x) { return x !== id; });
+    V.spam.worked = true;
+    RE.notSpam(id);
+  }
+  function spamBack() {
+    if (V.spam && V.spam.picked && RE.accounts().length > 1) {
+      spamSeq++;
+      V.spam.accountId = null; V.spam.loading = false; V.spam.err = null; V.spam.ids = [];
+      render();
+      return;
+    }
+    closeSpam();
+  }
+  function closeSpam() {
+    spamSeq++;
+    var from = V.spam ? V.spam.from : 'home';
+    V.spam = null;
+    V.name = from && from !== 'spam' && views[from] ? from : 'home';
+    render();
   }
 
   // ───────── buckets management ─────────
@@ -4228,6 +4672,80 @@
   }
   function cancelRemove() { V.rm = null; V.name = 'accounts'; render(); }
 
+  // ───────── account folders ─────────
+  var foldersSeq = 0;
+  function openFolders(accountId) {
+    V.folders = { accountId: accountId, list: [], sel: 0, loading: true, busyPath: null, err: null };
+    V.name = 'folders';
+    loadFolders(accountId);
+  }
+  function loadFolders(accountId) {
+    var tok = ++foldersSeq;
+    var fl = V.folders;
+    if (!fl) return;
+    fl.accountId = accountId; fl.loading = true; fl.err = null; fl.busyPath = null;
+    render();
+    RE.folders(accountId).then(function (list) {
+      if (tok !== foldersSeq || !RE.ready() || V.folders !== fl) return;
+      fl.loading = false;
+      fl.list = list;
+      fl.sel = clamp(fl.sel, 0, Math.max(0, list.length - 1));
+      render();
+    }, function (err) {
+      if (tok !== foldersSeq || !RE.ready() || V.folders !== fl) return;
+      fl.loading = false;
+      fl.err = err.message;
+      render();
+    });
+  }
+  function closeFolders() {
+    foldersSeq++;
+    V.folders = null;
+    V.name = 'accounts';
+    render();
+  }
+  function folderMove(d) {
+    if (!V.folders || !V.folders.list.length) return;
+    var i = clamp(V.folders.sel + d, 0, V.folders.list.length - 1);
+    if (i === V.folders.sel) return;
+    V.folders.sel = i;
+    measure();
+  }
+  function folderTurn(d) {
+    if (!V.folders) return;
+    var p = LP.page + d;
+    if (p < 0 || p >= LP.total) return;
+    V.folders.sel = LP.starts[p];
+    measure();
+  }
+  function toggleFolder(idx) {
+    var fl = V.folders;
+    if (!fl || fl.loading || fl.busyPath !== null || !fl.list.length) return;
+    var i = clamp(idx, 0, fl.list.length - 1);
+    var f = fl.list[i];
+    if (!f) return;
+    fl.sel = i;
+    fl.busyPath = f.path;
+    var targetPath = f.path;
+    var nextOn = !f.on;
+    var tok = ++foldersSeq;
+    render();
+    RE.setFolder(fl.accountId, targetPath, nextOn).then(function (list) {
+      if (tok !== foldersSeq || !RE.ready() || V.folders !== fl) return;
+      fl.busyPath = null;
+      fl.list = list;
+      var at = -1;
+      for (var k = 0; k < list.length; k++) if (list[k].path === targetPath) { at = k; break; }
+      fl.sel = at !== -1 ? at : clamp(fl.sel, 0, Math.max(0, list.length - 1));
+      render();
+    }, function (err) {
+      if (tok !== foldersSeq || !RE.ready() || V.folders !== fl) return;
+      fl.busyPath = null;
+      V.err = err.message;
+      render();
+    });
+  }
+
   // ───────── adding an account by hand ─────────
   function openAddAcct(from) {
     V.side = false;
@@ -4341,7 +4859,7 @@
   function chooseAccount(id) {
     V.side = false; V.form = null; V.pending = null; V.info = false; V.homePage = 0;
     V.skipped = {}; V.lastSkip = null; V.pin = null; V.cur = null;
-    var rerunSearch = false;
+    var rerunSearch = false, reopenSpam = false;
     if (V.name === 'list' || V.name === 'walk') {
       var curB = V.src === 'bucket' ? RE.bucketOrNull(V.bucketId) : null;
       if (V.src === 'due' || (curB && (id === 'all' || !curB.accountId || curB.accountId === id))) {
@@ -4354,9 +4872,12 @@
     } else if (V.name === 'search') {
       rerunSearch = V.search.asked && String(V.search.q || '').trim().length >= 2;
       if (!rerunSearch) { V.search.results = []; V.search.asked = false; }
-    } else { V.name = 'home'; V.step = 'pick'; }
+    } else if (V.name === 'spam') {
+      reopenSpam = true;
+    } else { V.folders = null; V.name = 'home'; V.step = 'pick'; }
     RE.setAccount(id);
     if (rerunSearch) runSearch();
+    else if (reopenSpam) openSpam(V.spam ? V.spam.from : 'home');
   }
   function toggleNight() {
     P.night = !P.night;
@@ -4381,6 +4902,7 @@
     side: function () { toggleSide(!V.side); },
     acct: function (id) { chooseAccount(id); },
     'side-search': function () { toggleSide(false); openSearch(V.name); },
+    'side-spam': function () { toggleSide(false); openSpam(V.name); },
     sort: function () { startSort(null); render(); },
     due: openDue,
     bucket: function (id) { openList('bucket', id); },
@@ -4410,6 +4932,14 @@
     's-open': openSearchRow,
     's-prev': function () { searchTurn(-1); },
     's-next': function () { searchTurn(1); },
+    'sp-pick': pickSpamAccount,
+    'sp-pick-prev': function () { spamPickTurn(-1); },
+    'sp-pick-next': function () { spamPickTurn(1); },
+    'sp-open': openSpamRow,
+    'sp-notspam': spamNotSpam,
+    'sp-prev': function () { spamTurn(-1); },
+    'sp-next': function () { spamTurn(1); },
+    'sp-back': spamBack,
     'bkt-row': function (i) {
       var bs = RE.buckets();
       if (bs[+i]) openList('bucket', bs[+i].id);
@@ -4446,9 +4976,13 @@
     'agent-copy': agentCopy,
     'agent-new': agentNew,
     'acc-row': function (i) { V.acc.sel = +i; render(); },
+    'acc-folders': function (i) { V.acc.sel = +i; openFolders(RE.accounts()[+i].id); },
     'acc-remove': function (i) { V.acc.sel = +i; askRemove(RE.accounts()[+i].id); },
     'acc-prev': function () { accTurn(-1); },
     'acc-next': function () { accTurn(1); },
+    'fldr-toggle': function (i) { toggleFolder(+i); },
+    'fldr-prev': function () { folderTurn(-1); },
+    'fldr-next': function () { folderTurn(1); },
     'rm-yes': confirmRemove,
     'rm-no': cancelRemove,
     manage: openAccounts,
@@ -4734,6 +5268,11 @@
     if (activePager()) turn(dir);
     else if (V.name === 'list' && $('lrows') && V.step === 'act' && !V.side) listTurn(dir);
     else if (V.name === 'search' && $('lrows') && !V.search.focus && !V.side) searchTurn(dir);
+    else if (V.name === 'spam' && V.spam && !V.side) {
+      if (V.spam.accountId === null) spamPickTurn(dir);
+      else if ($('lrows')) spamTurn(dir);
+    }
+    else if (V.name === 'folders' && $('lrows') && !V.side) folderTurn(dir);
     else if (V.name === 'todos' && $('lrows') && V.step === 'act' && !V.side) todoTurn(dir);
     else if (V.name === 'buckets' && !V.side) bktTurn(dir);
     else if (V.name === 'accounts' && !V.side) accTurn(dir);
@@ -4754,6 +5293,11 @@
       var onA = app.querySelector('.acr.on'); if (onA) onA.classList.remove('on');
       acr.classList.add('on'); renderLegend(); return;
     }
+    if (acr && V.name === 'spam' && V.spam && V.spam.accountId === null && !V.side && +acr.dataset.idx !== V.spam.pickSel) {
+      V.spam.pickSel = +acr.dataset.idx;
+      var onSp = app.querySelector('.acr.on'); if (onSp) onSp.classList.remove('on');
+      acr.classList.add('on'); renderLegend(); return;
+    }
     var bkr = e.target.closest && e.target.closest('.bkr');
     if (bkr && V.name === 'buckets' && !V.side && +bkr.dataset.arg !== V.bkt.sel) {
       V.bkt.sel = +bkr.dataset.arg;
@@ -4769,6 +5313,14 @@
     } else if (V.name === 'search' && !V.search.focus && +row.dataset.row !== V.search.idx) {
       V.search.idx = +row.dataset.row;
       var wasS = app.querySelector('.lr.on'); if (wasS) wasS.classList.remove('on');
+      row.classList.add('on'); renderLegend();
+    } else if (V.name === 'spam' && V.spam && V.spam.accountId !== null && +row.dataset.row !== V.spam.idx) {
+      V.spam.idx = +row.dataset.row;
+      var wasSp = app.querySelector('.lr.on'); if (wasSp) wasSp.classList.remove('on');
+      row.classList.add('on'); renderLegend();
+    } else if (V.name === 'folders' && V.folders && +row.dataset.row !== V.folders.sel) {
+      V.folders.sel = +row.dataset.row;
+      var wasF = app.querySelector('.lr.on'); if (wasF) wasF.classList.remove('on');
       row.classList.add('on'); renderLegend();
     } else if (V.name === 'todos' && V.step === 'act' && row.dataset.arg !== V.todo.id) {
       V.todo.id = row.dataset.arg; V.todo.idx = +row.dataset.row;

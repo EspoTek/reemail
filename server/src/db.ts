@@ -11,11 +11,17 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { hueExistingBuckets } from './state/hues.ts';
+import { receiveOwnAddressMail } from './mail/ingest.ts';
 
 export type DB = DatabaseSync;
 
-/** One step of the schema: SQL, or a function for a step that needs code (it runs in the same transaction). */
-export type Migration = string | ((db: DB) => void);
+/**
+ * One step of the schema: SQL, or a function for a step that needs code (it runs in the same transaction), or a step
+ * that rebuilds tables other tables point at. That one runs with foreign keys off, as SQLite's procedure for changing a
+ * table asks (https://sqlite.org/lang_altertable.html#otheralter): with them on, dropping the old table would delete
+ * every row that points at it (ON DELETE CASCADE). The keys are checked before it commits.
+ */
+export type Migration = string | ((db: DB) => void) | { rebuildsTables: (db: DB) => void };
 
 export const MIGRATIONS: Migration[] = [
   `
@@ -126,7 +132,7 @@ export const MIGRATIONS: Migration[] = [
     body_text        TEXT NOT NULL,            -- plain text; HTML mail converted
     snippet          TEXT NOT NULL,
     attachments_json TEXT NOT NULL,            -- JSON [{ filename, contentType, size }]
-    mine             INTEGER NOT NULL,         -- sent by this account
+    mine             INTEGER NOT NULL,         -- yours: found in Sent, or sent from reemail (mail in INBOX never is)
     created_at       INTEGER NOT NULL
   );
   CREATE INDEX messages_thread ON messages (thread_id, date);
@@ -338,12 +344,77 @@ export const MIGRATIONS: Migration[] = [
     `);
     hueExistingBuckets(db);
   },
+
+  // 6 (owner, 2026-12-02: reemail hides nothing): mail in INBOX is mail you received, even from your own address (you
+  // send yourself mail, and shops send their order notifications in your name), and a thread that holds only your own
+  // mail is no longer hidden, so has_incoming goes.
+  (db) => {
+    receiveOwnAddressMail(db, Date.now());
+    db.exec('ALTER TABLE threads DROP COLUMN has_incoming;');
+  },
+
+  // 7 (owner, 2026-12-02): other folders and spam. A thread can be in spam: mail found in the account's Junk folder,
+  // shown by Check spam and taken out of it with Not spam. account_folders: the folders besides INBOX the owner switched
+  // on for an account, whose mail is sorted like INBOX's. folder_sync gains their roles, 'folder' and 'junk'.
+  {
+    rebuildsTables: (db) => db.exec(`
+      CREATE TABLE threads_new (
+        id             TEXT PRIMARY KEY,
+        user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        account_id     TEXT NOT NULL REFERENCES mail_accounts(id) ON DELETE CASCADE,
+        -- summary, kept by the mail engine: the latest message from someone else (your own when there is none)
+        subject        TEXT NOT NULL,
+        from_name      TEXT NOT NULL,
+        from_email     TEXT NOT NULL,
+        date           INTEGER NOT NULL,          -- ms, latest message (either direction)
+        snippet        TEXT NOT NULL,
+        -- triage, kept by the core (local to reemail; never written to the mail server). 'spam': in the Junk folder.
+        status         TEXT NOT NULL CHECK (status IN ('inbox', 'bucket', 'done', 'trash', 'spam')),
+        bucket_id      TEXT REFERENCES buckets(id) ON DELETE SET NULL,
+        due            TEXT,                      -- 'YYYY-MM-DD' action date
+        kicked_at      INTEGER,                   -- kicked to the bottom of its bucket's list
+        unread         INTEGER NOT NULL,
+        created_at     INTEGER NOT NULL,
+        updated_at     INTEGER NOT NULL
+      );
+      INSERT INTO threads_new (id, user_id, account_id, subject, from_name, from_email, date, snippet, status, bucket_id, due,
+                               kicked_at, unread, created_at, updated_at)
+        SELECT id, user_id, account_id, subject, from_name, from_email, date, snippet, status, bucket_id, due,
+               kicked_at, unread, created_at, updated_at FROM threads;
+      DROP TABLE threads;
+      ALTER TABLE threads_new RENAME TO threads;
+      CREATE INDEX threads_user_status ON threads (user_id, status);
+
+      -- Per folder sync position. role: 'inbox', 'sent', 'folder' (one the owner switched on) or 'junk'.
+      CREATE TABLE folder_sync_new (
+        account_id  TEXT NOT NULL REFERENCES mail_accounts(id) ON DELETE CASCADE,
+        path        TEXT NOT NULL,
+        role        TEXT NOT NULL CHECK (role IN ('inbox', 'sent', 'folder', 'junk')),
+        uidvalidity INTEGER NOT NULL,
+        last_uid    INTEGER NOT NULL,
+        PRIMARY KEY (account_id, path)
+      );
+      INSERT INTO folder_sync_new SELECT account_id, path, role, uidvalidity, last_uid FROM folder_sync;
+      DROP TABLE folder_sync;
+      ALTER TABLE folder_sync_new RENAME TO folder_sync;
+
+      ALTER TABLE mail_accounts ADD COLUMN junk_path TEXT;  -- the Junk (spam) folder, found at connect; NULL when the server has none
+
+      CREATE TABLE account_folders (
+        account_id TEXT NOT NULL REFERENCES mail_accounts(id) ON DELETE CASCADE,
+        path       TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, path)
+      );
+    `),
+  },
 ];
 
 /** Run one migration (inside the caller's transaction). */
 export function runMigration(db: DB, m: Migration): void {
   if (typeof m === 'string') db.exec(m);
-  else m(db);
+  else if (typeof m === 'function') m(db);
+  else m.rebuildsTables(db);
 }
 
 export function openDb(dataDir: string): DB {
@@ -364,10 +435,23 @@ export function openMemoryDb(): DB {
 export function migrate(db: DB): void {
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
   for (let v = version; v < MIGRATIONS.length; v++) {
+    const m = MIGRATIONS[v]!;
+    const rebuilds = typeof m === 'object';
+    const keysOn = (db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys === 1;
+    // Outside the transaction: SQLite ignores this pragma inside one.
+    if (rebuilds && keysOn) db.exec('PRAGMA foreign_keys = OFF');
     db.exec('BEGIN');
-    runMigration(db, MIGRATIONS[v]!);
+    runMigration(db, m);
+    if (rebuilds) {
+      const broken = db.prepare('PRAGMA foreign_key_check').all();
+      if (broken.length > 0) {
+        db.exec('ROLLBACK');
+        throw new Error(`reemail: migration ${v + 1} left ${broken.length} broken foreign keys: ${JSON.stringify(broken.slice(0, 5))}`);
+      }
+    }
     db.exec(`PRAGMA user_version = ${v + 1}`);
     db.exec('COMMIT');
+    if (rebuilds && keysOn) db.exec('PRAGMA foreign_keys = ON');
   }
 }
 

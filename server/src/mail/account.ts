@@ -1,6 +1,7 @@
-// One mail account kept in sync: a single IMAP connection that catches up, then idles on INBOX, checks
-// Sent every 10 minutes, files sent replies in Sent, makes the changes on the server that Done, Bin, undo and
-// reading queued (moves to Archive and Trash and back, \Seen), and reconnects with backoff when anything fails.
+// One mail account kept in sync: a single IMAP connection that catches up, then idles on INBOX, checks Sent every
+// 10 minutes and the folders the owner switched on and Junk every 2 minutes, files sent replies in Sent, makes the
+// changes on the server that Done, Bin, Not spam, undo and reading queued (moves to Archive and Trash and back, out of
+// Junk and back, \Seen), and reconnects with backoff when anything fails.
 import type { ConnectionOptions } from 'node:tls';
 import type { ImapFlow } from 'imapflow';
 import type { DB } from '../db.ts';
@@ -8,7 +9,8 @@ import type { MailEngineEvents } from '../types.ts';
 import { accountServers, describeError, imapClient, loadAccount, userFacing } from './connect.ts';
 import type { AccountRow } from './connect.ts';
 import type { IngestResult } from './ingest.ts';
-import { ensureSentCopy, findSentPath, imapSentFolder, syncFolder } from './sync.ts';
+import { ensureSentCopy, findSentPath, imapSentFolder, junkFolderOrNull, switchableFolders, syncFolder } from './sync.ts';
+import type { SwitchableFolder } from './sync.ts';
 import { archiveFolderOrNull, makeChanges, trashFolderOrNull } from './changes.ts';
 import type { PassProgress } from './sync.ts';
 import { reparseBatch } from './reparse.ts';
@@ -16,6 +18,8 @@ import { readSource } from './source.ts';
 import type { StoredLocation } from './source.ts';
 
 const SENT_CHECK_MS = 10 * 60_000;
+/** How often the folders the owner switched on, and Junk, are checked: a server rule files mail there without INBOX hearing of it. */
+const FOLDER_CHECK_MS = 2 * 60_000;
 const BACKOFF_MIN_MS = 1_000;
 const BACKOFF_MAX_MS = 5 * 60_000;
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -29,7 +33,8 @@ export interface RunnerContext {
   log(line: string): void;
 }
 
-interface Pending { inbox: boolean; sent: boolean; copies: boolean; changes: boolean; reparse: boolean }
+interface Pending { inbox: boolean; sent: boolean; folders: boolean; copies: boolean; changes: boolean; reparse: boolean }
+const NOTHING: Pending = { inbox: false, sent: false, folders: false, copies: false, changes: false, reparse: false };
 
 export class AccountRunner {
   readonly accountId: string;
@@ -37,7 +42,7 @@ export class AccountRunner {
   private stopped = false;
   private loop: Promise<void> | null = null;
   private client: ImapFlow | null = null;
-  private pending: Pending = { inbox: false, sent: false, copies: false, changes: false, reparse: false };
+  private pending: Pending = { ...NOTHING };
   private wakeWorker: (() => void) | null = null;
   private wakeBackoff: (() => void) | null = null;
   private copyTimer: NodeJS.Timeout | null = null;
@@ -97,6 +102,21 @@ export class AccountRunner {
     }
   }
 
+  /** The owner switched a folder on or off: read the switched-on folders now. */
+  foldersChanged(): void {
+    if (this.stopped) return;
+    this.request('folders');
+  }
+
+  /** The folders the owner can switch on, from the server now; 'offline' when the account is not connected right now. */
+  async listFolders(): Promise<SwitchableFolder[] | 'offline'> {
+    const client = this.client;
+    if (client === null || !client.usable) return 'offline';
+    const account = loadAccount(this.ctx.db, this.accountId);
+    if (account.sent_path === null) return 'offline';
+    return switchableFolders(await client.list(), account.sent_path, account.junk_path);
+  }
+
   private request(what: keyof Pending): void {
     this.pending[what] = true;
     this.wakeWorker?.();
@@ -139,6 +159,7 @@ export class AccountRunner {
       if (event.path === 'INBOX' && event.count > event.prevCount) this.request('inbox');
     });
     const sentTimer = setInterval(() => this.request('sent'), SENT_CHECK_MS);
+    const folderTimer = setInterval(() => this.request('folders'), FOLDER_CHECK_MS);
     try {
       await client.connect();
       // Only once connected, so an account that cannot connect stays on its error instead of flickering.
@@ -147,11 +168,13 @@ export class AccountRunner {
       const sentPath = findSentPath(folders);
       const archivePath = archiveFolderOrNull(folders);
       const trashPath = trashFolderOrNull(folders);
-      if (sentPath !== account.sent_path || archivePath !== account.archive_path || trashPath !== account.trash_path) {
-        this.ctx.db.prepare('UPDATE mail_accounts SET sent_path = ?, archive_path = ?, trash_path = ? WHERE id = ?').run(sentPath, archivePath, trashPath, account.id);
+      const junkPath = junkFolderOrNull(folders);
+      if (sentPath !== account.sent_path || archivePath !== account.archive_path || trashPath !== account.trash_path || junkPath !== account.junk_path) {
+        this.ctx.db.prepare('UPDATE mail_accounts SET sent_path = ?, archive_path = ?, trash_path = ?, junk_path = ? WHERE id = ?')
+          .run(sentPath, archivePath, trashPath, junkPath, account.id);
       }
-      const current = { ...account, sent_path: sentPath, archive_path: archivePath, trash_path: trashPath };
-      this.pending = { inbox: true, sent: true, copies: true, changes: true, reparse: true };
+      const current = { ...account, sent_path: sentPath, archive_path: archivePath, trash_path: trashPath, junk_path: junkPath };
+      this.pending = { inbox: true, sent: true, folders: true, copies: true, changes: true, reparse: true };
       // The worker's own failure is the session's result; so is the connection ending under it while it waits.
       const work = this.worker(client, current, () => { reachedOk = true; }).then(() => null, (err: unknown) => err);
       const failure = await Promise.race([ended, work]);
@@ -166,6 +189,7 @@ export class AccountRunner {
       return reachedOk;
     } finally {
       clearInterval(sentTimer);
+      clearInterval(folderTimer);
       this.client = null;
       client.close();
       this.wakeWorker?.();
@@ -177,12 +201,12 @@ export class AccountRunner {
     let first = true;
     while (!this.stopped && this.client === client) {
       const p = this.pending;
-      if (!p.inbox && !p.sent && !p.copies && !p.changes && !p.reparse) {
+      if (!p.inbox && !p.sent && !p.folders && !p.copies && !p.changes && !p.reparse) {
         await new Promise<void>(resolve => { this.wakeWorker = resolve; });
         this.wakeWorker = null;
         continue;
       }
-      this.pending = { inbox: false, sent: false, copies: false, changes: false, reparse: false };
+      this.pending = { ...NOTHING };
       const sentPath = account.sent_path!;
       // Before the syncs, so the connection ends each pass back on INBOX, read-only, and idles there.
       if (p.changes) await this.makeChanges(client, account);
@@ -197,6 +221,7 @@ export class AccountRunner {
         log: this.ctx.log,
       };
       if (sent) await syncFolder(client, folderCtx, sentPath, 'sent');
+      if (p.folders) await this.syncOtherFolders(client, account, folderCtx);
       // Mail stored by an older parser is read again one batch per pass once the account is in sync (not during the
       // first pass), so new mail and the queued changes get their turn between batches.
       if (p.reparse) {
@@ -215,6 +240,29 @@ export class AccountRunner {
         this.ctx.log(`${account.email}: in sync`);
       }
     }
+  }
+
+  /**
+   * Reads the folders the owner switched on, then Junk. A switched-on folder that is no longer on the server (deleted
+   * or renamed in another mail client) is switched off, and its mail already in reemail stays.
+   */
+  private async syncOtherFolders(client: ImapFlow, account: AccountRow, folderCtx: Parameters<typeof syncFolder>[1]): Promise<void> {
+    const on = (this.ctx.db.prepare('SELECT path FROM account_folders WHERE account_id = ? ORDER BY path').all(account.id) as { path: string }[]).map(r => r.path);
+    if (on.length > 0) {
+      const there = new Set(switchableFolders(await client.list(), account.sent_path!, account.junk_path).map(f => f.path));
+      for (const path of on) {
+        if (folderCtx.stopped()) return;
+        if (there.has(path)) {
+          await syncFolder(client, folderCtx, path, 'folder');
+        } else {
+          this.ctx.db.prepare('DELETE FROM account_folders WHERE account_id = ? AND path = ?').run(account.id, path);
+          this.ctx.db.prepare('DELETE FROM folder_sync WHERE account_id = ? AND path = ?').run(account.id, path);
+          this.ctx.log(`${account.email}: the folder ${path} is no longer on the server, so it is switched off`);
+          this.ctx.events.accountChanged(account.user_id, account.id);
+        }
+      }
+    }
+    if (account.junk_path !== null && !folderCtx.stopped()) await syncFolder(client, folderCtx, account.junk_path, 'junk');
   }
 
   /** Files every due reply in Sent unless the server already did. Returns whether any were handled. */

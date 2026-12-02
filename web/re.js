@@ -404,7 +404,7 @@
     threads.forEach(function (t) { known[t.id] = true; });
     if (S) S.threads.forEach(function (t) {
       if (!known[t.id]) {
-        if (t.status !== 'done' && t.status !== 'trash') t.status = 'left';
+        if (t.status !== 'done' && t.status !== 'trash' && t.status !== 'spam') t.status = 'left';
         threads.push(t);
       }
     });
@@ -474,7 +474,7 @@
         e.threads.forEach(upsertThread);
         e.removedIds.forEach(function (id) {
           var t = threadById(id);
-          if (t && t.status !== 'done' && t.status !== 'trash') t.status = 'left';
+          if (t && t.status !== 'done' && t.status !== 'trash' && t.status !== 'spam') t.status = 'left';
         });
         return;
       case 'buckets': S.buckets = (e.buckets || []).map(bucketOf); return;
@@ -865,7 +865,7 @@
   };
 
   /**
-   * Search across all mail (new, filed, done, binned). Returned threads are remembered in state so
+   * Search across all mail (new, filed, done, binned, spam). Returned threads are remembered in state so
    * every action and local update works on them. accountId is optional ('all' or omitted = every account).
    */
   RE.search = function (query, accountId) {
@@ -877,6 +877,38 @@
       list.forEach(upsertThread);
       replay();
       return list.map(function (t) { return RE.thread(t.id); });
+    });
+  };
+
+  /**
+   * Check spam for one mail account, newest first. Returns { junkPath, threads }; junkPath is null when the
+   * mail server has no spam folder. Returned threads are remembered in state so notSpam and undo work on them.
+   */
+  RE.spam = function (accountId) {
+    return api('GET', '/api/accounts/' + encodeURIComponent(accountId) + '/spam').then(function (res) {
+      var list = res.threads;
+      var junkPath = res.junkPath;
+      if (!S) return { junkPath: junkPath, threads: list };
+      list.forEach(upsertThread);
+      replay();
+      return {
+        junkPath: junkPath,
+        threads: list.map(function (t) { return RE.thread(t.id); })
+      };
+    });
+  };
+
+  /** Switchable folders of one mail account: [{ path, label, on }]. Rejects with 503 when not connected. */
+  RE.folders = function (accountId) {
+    return api('GET', '/api/accounts/' + encodeURIComponent(accountId) + '/folders').then(function (res) {
+      return res.folders;
+    });
+  };
+
+  /** Switch one folder of a mail account on or off. Returns the updated folder list. */
+  RE.setFolder = function (accountId, path, on) {
+    return api('PUT', '/api/accounts/' + encodeURIComponent(accountId) + '/folders', { path: path, on: !!on }).then(function (res) {
+      return res.folders;
     });
   };
 
@@ -1146,6 +1178,15 @@
     });
   };
 
+  /** Out of spam to new mail; the email moves from Junk to INBOX on the mail server. */
+  RE.notSpam = function (threadId) {
+    var t = RE.thread(threadId);
+    return act('Not spam: ' + threadTag(t), [{ type: 'notSpam', threadId: threadId }], function () {
+      var cur = RE.thread(threadId);
+      cur.status = 'inbox';
+    });
+  };
+
   /** Back to untriaged. */
   RE.untriage = function (threadId) {
     var t = RE.thread(threadId);
@@ -1201,7 +1242,7 @@
     });
   };
 
-  /** Forward the latest email from someone else in the thread: { text, to, cc, attachments }. */
+  /** Forward the latest email from someone else in the thread (or your own, when there is none): { text, to, cc, attachments }. */
   RE.forward = function (threadId, opts) {
     RE.thread(threadId);
     var body = { text: opts.text || '', to: opts.to || [], cc: opts.cc || [], attachments: opts.attachments || [] };

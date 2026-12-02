@@ -9,6 +9,8 @@
 //   bucket, by undo or any other way Trash after a while does not delete it
 //   out of Done by undo              the mail Done moved goes back where it came from
 //   out of Done any other way        nothing: its mail stays in the Archive, as in any mail client
+//   out of spam (Not spam)           its mail in the Junk folder moves to INBOX
+//   back to spam (undo of Not spam)  the mail Not spam moved goes back to the Junk folder
 //   unread before, read after        \Seen on its mail from other people, wherever that mail is by then
 // A step's \Seen changes go in the queue before its moves, so mail is marked read even while a move of it is failing.
 //
@@ -24,7 +26,7 @@ type Special = 'archive' | 'trash';
 /** One end of a queued move: a named folder, or the account's Archive or Trash folder (looked up when the move is made). */
 type End = { path: string; special: null } | { path: null; special: Special };
 /** Where a message will be once its queued moves are made, as far as the rules above care. */
-type Place = 'inbox' | Special | 'elsewhere';
+type Place = 'inbox' | Special | 'junk' | 'elsewhere';
 
 const IN_INBOX: End = { path: INBOX, special: null };
 const IN: Record<Special, End> = { archive: { path: null, special: 'archive' }, trash: { path: null, special: 'trash' } };
@@ -32,7 +34,7 @@ const IN: Record<Special, End> = { archive: { path: null, special: 'archive' }, 
 interface ThreadRow { id: string; account_id: string; status: string; unread: number }
 interface MessageRow { id: string; account_id: string; folder_path: string; uid: number; moved_from: string | null }
 interface QueuedMove { id: number; from_path: string | null; from_special: Special | null; to_path: string | null; to_special: Special | null; started_at: number | null }
-interface AccountFolders { archive_path: string | null; trash_path: string | null }
+interface AccountFolders { archive_path: string | null; trash_path: string | null; junk_path: string | null }
 
 /**
  * Queue the mail-server changes for the threads a step (or its undo) changed, in the step's transaction: \Seen for the
@@ -90,9 +92,10 @@ function queueSeenRows(db: DB, threadId: string, now: number): number {
 /** Queues the moves for one thread's change of status. Returns whether the account's queue changed. */
 function queueMoves(db: DB, t: ThreadRow, before: string, direction: 'apply' | 'undo', now: number): boolean {
   if (before === t.status) return false;
-  const folders = db.prepare('SELECT archive_path, trash_path FROM mail_accounts WHERE id = ?').get(t.account_id) as AccountFolders | undefined;
+  const folders = db.prepare('SELECT archive_path, trash_path, junk_path FROM mail_accounts WHERE id = ?').get(t.account_id) as AccountFolders | undefined;
   if (folders === undefined) throw new Error(`reemail: mail account ${t.account_id} of thread ${t.id} is not stored`);
   const rows = db.prepare('SELECT id, account_id, folder_path, uid, moved_from FROM messages WHERE thread_id = ? ORDER BY date, id').all(t.id) as unknown as MessageRow[];
+  if (before === 'spam' || t.status === 'spam') return queueSpamMoves(db, t, rows, folders, now);
   let changed = false;
   for (const m of rows) {
     const place = placeOf(db, m, folders);
@@ -104,7 +107,7 @@ function queueMoves(db: DB, t: ThreadRow, before: string, direction: 'apply' | '
         queueMove(db, m, IN_INBOX, IN[to], now);
         changed = true;
         db.prepare('UPDATE messages SET moved_from = ? WHERE id = ?').run(INBOX, m.id);
-      } else if (place !== 'elsewhere' && place !== to && movedByReemail) {
+      } else if (place !== 'elsewhere' && place !== 'junk' && place !== to && movedByReemail) {
         queueMove(db, m, IN[place], IN[to], now);
         changed = true;
       }
@@ -119,14 +122,39 @@ function queueMoves(db: DB, t: ThreadRow, before: string, direction: 'apply' | '
 }
 
 /**
+ * Not spam (out of spam to new mail) moves the thread's mail in Junk to INBOX; its undo (back to spam) moves the mail
+ * Not spam moved back to Junk. A spam thread changes status no other way: actions other than Not spam refuse it.
+ */
+function queueSpamMoves(db: DB, t: ThreadRow, rows: MessageRow[], folders: AccountFolders, now: number): boolean {
+  const junk = folders.junk_path;
+  // Spam is found only in the Junk folder, so an account with spam has one; without one there is nothing to move.
+  if (junk === null) return false;
+  let changed = false;
+  for (const m of rows) {
+    const place = placeOf(db, m, folders);
+    if (t.status !== 'spam' && place === 'junk') {
+      queueMove(db, m, { path: junk, special: null }, IN_INBOX, now);
+      db.prepare('UPDATE messages SET moved_from = ? WHERE id = ?').run(junk, m.id);
+      changed = true;
+    } else if (t.status === 'spam' && place === 'inbox' && m.moved_from === junk) {
+      queueMove(db, m, IN_INBOX, { path: junk, special: null }, now);
+      db.prepare('UPDATE messages SET moved_from = NULL WHERE id = ?').run(m.id);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
  * Where a message will be once the moves queued for it are made. Without a queued move it is where it was last seen,
  * unless that is not confirmed (uid 0: a reply not yet seen in Sent, or a move the server did not say the result of).
  */
 function placeOf(db: DB, m: MessageRow, folders: AccountFolders): Place {
   const latest = latestMove(db, m.id);
-  if (latest !== undefined) return latest.to_special ?? (latest.to_path === INBOX ? 'inbox' : 'elsewhere');
+  if (latest !== undefined) return latest.to_special ?? (latest.to_path === INBOX ? 'inbox' : latest.to_path === folders.junk_path ? 'junk' : 'elsewhere');
   if (m.uid === 0) return 'elsewhere';
   if (m.folder_path === INBOX) return 'inbox';
+  if (m.folder_path === folders.junk_path) return 'junk';
   if (m.folder_path === folders.archive_path) return 'archive';
   if (m.folder_path === folders.trash_path) return 'trash';
   return 'elsewhere';

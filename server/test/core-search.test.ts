@@ -14,9 +14,9 @@ function thread(t: TestApp, userId: string, accountId: string, subject: string, 
   const id = newId();
   const last = mails.at(-1)!;
   const from = mails.findLast((m) => !m.mine)?.from ?? { name: '', email: '' };
-  t.db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, has_incoming,
+  t.db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet,
       status, bucket_id, due, kicked_at, unread, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, '', 1, ?, NULL, NULL, NULL, 0, ?, ?)`).run(id, userId, accountId, subject, from.name, from.email, last.date, status, last.date, last.date);
+    VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, NULL, NULL, NULL, 0, ?, ?)`).run(id, userId, accountId, subject, from.name, from.email, last.date, status, last.date, last.date);
   for (const m of mails) {
     uid += 1;
     const sender = m.from ?? { name: 'Sam', email: 'work@example.test' };

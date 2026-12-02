@@ -12,6 +12,7 @@ import type { Config } from '../src/config.ts';
 import type { Draft, MailEngine, MailEngineEvents } from '../src/types.ts';
 import MailComposer from 'nodemailer/lib/mail-composer';
 import { forward, plainLinks, recipients } from '../src/mail/send.ts';
+import { activeThreads } from '../src/state/views.ts';
 import type { SendContext } from '../src/mail/send.ts';
 import { createMailEngineWith } from '../src/mail/index.ts';
 import { ensureSentCopy } from '../src/mail/sync.ts';
@@ -63,8 +64,8 @@ function setup(smtpPassword = TEST_PASSWORD): { db: DB; engine: MailEngine; call
                 smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state)
               VALUES ('a1', 'u1', 'sam@example.com', 'Sam Ortega', 0, '127.0.0.1', 1, 'tls', 'sam', ?, '127.0.0.1', ?, 'starttls', 'sam', ?, 0, 'ok')`)
     .run(encryptSecret(KEY, TEST_PASSWORD), port, encryptSecret(KEY, smtpPassword));
-  db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, has_incoming, status, unread, created_at, updated_at)
-              VALUES ('t1', 'u1', 'a1', 'Shelf order', 'Robin Vale', 'robin@example.org', 1000, 'Thursday?', 1, 'inbox', 1, 0, 0)`).run();
+  db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, status, unread, created_at, updated_at)
+              VALUES ('t1', 'u1', 'a1', 'Shelf order', 'Robin Vale', 'robin@example.org', 1000, 'Thursday?', 'inbox', 1, 0, 0)`).run();
   const addMessage = (id: string, messageId: string, from: string, replyTo: string | null, date: number, references: string[]) =>
     db.prepare(`INSERT INTO messages (id, account_id, thread_id, folder_path, uidvalidity, uid, message_id, in_reply_to, references_json, subject,
                   from_name, from_email, to_json, cc_json, reply_to_json, date, body_text, snippet, attachments_json, mine, created_at)
@@ -103,6 +104,17 @@ test('recipients: Reply-To wins over From, and reply all adds everyone else exce
   db.prepare("UPDATE messages SET from_email = '', from_name = '' WHERE id = 'm1'").run();
   assert.deepEqual(recipients(db, 'u1', 't1').reply.to, []);
   assert.throws(() => recipients(db, 'u2', 't1'), (err: Error & { statusCode?: number }) => err.statusCode === 404);
+});
+
+test('recipients: in a thread holding only your own mail, a reply goes to the people your latest email went to', () => {
+  const { db } = setup();
+  db.prepare("UPDATE messages SET mine = 1, from_email = 'sam@example.com', to_json = ?, cc_json = ? WHERE id = 'm1'").run(
+    JSON.stringify([{ name: 'Jo Park', email: 'jo@example.net' }, { name: 'Sam', email: 'sam@example.com' }]),
+    JSON.stringify([{ name: 'Lee', email: 'lee@example.net' }]));
+  db.prepare("UPDATE messages SET mine = 1 WHERE id = 'm0'").run();
+  const r = recipients(db, 'u1', 't1');
+  assert.deepEqual(r.reply, { to: [{ name: 'Jo Park', email: 'jo@example.net' }], cc: [] });
+  assert.deepEqual(r.all, { to: [{ name: 'Jo Park', email: 'jo@example.net' }], cc: [{ name: 'Lee', email: 'lee@example.net' }] });
 });
 
 test('sendReply sends a proper reply over STARTTLS, to and cc as drafted, and stores it in the thread', async () => {
@@ -187,7 +199,7 @@ test('a reply needs someone to go to and some text', async () => {
   await assert.rejects(engine.sendReply('u1', 't1', draft('  \n ')), (err: Error & { statusCode?: number }) => err.statusCode === 400);
 });
 
-test('compose: a new email starts its own thread, out of sight until someone answers', async () => {
+test('compose: a new email starts its own thread, which shows like any other', async () => {
   const { db, engine, calls } = setup();
   received.length = 0;
   const { threadId, message } = await engine.compose('u1', 'a1', '  Delivery on Friday ', draft('Can you take the delivery?', { to: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
@@ -197,10 +209,11 @@ test('compose: a new email starts its own thread, out of sight until someone ans
   assert.equal(mail.references, undefined);
   assert.deepEqual(received[0]!.to, ['jo@example.net']);
   const t = { ...db.prepare('SELECT * FROM threads WHERE id = ?').get(threadId) };
-  assert.deepEqual([t.user_id, t.account_id, t.status, t.has_incoming, t.unread, t.subject, t.from_email], ['u1', 'a1', 'inbox', 0, 0, 'Delivery on Friday', 'jo@example.net']);
+  assert.deepEqual([t.user_id, t.account_id, t.status, t.unread, t.subject, t.from_email], ['u1', 'a1', 'inbox', 0, 'Delivery on Friday', 'jo@example.net']);
   const stored = { ...db.prepare('SELECT * FROM messages WHERE id = ?').get(message.id) };
   assert.deepEqual([stored.thread_id, stored.mine, stored.uid], [threadId, 1, 0]);
   assert.deepEqual(calls.threads, [['u1', [threadId]]]);
+  assert.ok(activeThreads(db, 'u1').some((x) => x.id === threadId));
   await assert.rejects(engine.compose('u2', 'a1', 'x', draft('hi')), (err: Error & { statusCode?: number }) => err.statusCode === 404);
 });
 

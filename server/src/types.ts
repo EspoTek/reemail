@@ -51,7 +51,7 @@ export interface ThreadView {
   from: Person;
   date: number;
   snippet: string;
-  status: 'inbox' | 'bucket' | 'done' | 'trash';
+  status: 'inbox' | 'bucket' | 'done' | 'trash' | 'spam';
   bucketId: string | null;
   due: string | null;
   kickedAt: number | null;
@@ -119,6 +119,7 @@ export type Action =
   | { type: 'done'; threadId: string }
   | { type: 'trash'; threadId: string }
   | { type: 'untriage'; threadId: string }
+  | { type: 'notSpam'; threadId: string }                             // out of spam to new mail; its mail moves from Junk to INBOX
   | { type: 'kick'; threadId: string }
   | { type: 'addWaiting'; id: string; accountId: string; who: string; email: string | null; note: string }
   | { type: 'waitOnThread'; id: string; threadId: string }
@@ -172,9 +173,9 @@ export interface MailEngine {
   testConnection(settings: AccountSettings): Promise<ConnectionTest>;
   /** Send a reply in a thread from its account, store it in the thread, and make sure a copy is in the Sent folder. */
   sendReply(userId: string, threadId: string, draft: Draft): Promise<MessageView>;
-  /** Forward the thread's latest email from someone else, with its attachments, below the draft's text; stored in the same thread. */
+  /** Forward the thread's latest email from someone else (or your own, when there is none), with its attachments, below the draft's text; stored in the same thread. */
   forward(userId: string, threadId: string, draft: Draft): Promise<MessageView>;
-  /** Send a new email from an account. It starts a thread that stays out of sight until someone answers. */
+  /** Send a new email from an account. It starts a thread of its own. */
   compose(userId: string, accountId: string, subject: string, draft: Draft): Promise<{ threadId: string; message: MessageView }>;
   /**
    * The raw source of a stored message, fetched from the mail server read-only (BODY.PEEK) over the account's
@@ -184,6 +185,17 @@ export interface MailEngine {
   fetchSource(userId: string, messageId: string): Promise<Buffer>;
   /** An action or undo queued changes in this account's mail_changes: work through them now (also done on every connect). */
   changesQueued(accountId: string): void;
+  /** The folders that can be switched on for an account, from the mail server now. HTTP error 503 when the account is not connected right now. */
+  listFolders(accountId: string): Promise<{ path: string; label: string }[]>;
+  /** A folder was switched on or off for this account: read the switched-on folders now. */
+  foldersChanged(accountId: string): void;
+}
+
+/** A folder that can be switched on for an account. label: its path for people. on: read, and sorted like INBOX. */
+export interface FolderView {
+  path: string;
+  label: string;
+  on: boolean;
 }
 
 export interface MailEngineDeps {

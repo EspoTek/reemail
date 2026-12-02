@@ -107,8 +107,8 @@ test('fetchSource: an account that is not connected answers 503 with a sentence'
   fresh();
   imap.add('INBOX', eml({ id: 'off-1@example.org', from: 'Robin Vale <robin@example.org>', subject: 'Hi', date: new Date() }));
   const { db, engine } = world(t, 'wrong-password');
-  db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, has_incoming, status, unread, created_at, updated_at)
-              VALUES ('t1', 'u1', 'a1', 'Hi', 'Robin', 'robin@example.org', 0, '', 1, 'inbox', 0, 0, 0)`).run();
+  db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, status, unread, created_at, updated_at)
+              VALUES ('t1', 'u1', 'a1', 'Hi', 'Robin', 'robin@example.org', 0, '', 'inbox', 0, 0, 0)`).run();
   db.prepare(`INSERT INTO messages (id, account_id, thread_id, folder_path, uidvalidity, uid, message_id, references_json, subject, from_name, from_email,
                 to_json, cc_json, date, body_text, snippet, attachments_json, mine, created_at)
               VALUES ('m1', 'a1', 't1', 'INBOX', 11, 1, 'off-1@example.org', '[]', 'Hi', 'Robin', 'robin@example.org', '[]', '[]', 0, '', '', '[]', 0, 0)`).run();

@@ -49,9 +49,13 @@ interface Outgoing {
   attachments: OutgoingAttachment[];
 }
 
-/** The latest email from someone else in a thread: what a reply answers and a forward passes on. */
+/**
+ * What a reply answers and a forward passes on: the thread's latest email from someone else, or, in a thread that
+ * holds only your own mail, your latest email.
+ */
 interface TargetRow {
   id: string;
+  mine: number;
   message_id: string;
   references_json: string;
   subject: string;
@@ -70,9 +74,9 @@ function ownThread(db: DB, userId: string, threadId: string): { id: string; acco
 }
 
 function target(db: DB, threadId: string): TargetRow {
-  const row = db.prepare(`SELECT id, message_id, references_json, subject, from_name, from_email, reply_to_json, to_json, cc_json, date
-                          FROM messages WHERE thread_id = ? AND mine = 0 ORDER BY date DESC LIMIT 1`).get(threadId) as TargetRow | undefined;
-  if (!row) throw httpError(409, 'There is no email from someone else in this conversation.');
+  const row = db.prepare(`SELECT id, mine, message_id, references_json, subject, from_name, from_email, reply_to_json, to_json, cc_json, date
+                          FROM messages WHERE thread_id = ? ORDER BY mine ASC, date DESC LIMIT 1`).get(threadId) as TargetRow | undefined;
+  if (!row) throw new Error(`reemail: thread ${threadId} has no messages`);
   return row;
 }
 
@@ -87,14 +91,16 @@ export interface Recipients {
 /**
  * Who a reply goes to. `reply`: the latest email from someone else's Reply-To, else its sender (nobody when it has
  * no sender address). `all`: everyone else on that email as Cc too, leaving out every address of the user's own.
+ * In a thread holding only your own mail, a reply goes to the people your latest email went to, as in Gmail.
  */
 export function recipients(db: DB, userId: string, threadId: string): Recipients {
   const thread = ownThread(db, userId, threadId);
   const account = loadAccount(db, thread.account_id);
   const t = target(db, threadId);
-  const to = t.reply_to_json !== null ? (JSON.parse(t.reply_to_json) as Person[])
-    : t.from_email !== '' ? [{ name: t.from_name, email: t.from_email }] : [];
   const own = new Set((db.prepare('SELECT email FROM mail_accounts WHERE user_id = ?').all(userId) as { email: string }[]).map(a => a.email.toLowerCase()));
+  const to = t.mine === 1 ? (JSON.parse(t.to_json) as Person[]).filter(p => !own.has(p.email.toLowerCase()))
+    : t.reply_to_json !== null ? (JSON.parse(t.reply_to_json) as Person[])
+    : t.from_email !== '' ? [{ name: t.from_name, email: t.from_email }] : [];
   const seen = new Set([...own, ...to.map(p => p.email.toLowerCase())]);
   const cc: Person[] = [];
   for (const p of [...(JSON.parse(t.to_json) as Person[]), ...(JSON.parse(t.cc_json) as Person[])]) {
@@ -194,11 +200,10 @@ async function sendAndStore(ctx: SendContext, o: Outgoing, threadId: string | nu
   const thread = tx(ctx.db, () => {
     let t = threadId;
     if (t === null) {
-      // A new conversation holds only your own mail, so it stays out of sight (has_incoming 0) until someone answers.
       t = newId();
-      ctx.db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet, has_incoming,
+      ctx.db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet,
                         status, bucket_id, due, kicked_at, unread, created_at, updated_at)
-                      VALUES (?, ?, ?, '', '', '', 0, '', 0, 'inbox', NULL, NULL, NULL, 0, ?, ?)`)
+                      VALUES (?, ?, ?, '', '', '', 0, '', 'inbox', NULL, NULL, NULL, 0, ?, ?)`)
         .run(t, o.account.user_id, o.account.id, now, now);
     }
     // folder '' and uid 0 until the Sent sync sees it; then ingest records where it lives.
@@ -221,7 +226,7 @@ function uploaded(rows: UploadRow[]): OutgoingAttachment[] {
   return rows.map(u => ({ filename: u.name, contentType: u.content_type, content: Buffer.from(u.data) }));
 }
 
-/** A reply in a thread, answering its latest email from someone else, to the people the draft names. */
+/** A reply in a thread, answering its latest email from someone else (or your own, when there is none), to the people the draft names. */
 export async function sendReply(ctx: SendContext, userId: string, threadId: string, draft: Draft): Promise<Sent> {
   const thread = ownThread(ctx.db, userId, threadId);
   checkDraft(draft, true);
@@ -236,7 +241,7 @@ export async function sendReply(ctx: SendContext, userId: string, threadId: stri
 }
 
 /**
- * Forwards a thread's latest email from someone else: the draft's text, then the email itself as it was written
+ * Forwards a thread's latest email from someone else (or your own, when there is none): the draft's text, then the email itself as it was written
  * (fetched from the mail server, nothing cut), with its attachments and the draft's. Stored in the same thread; it
  * names the original in References (not In-Reply-To, as it is not a reply), so answers to it join this thread too.
  */

@@ -167,7 +167,7 @@ export function accountRoutes(app: FastifyInstance, ctx: Ctx): void {
     schema: {
       tags: ['accounts'],
       summary: 'Add a mail account',
-      description: 'Tests the IMAP and SMTP settings first and refuses with 422 (including the test result) if either fails. On success the account is saved with its passwords encrypted, starts syncing, and is returned. reemail never flags or deletes mail on the server; it files the replies it sends in Sent and moves a thread to Archive when it is marked Done.',
+      description: 'Tests the IMAP and SMTP settings first and refuses with 422 (including the test result) if either fails. On success the account is saved with its passwords encrypted, starts syncing, and is returned. reemail never deletes mail on the server. It files the email it sends in Sent, moves a thread\'s INBOX mail to Archive for Done and to Trash for Bin, moves an email from Junk to INBOX for Not spam (undo moves any of these back), and marks mail read in reemail as read on the server.',
       body: jsonSchema(AccountSettings),
       response: { 200: account, '4xx': error },
     },
