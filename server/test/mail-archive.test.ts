@@ -225,6 +225,40 @@ test('undo before the move is made takes the queued move back, and nothing reach
   assert.deepEqual(imap.ids('Archive'), []);
 });
 
+test('an email that arrived twice (one Message-ID, two copies in INBOX) is marked read and archived whole, and undo brings both back', async (t) => {
+  const w = await world(t, {
+    mail: imap => {
+      // Sent to you with another of your addresses in Cc, both delivering here: two deliveries of one email.
+      const twice = eml({ id: 'c1@example.org', from: ROBIN, subject: 'Shelf order', date: new Date(Date.now() - DAY) });
+      imap.add('INBOX', twice);
+      imap.add('INBOX', eml({ id: 'j1@example.net', from: JO, subject: 'Lunch?', date: new Date(Date.now() - DAY) }), { seen: true });
+      imap.add('INBOX', twice);
+    },
+  });
+  const { db, imap } = w;
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM messages WHERE message_id = 'c1@example.org'"), 1, 'reemail stores the email once');
+  const robin = threadOf(db, 'c1@example.org');
+  assert.deepEqual(thread(db, robin), { status: 'inbox', unread: 1 });
+
+  w.act(done(db, 'c1@example.org'));
+  await waitFor('both copies archived', () => queued(db) === 0 && imap.ids('Archive').length === 2);
+  assert.deepEqual(imap.ids('INBOX'), ['j1@example.net']);
+  assert.deepEqual(imap.ids('Archive'), ['c1@example.org', 'c1@example.org']);
+  assert.ok(imap.boxes.get('Archive')!.messages.every(m => m.flags.has('\\Seen')), 'both copies marked read');
+  const archived = imap.boxes.get('Archive')!.messages.map(m => m.uid);
+  assert.deepEqual(where(db, 'c1@example.org'), { folder_path: 'Archive', uidvalidity: 44, uid: Math.min(...archived), moved_from: 'INBOX' });
+  assert.ok(w.log.some(l => l.includes('moved a message from INBOX to Archive (2 copies of it)')), w.log.join('\n'));
+
+  assert.equal(w.undo(), 'done');
+  await waitFor('both copies back', () => queued(db) === 0 && imap.ids('Archive').length === 0);
+  await waitFor('INBOX read again', () => opens(imap).at(-1) === 'EXAMINE INBOX' && imap.commands.at(-1) === 'IDLE');
+  assert.deepEqual(imap.ids('INBOX').sort(), ['c1@example.org', 'c1@example.org', 'j1@example.net']);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM messages WHERE message_id = 'c1@example.org'"), 1, 'still stored once, not new mail');
+  assert.equal(thread(db, robin).status, 'inbox');
+  for (const c of ['EXPUNGE', 'UID EXPUNGE', 'UID COPY']) assert.ok(!imap.commands.includes(c), `sent ${c}`);
+  assert.equal(account(db).sync_state, 'ok');
+});
+
 test('the Archive folder is the one flagged \\Archive, else a top-level folder named Archive', () => {
   const folder = (path: string, extra: Partial<ListResponse> = {}) =>
     ({ path, parent: path.split('/').slice(0, -1), flags: new Set<string>(), ...extra }) as unknown as ListResponse;

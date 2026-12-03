@@ -21,7 +21,8 @@ const FORBIDDEN = [
 
 /**
  * changes.ts may call messageMove (UID MOVE, or UID COPY + UID STORE \Deleted + UID EXPUNGE with UIDPLUS) and
- * messageFlagsAdd (UID STORE +FLAGS), each once and in the one form checked below, and nothing else on the list.
+ * messageFlagsAdd (UID STORE +FLAGS), each once and in the one form checked below, and nothing else on the list. Both
+ * take a set of UIDs (uidSet: UIDs joined with commas), the copies of one email in the open folder.
  */
 const ALLOWED_IN_CHANGES = new Set(['messageMove', 'messageFlagsAdd']);
 
@@ -51,8 +52,8 @@ test('no code under src/mail/ can change the mail server, except changes.ts movi
 
   const calls = (name: string) => files.flatMap(({ file, text }) =>
     [...text.matchAll(new RegExp(`\\.${name}\\(([^;]*?)\\)+;`, 'g'))].map(m => ({ file, args: m[1]! })));
-  assert.deepEqual(calls('messageMove'), [{ file: 'changes.ts', args: 'String(uid), target, { uid: true }' }], 'one move, by UID, in changes.ts');
-  assert.deepEqual(calls('messageFlagsAdd'), [{ file: 'changes.ts', args: "String(uid), ['\\\\Seen'], { uid: true }" }],
+  assert.deepEqual(calls('messageMove'), [{ file: 'changes.ts', args: 'uidSet(copies.uids), target, { uid: true }' }], 'one move, by UID, in changes.ts');
+  assert.deepEqual(calls('messageFlagsAdd'), [{ file: 'changes.ts', args: "uidSet(copies.uids), ['\\\\Seen'], { uid: true }" }],
     'one flag change, \\Seen only, by UID, in changes.ts');
   const changes = code(files.find(f => f.file === 'changes.ts')!.text);
   for (const name of ALLOWED_IN_CHANGES) assert.equal(occurrences(changes, name), 1, `changes.ts uses ${name} only in that one call`);

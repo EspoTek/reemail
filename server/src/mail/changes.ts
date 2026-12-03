@@ -5,11 +5,15 @@
 // the read-only guard test holds it to two calls, each by UID, each with the folder opened read-write only for that
 // call: ImapFlow's messageMove, and messageFlagsAdd with \Seen.
 //
+// A change acts on every copy of the email in the folder. One email can arrive twice: sent to you with another of
+// your addresses in Cc, both delivering to this mailbox, it is two copies with one Message-ID, and reemail stores it
+// once. Moving only the stored copy left the other behind in INBOX after Done (the owner, 2026-12-03).
+//
 // What messageMove sends (checked in imapflow 2.12, dist/esm/commands/: move.js and the EXPUNGE command): UID MOVE when the
 // server has MOVE. Without MOVE it emulates one with UID COPY, UID STORE +FLAGS (\Deleted), then UID EXPUNGE of
 // just that message when the server has UIDPLUS, but a plain EXPUNGE without UIDPLUS, which would also remove
 // every message someone marked deleted in another mail client. So a move on a server with neither is refused up front.
-// What messageFlagsAdd sends (store.js): UID STORE <uid> +FLAGS (\Seen), which only adds that flag on any server.
+// What messageFlagsAdd sends (store.js): UID STORE <uids> +FLAGS (\Seen), which only adds that flag on any server.
 import type { ImapFlow, ListResponse } from 'imapflow';
 import type { DB } from '../db.ts';
 import { tx } from '../db.ts';
@@ -168,26 +172,26 @@ export async function makeChanges(client: ImapFlow, db: DB, account: AccountRow,
   return null;
 }
 
-/** Sets \Seen on a message in the folder it is in now. A message no longer there was moved or deleted elsewhere: not an error. */
+/** Sets \Seen on a message's copies in the folder it is in now. A message no longer there was moved or deleted elsewhere: not an error. */
 async function markSeen(client: ImapFlow, db: DB, account: AccountRow, change: QueuedChange, log: (line: string) => void): Promise<void> {
   const msg = storedMessage(db, change);
-  let marked = false;
+  let marked = 0;
   // SELECT (read-write), held only while this one message is flagged. The INBOX sync that follows EXAMINEs INBOX again.
   const lock = await client.getMailboxLock(msg.folder_path);
   try {
     const box = client.mailbox;
     if (box === false) throw new Error(`reemail: mailbox ${msg.folder_path} did not open`);
-    const uid = await uidIn(client, msg.folder_path, Number(box.uidValidity), msg);
-    if (uid !== null) {
-      await orRefusal(client, () => client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true }));
-      marked = true;
+    const copies = await copiesIn(client, msg.folder_path, Number(box.uidValidity), msg);
+    if (copies !== null) {
+      await orRefusal(client, () => client.messageFlagsAdd(uidSet(copies.uids), ['\\Seen'], { uid: true }));
+      marked = copies.uids.length;
     }
   } finally {
     lock.release();
   }
   db.prepare('DELETE FROM mail_changes WHERE id = ?').run(change.id);
-  log(marked
-    ? `${account.email}: marked a message as read in ${msg.folder_path}`
+  log(marked > 0
+    ? `${account.email}: marked a message as read in ${msg.folder_path}${copiesNote(marked)}`
     : `${account.email}: a message to mark as read is no longer in ${msg.folder_path}; left as it is`);
 }
 
@@ -211,23 +215,23 @@ async function moveOne(client: ImapFlow, db: DB, account: AccountRow, move: Queu
   }
 
   let moved: Location | null = null;
-  let wasInSource = false;
+  let copiesMoved = 0;
   // SELECT (read-write), held only while this one message moves. The INBOX sync that follows EXAMINEs INBOX again.
   const lock = await client.getMailboxLock(source);
   try {
     const box = client.mailbox;
     if (box === false) throw new Error(`reemail: mailbox ${source} did not open`);
-    const uid = await uidIn(client, source, Number(box.uidValidity), msg);
-    if (uid !== null) {
-      wasInSource = true;
+    const copies = await copiesIn(client, source, Number(box.uidValidity), msg);
+    if (copies !== null) {
       // Undo may have taken this move back while the folder opened; once marked as started it no longer can.
       const marked = db.prepare('UPDATE mail_changes SET started_at = COALESCE(started_at, ?) WHERE id = ?').run(Date.now(), move.id);
       if (marked.changes === 0) {
         log(`${account.email}: a move to ${target} was taken back before it was made`);
         return;
       }
-      const result = await orRefusal(client, () => client.messageMove(String(uid), target, { uid: true }));
-      const newUid = result.uidMap?.get(uid);
+      const result = await orRefusal(client, () => client.messageMove(uidSet(copies.uids), target, { uid: true }));
+      copiesMoved = copies.uids.length;
+      const newUid = result.uidMap?.get(copies.uid);
       if (newUid !== undefined && result.uidValidity !== undefined) moved = { uidvalidity: Number(result.uidValidity), uid: newUid };
     }
   } finally {
@@ -238,8 +242,8 @@ async function moveOne(client: ImapFlow, db: DB, account: AccountRow, move: Queu
   moved ??= await findByMessageId(client, target, msg.message_id);
   if (moved !== null) {
     done({ path: target, at: moved });
-    log(`${account.email}: ${wasInSource ? 'moved a message' : 'found a message already moved'} from ${source} to ${target}`);
-  } else if (wasInSource) {
+    log(`${account.email}: ${copiesMoved > 0 ? 'moved a message' : 'found a message already moved'} from ${source} to ${target}${copiesNote(copiesMoved)}`);
+  } else if (copiesMoved > 0) {
     // Moved, but the server did not say its new UID and it has no Message-ID header to find it by. uid 0 marks
     // its place in the target as unconfirmed, as for a sent reply; the next sync that sees it records where it is.
     done({ path: target, at: { uidvalidity: 0, uid: 0 } });
@@ -251,14 +255,28 @@ async function moveOne(client: ImapFlow, db: DB, account: AccountRow, move: Queu
   }
 }
 
-/** The message's UID in the open folder: the stored one if it is still there, else found by Message-ID. Null when it is not there. */
-async function uidIn(client: ImapFlow, path: string, uidvalidity: number, msg: StoredMessage): Promise<number | null> {
-  if (msg.folder_path === path && msg.uidvalidity === uidvalidity && msg.uid > 0) {
-    if ((await searchUids(client, { uid: String(msg.uid) }, path)).includes(msg.uid)) return msg.uid;
-  }
+/** A message's copies in a folder: `uids` all of them, and `uid` the one its row follows to wherever it is moved. */
+interface Copies { uid: number; uids: number[] }
+
+/**
+ * The message's copies in the open folder: every one with its Message-ID, and the stored UID if it is still there.
+ * The row follows the stored copy, else the oldest one found. Null when none is there.
+ */
+async function copiesIn(client: ImapFlow, path: string, uidvalidity: number, msg: StoredMessage): Promise<Copies | null> {
   const hits = await searchUids(client, { header: { 'message-id': `<${msg.message_id}>` } }, path);
-  return hits.length > 0 ? Math.min(...hits) : null;
+  // Mail without a Message-ID header (reemail made one up for it) is found only by its stored UID.
+  const storedHere = msg.folder_path === path && msg.uidvalidity === uidvalidity && msg.uid > 0 &&
+    (hits.includes(msg.uid) || (await searchUids(client, { uid: String(msg.uid) }, path)).includes(msg.uid));
+  const uids = [...new Set(storedHere ? [msg.uid, ...hits] : hits)].sort((a, b) => a - b);
+  if (uids.length === 0) return null;
+  return { uid: storedHere ? msg.uid : uids[0]!, uids };
 }
+
+/** UIDs as an IMAP sequence set. */
+const uidSet = (uids: number[]): string => uids.join(',');
+
+/** How many copies of the email a change acted on, for the log, when there was more than one. */
+const copiesNote = (n: number): string => (n > 1 ? ` (${n} copies of it)` : '');
 
 /** Where a message with this Message-ID is in a folder (the newest copy), or null when it is not there. Opens the folder read-only. */
 async function findByMessageId(client: ImapFlow, path: string, messageId: string): Promise<Location | null> {
