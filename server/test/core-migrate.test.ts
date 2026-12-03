@@ -180,3 +180,39 @@ test('migration 7 rebuilds threads and folder_sync with foreign keys off, losing
   db.prepare("DELETE FROM threads WHERE id = 't1'").run();
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number }).n, 0);
 });
+
+test('migration 8 files threads in new mail holding only mail you sent to others as Done, and nothing else', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON;');
+  for (const m of MIGRATIONS.slice(0, 7)) runMigration(db, m);
+  db.exec('PRAGMA user_version = 7');
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.test', 'Sam', 'x', 0)").run();
+  // Two accounts: mail to either address is mail to yourself.
+  for (const [id, email] of [['a1', 'sam@example.test'], ['a2', 'Shop@Example.test']] as const) {
+    db.prepare(`INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc,
+        smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state)
+      VALUES (?, 'u1', ?, 'Sam', 0, 'imap.example.test', 993, 'tls', 'sam', 'x', 'smtp.example.test', 465, 'tls', 'sam', 'x', 0, 'ok')`).run(id, email);
+  }
+  db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at, hue) VALUES ('b1', 'u1', 'a1', 'Pay', 0, 0, 250)").run();
+  const addThread = (id: string, status: string) => db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email,
+      date, snippet, status, bucket_id, due, kicked_at, unread, created_at, updated_at)
+    VALUES (?, 'u1', 'a1', 'S', 'F', 'f@example.test', 0, '', ?, ?, NULL, NULL, 0, 0, 0)`).run(id, status, status === 'bucket' ? 'b1' : null);
+  const jo = { name: 'Jo', email: 'jo@example.test' };
+  let uid = 0;
+  const addMessage = (id: string, thread: string, mine: number, to: object[], cc: object[] = []) =>
+    db.prepare(`INSERT INTO messages (id, account_id, thread_id, folder_path, uidvalidity, uid, message_id, in_reply_to, references_json, subject,
+        from_name, from_email, to_json, cc_json, date, body_text, snippet, attachments_json, mine, created_at)
+      VALUES (?, 'a1', ?, ?, 1, ?, ?, NULL, '[]', 'S', 'N', ?, ?, ?, 0, 'b', 's', '[]', ?, 0)`)
+      .run(id, thread, mine ? 'Sent' : 'INBOX', ++uid, id + '@x', mine ? 'sam@example.test' : jo.email, JSON.stringify(to), JSON.stringify(cc), mine);
+  addThread('t-others', 'inbox'); addMessage('o1', 't-others', 1, [jo]); addMessage('o2', 't-others', 1, [jo]);
+  addThread('t-self', 'inbox'); addMessage('s1', 't-self', 1, [{ name: 'Sam', email: 'sam@example.test' }]);
+  addThread('t-cc-shop', 'inbox'); addMessage('c1', 't-cc-shop', 1, [jo], [{ name: '', email: 'shop@example.TEST' }]);
+  addThread('t-replied', 'inbox'); addMessage('r1', 't-replied', 1, [jo]); addMessage('r2', 't-replied', 0, [{ name: 'Sam', email: 'sam@example.test' }]);
+  addThread('t-bucket', 'bucket'); addMessage('b1m', 't-bucket', 1, [jo]);
+
+  migrate(db);
+
+  const status = Object.fromEntries((db.prepare('SELECT id, status FROM threads').all() as { id: string; status: string }[]).map((t) => [t.id, t.status]));
+  assert.deepEqual(status, { 't-others': 'done', 't-self': 'inbox', 't-cc-shop': 'inbox', 't-replied': 'inbox', 't-bucket': 'bucket' });
+  assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, MIGRATIONS.length);
+});

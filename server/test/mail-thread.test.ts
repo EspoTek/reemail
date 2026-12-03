@@ -109,13 +109,31 @@ test('mail in Sent is yours even when sent from another of your addresses', () =
   assert.deepEqual([thread(db, id).status, thread(db, id).unread], ['done', 0]);
 });
 
-test('a thread holding only your own mail is not unread and shows who you wrote to', () => {
+test('mail you sent only to others starts a thread filed as Done, not unread, showing who you wrote to', () => {
   const { db, account } = setup();
   ingest(db, account, [msg({ messageId: 'o1@x', from: ME, to: [JO], date: T0, subject: 'Hello' }, { folder: 'Sent' })]);
-  const t = thread(db, threadOf(db, 'o1@x'));
-  assert.equal(t.unread, 0);
-  assert.equal(t.status, 'inbox');
-  assert.equal(t.from_email, JO.email);
+  const id = threadOf(db, 'o1@x');
+  const t = thread(db, id);
+  assert.deepEqual([t.unread, t.status, t.from_email], [0, 'done', JO.email]);
+  // A second email of yours in it changes nothing; their reply is new mail.
+  ingest(db, account, [msg({ messageId: 'o2@x', from: ME, to: [JO], date: T0 + 1, subject: 'Re: Hello', inReplyTo: 'o1@x' }, { folder: 'Sent' })]);
+  assert.deepEqual([thread(db, id).status, thread(db, id).unread], ['done', 0]);
+  ingest(db, account, [msg({ messageId: 'o3@x', from: JO, date: T0 + 2, subject: 'Re: Hello', inReplyTo: 'o2@x' })]);
+  assert.deepEqual([thread(db, id).status, thread(db, id).unread], ['inbox', 1]);
+});
+
+test('mail you sent to yourself, found only in Sent, is mail to sort and is not unread', () => {
+  const { db, account } = setup();
+  // To or Cc, compared ignoring case (the account is Sam@Example.com).
+  ingest(db, account, [msg({ messageId: 's1@x', from: ME, to: [ME], date: T0, subject: 'Note' }, { folder: 'Sent' })]);
+  ingest(db, account, [msg({ messageId: 's2@x', from: ME, to: [JO], cc: [{ name: '', email: 'SAM@example.com' }], date: T0, subject: 'Plan' }, { folder: 'Sent' })]);
+  for (const m of ['s1@x', 's2@x']) assert.deepEqual([thread(db, threadOf(db, m)).status, thread(db, threadOf(db, m)).unread], ['inbox', 0]);
+
+  // Into a finished thread, it brings the thread back, still not unread.
+  const id = threadOf(db, 's2@x');
+  db.prepare("UPDATE threads SET status = 'done' WHERE id = ?").run(id);
+  ingest(db, account, [msg({ messageId: 's3@x', from: ME, to: [ME], date: T0 + 1, subject: 'Re: Plan', inReplyTo: 's2@x' }, { folder: 'Sent' })]);
+  assert.deepEqual([thread(db, id).status, thread(db, id).unread], ['inbox', 0]);
 });
 
 test('mail in INBOX from your own address is mail you received: a note to yourself, a shop\'s order notification', () => {

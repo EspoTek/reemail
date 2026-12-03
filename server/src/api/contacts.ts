@@ -5,6 +5,7 @@ import type { Ctx } from '../context.ts';
 import type { DB } from '../db.ts';
 import type { Person } from '../types.ts';
 import { authOf } from '../auth/guard.ts';
+import { ownAddresses } from '../mail/ingest.ts';
 import { ErrorSchema, PersonSchema, jsonSchema } from './schemas.ts';
 
 const MAX_CONTACTS = 2000;
@@ -39,8 +40,7 @@ interface Row { mine: number; from_name: string; from_email: string; to_json: st
  * style addresses and anything that is not a sendable address are left out.
  */
 export function contacts(db: DB, userId: string): Person[] {
-  const own = new Set((db.prepare('SELECT email FROM mail_accounts WHERE user_id = ?').all(userId) as { email: string }[])
-    .map((a) => a.email.trim().toLowerCase()));
+  const own = ownAddresses(db, userId);
   const people = new Map<string, Seen>();
   const note = (p: Person, date: number, sent: boolean): void => {
     const email = p.email.trim();

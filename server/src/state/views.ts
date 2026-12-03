@@ -96,9 +96,9 @@ export interface BucketRow {
 }
 
 /**
- * The active set: what the web app holds. Unfinished threads, including ones that hold only your own mail (the
- * owner's call, 2026-12-02: reemail hides nothing), plus any thread an open wait points at (an acknowledged wait no
- * longer pulls its thread in). `t` is the threads alias.
+ * The active set: what the web app holds. Unfinished threads (mail you sent only to others starts out Done, so it is
+ * here once someone replies), plus any thread an open wait points at (an acknowledged wait no longer pulls its thread
+ * in). `t` is the threads alias.
  */
 const ACTIVE = `(t.status IN ('inbox', 'bucket')
   OR t.id IN (SELECT w.thread_id FROM waits w WHERE w.user_id = t.user_id AND w.acked = 0 AND w.thread_id IS NOT NULL))`;

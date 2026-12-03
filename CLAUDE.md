@@ -72,7 +72,9 @@ The real app is being built now:
 **What reemail reads.** INBOX and Sent, the account's Junk folder (shown only by Check spam), and
 any other folder the owner switches on for the account, whose mail is sorted like INBOX's and stays
 in its folder. Nothing is hidden (the owner, 2026-12-02): mail in INBOX is mail received even from
-your own address, and a thread holding only your own mail shows like any other.
+your own address. Mail you sent is sorted only when it went to one of your own addresses (To or Cc):
+a thread started by mail you sent only to others is filed as Done, and a reply brings it back as
+new mail (the owner, 2026-12-03).
 
 **Where sorting lives, and what reemail changes on the mail servers.** Buckets, action dates,
 done, bin, kick, todos and waiting-on live in reemail's database. reemail reads mailboxes

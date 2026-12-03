@@ -10,7 +10,7 @@ import { newId } from '../crypto.ts';
 import type { Draft, MessageView, Person } from '../types.ts';
 import { accountServers, describeError, loadAccount, smtpTransport } from './connect.ts';
 import type { AccountRow } from './connect.ts';
-import { insertMessage, refreshSummary } from './ingest.ts';
+import { insertMessage, ownAddresses, refreshSummary, sentToSelf } from './ingest.ts';
 import { capText, makeSnippet, parseFull } from './parse.ts';
 import type { AttachmentInfo, ParsedMessage } from './parse.ts';
 import { hasForwardPrefix, replySubject } from './subject.ts';
@@ -97,7 +97,7 @@ export function recipients(db: DB, userId: string, threadId: string): Recipients
   const thread = ownThread(db, userId, threadId);
   const account = loadAccount(db, thread.account_id);
   const t = target(db, threadId);
-  const own = new Set((db.prepare('SELECT email FROM mail_accounts WHERE user_id = ?').all(userId) as { email: string }[]).map(a => a.email.toLowerCase()));
+  const own = ownAddresses(db, userId);
   const to = t.mine === 1 ? (JSON.parse(t.to_json) as Person[]).filter(p => !own.has(p.email.toLowerCase()))
     : t.reply_to_json !== null ? (JSON.parse(t.reply_to_json) as Person[])
     : t.from_email !== '' ? [{ name: t.from_name, email: t.from_email }] : [];
@@ -200,11 +200,13 @@ async function sendAndStore(ctx: SendContext, o: Outgoing, threadId: string | nu
   const thread = tx(ctx.db, () => {
     let t = threadId;
     if (t === null) {
+      // As on arrival from Sent: a new email to yourself is mail to sort, one only to others is filed as Done.
       t = newId();
+      const status = sentToSelf(parsed, ownAddresses(ctx.db, o.account.user_id)) ? 'inbox' : 'done';
       ctx.db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet,
                         status, bucket_id, due, kicked_at, unread, created_at, updated_at)
-                      VALUES (?, ?, ?, '', '', '', 0, '', 'inbox', NULL, NULL, NULL, 0, ?, ?)`)
-        .run(t, o.account.user_id, o.account.id, now, now);
+                      VALUES (?, ?, ?, '', '', '', 0, '', ?, NULL, NULL, NULL, 0, ?, ?)`)
+        .run(t, o.account.user_id, o.account.id, status, now, now);
     }
     // folder '' and uid 0 until the Sent sync sees it; then ingest records where it lives.
     insertMessage(ctx.db, { id, accountId: o.account.id, threadId: t, folderPath: '', uidvalidity: 0, uid: 0, parsed, date: now, mine: true, now });

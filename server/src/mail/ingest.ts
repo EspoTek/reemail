@@ -55,11 +55,23 @@ export interface IngestResult {
 interface ExistingRow { id: string; thread_id: string; folder_path: string; uidvalidity: number; uid: number; mine: number; status: string }
 interface ThreadRow { id: string; status: string; unread: number }
 
+/** Every address of the user's mail accounts, lower case: what "your own addresses" means everywhere in reemail. */
+export function ownAddresses(db: DB, userId: string): Set<string> {
+  const rows = db.prepare('SELECT email FROM mail_accounts WHERE user_id = ?').all(userId) as { email: string }[];
+  return new Set(rows.map((a) => a.email.trim().toLowerCase()));
+}
+
+/** The email went to one of your own addresses (To or Cc). */
+export function sentToSelf(p: { to: Person[]; cc: Person[] }, own: Set<string>): boolean {
+  return [...p.to, ...p.cc].some((r) => own.has(r.email.trim().toLowerCase()));
+}
+
 export function ingestMessages(db: DB, account: AccountRow, messages: FetchedMessage[], mode: IngestMode, now: number): IngestResult {
   const changed = new Set<string>();
   const arrivals: IngestResult['arrivals'] = [];
   let changesQueued = false;
   let stored = 0;
+  const own = ownAddresses(db, account.user_id);
 
   for (const m of messages) {
     const p = m.parsed;
@@ -84,7 +96,7 @@ export function ingestMessages(db: DB, account: AccountRow, messages: FetchedMes
           db.prepare('UPDATE messages SET folder_path = ?, uidvalidity = ?, uid = ? WHERE id = ?').run(m.folderPath, m.uidvalidity, m.uid, existing.id);
         }
         db.prepare('UPDATE messages SET mine = 0 WHERE id = ?').run(existing.id);
-        if (receiveInto(db, existing.thread_id, mode, m.seen, now)) changesQueued = true;
+        if (receiveInto(db, existing.thread_id, unreadFor(mode, m.seen) === 1, now)) changesQueued = true;
         refreshSummary(db, existing.thread_id, account, now);
         changed.add(existing.thread_id);
         if (mode === 'live') arrivals.push(...matchWaits(db, account, p.from, existing.thread_id, now));
@@ -95,6 +107,9 @@ export function ingestMessages(db: DB, account: AccountRow, messages: FetchedMes
     // Yours only when found in Sent. Mail in INBOX was delivered to you, whatever its From says: mail you send
     // yourself, and the notifications a shop or service sends in your own name, are mail to deal with.
     const mine = m.role === 'sent';
+    // Mail to sort: all you received, and mail you sent to yourself. Mail you sent only to others is not (the owner,
+    // 2026-12-03), so a thread it starts is filed as Done, where a reply brings it back as new mail.
+    const toSort = !mine || sentToSelf(p, own);
     const date = p.date ?? m.receivedAt;
 
     if (m.role === 'junk') {
@@ -120,10 +135,11 @@ export function ingestMessages(db: DB, account: AccountRow, messages: FetchedMes
       threadId = newId();
       db.prepare(`INSERT INTO threads (id, user_id, account_id, subject, from_name, from_email, date, snippet,
                     status, bucket_id, due, kicked_at, unread, created_at, updated_at)
-                  VALUES (?, ?, ?, '', '', '', 0, '', 'inbox', NULL, NULL, NULL, ?, ?, ?)`)
-        .run(threadId, account.user_id, account.id, mine ? 0 : unreadFor(mode, m.seen), now, now);
-    } else if (!mine) {
-      if (receiveInto(db, threadId, mode, m.seen, now)) changesQueued = true;
+                  VALUES (?, ?, ?, '', '', '', 0, '', ?, NULL, NULL, NULL, ?, ?, ?)`)
+        .run(threadId, account.user_id, account.id, toSort ? 'inbox' : 'done', mine ? 0 : unreadFor(mode, m.seen), now, now);
+    } else if (toSort) {
+      // Your own email is never unread.
+      if (receiveInto(db, threadId, !mine && unreadFor(mode, m.seen) === 1, now)) changesQueued = true;
     }
 
     insertMessage(db, {
@@ -145,13 +161,13 @@ export function ingestMessages(db: DB, account: AccountRow, messages: FetchedMes
  * taken out of Junk in another mail client. A thread in a bucket keeps its bucket, due date and kick. True when changes
  * for the mail server were queued.
  */
-function receiveInto(db: DB, threadId: string, mode: IngestMode, seen: boolean, now: number): boolean {
+function receiveInto(db: DB, threadId: string, unreadNow: boolean, now: number): boolean {
   const t = db.prepare('SELECT id, status, unread FROM threads WHERE id = ?').get(threadId) as ThreadRow | undefined;
   if (!t) throw new Error(`reemail: thread ${threadId} vanished while storing a message`);
   const status = t.status === 'done' || t.status === 'trash' || t.status === 'spam' ? 'inbox' : t.status;
   // Its older mail stays in the archive, as in any mail client: undo of that Done no longer brings it back.
   if (t.status === 'done') db.prepare('UPDATE messages SET moved_from = NULL WHERE thread_id = ?').run(threadId);
-  const unread = unreadFor(mode, seen) === 1 ? 1 : t.unread;
+  const unread = unreadNow ? 1 : t.unread;
   db.prepare('UPDATE threads SET status = ?, unread = ? WHERE id = ?').run(status, unread, threadId);
   // Its older mail goes back out of Trash, so the server emptying its Trash never deletes it.
   return t.status === 'trash' && queueOutOfBin(db, threadId, now);
@@ -269,6 +285,25 @@ export function receiveOwnAddressMail(db: DB, now: number): void {
     .all() as { thread_id: string; account_id: string }[];
   db.prepare(`UPDATE messages SET mine = 0 WHERE id IN (SELECT m.id FROM messages m WHERE ${where})`).run();
   for (const t of threads) refreshSummary(db, t.thread_id, loadAccount(db, t.account_id), now);
+}
+
+/**
+ * Migration 8 (the owner, 2026-12-03): a thread in new mail holding only mail you sent, none of it to your own
+ * addresses, is filed as Done, as it is now on arrival. A thread in a bucket stays where the owner put it.
+ */
+export function fileSentToOthers(db: DB, now: number): void {
+  const threads = db.prepare(`SELECT t.id, t.user_id FROM threads t WHERE t.status = 'inbox'
+                                AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND m.mine = 1)
+                                AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND m.mine = 0)`)
+    .all() as { id: string; user_id: string }[];
+  const messages = db.prepare('SELECT to_json, cc_json FROM messages WHERE thread_id = ?');
+  const file = db.prepare("UPDATE threads SET status = 'done', updated_at = ? WHERE id = ?");
+  for (const t of threads) {
+    const own = ownAddresses(db, t.user_id);
+    const rows = messages.all(t.id) as { to_json: string; cc_json: string }[];
+    const toSelf = rows.some((r) => sentToSelf({ to: JSON.parse(r.to_json) as Person[], cc: JSON.parse(r.cc_json) as Person[] }, own));
+    if (!toSelf) file.run(now, t.id);
+  }
 }
 
 // ───────────── spam that left Junk ─────────────

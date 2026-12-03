@@ -199,7 +199,7 @@ test('a reply needs someone to go to and some text', async () => {
   await assert.rejects(engine.sendReply('u1', 't1', draft('  \n ')), (err: Error & { statusCode?: number }) => err.statusCode === 400);
 });
 
-test('compose: a new email starts its own thread, which shows like any other', async () => {
+test('compose: a new email starts its own thread, filed as Done when it went only to others', async () => {
   const { db, engine, calls } = setup();
   received.length = 0;
   const { threadId, message } = await engine.compose('u1', 'a1', '  Delivery on Friday ', draft('Can you take the delivery?', { to: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
@@ -209,11 +209,16 @@ test('compose: a new email starts its own thread, which shows like any other', a
   assert.equal(mail.references, undefined);
   assert.deepEqual(received[0]!.to, ['jo@example.net']);
   const t = { ...db.prepare('SELECT * FROM threads WHERE id = ?').get(threadId) };
-  assert.deepEqual([t.user_id, t.account_id, t.status, t.unread, t.subject, t.from_email], ['u1', 'a1', 'inbox', 0, 'Delivery on Friday', 'jo@example.net']);
+  assert.deepEqual([t.user_id, t.account_id, t.status, t.unread, t.subject, t.from_email], ['u1', 'a1', 'done', 0, 'Delivery on Friday', 'jo@example.net']);
   const stored = { ...db.prepare('SELECT * FROM messages WHERE id = ?').get(message.id) };
   assert.deepEqual([stored.thread_id, stored.mine, stored.uid], [threadId, 1, 0]);
   assert.deepEqual(calls.threads, [['u1', [threadId]]]);
-  assert.ok(activeThreads(db, 'u1').some((x) => x.id === threadId));
+  assert.ok(!activeThreads(db, 'u1').some((x) => x.id === threadId));
+
+  // To yourself (Cc counts, any case): mail to sort.
+  const note = await engine.compose('u1', 'a1', 'Call the bank', draft('Before Friday', { to: [{ name: 'Jo Park', email: 'jo@example.net' }], cc: [{ name: '', email: 'SAM@example.com' }] }));
+  assert.equal((db.prepare('SELECT status FROM threads WHERE id = ?').get(note.threadId) as { status: string }).status, 'inbox');
+  assert.ok(activeThreads(db, 'u1').some((x) => x.id === note.threadId));
   await assert.rejects(engine.compose('u2', 'a1', 'x', draft('hi')), (err: Error & { statusCode?: number }) => err.statusCode === 404);
 });
 

@@ -11,7 +11,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { hueExistingBuckets } from './state/hues.ts';
-import { receiveOwnAddressMail } from './mail/ingest.ts';
+import { fileSentToOthers, receiveOwnAddressMail } from './mail/ingest.ts';
 
 export type DB = DatabaseSync;
 
@@ -408,6 +408,10 @@ export const MIGRATIONS: Migration[] = [
       );
     `),
   },
+
+  // 8 (owner, 2026-12-03): mail you sent only to others is not mail to sort. Threads in new mail holding only such mail
+  // are filed as Done, where a reply brings them back; mail you sent to yourself stays in new mail.
+  (db) => fileSentToOthers(db, Date.now()),
 ];
 
 /** Run one migration (inside the caller's transaction). */
