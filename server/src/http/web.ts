@@ -3,7 +3,8 @@
 // The page (index.html) is sent no-cache, so every load asks again (a 304 when nothing changed). Each local script and
 // stylesheet it loads, and its icon, is given a ?v= of a hash of that file's contents, and a file asked for with the
 // ?v= of its contents now is sent to be kept for a year: a deploy that changes a file changes its address. Anything
-// else (a file asked for without ?v=, or with an old one) is sent no-cache.
+// else (a file asked for without ?v=, or with an old one) is sent no-cache, which Cloudflare stretches to four hours
+// for scripts and the like, so the app loads every file through index.html.
 //
 // The page is versioned each time it is asked for, so an edit to web/ shows on the next load without a restart.
 import { createHash } from 'node:crypto';
@@ -44,7 +45,8 @@ export async function webRoutes(app: FastifyInstance, webDir: string): Promise<v
   const root = resolve(webDir);
   const page = async (request: FastifyRequest, reply: FastifyReply) => {
     const html = versionedPage(root);
-    const etag = `"${createHash('sha256').update(html).digest('hex').slice(0, 24)}"`;
+    // Weak: Cloudflare drops a strong ETag when it compresses the page, and then every load would fetch it all again.
+    const etag = `W/"${createHash('sha256').update(html).digest('hex').slice(0, 24)}"`;
     reply.header('cache-control', ASK_AGAIN).header('etag', etag);
     if (request.headers['if-none-match'] === etag) return reply.code(304).send();
     return reply.type('text/html; charset=utf-8').send(html);

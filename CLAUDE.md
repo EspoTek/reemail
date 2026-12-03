@@ -65,8 +65,8 @@ The real app is being built now:
   **Caching (rule):** the server sends `index.html` no-cache and adds `?v=<hash of the file>` to every local
   `<script src>` and `<link href>` in it, and a file asked for with its current `?v=` is kept for a year
   (`server/src/http/web.ts`). So a deploy busts exactly the files it changed. Load web files from `index.html`
-  with plain local addresses and never write a `?v=` by hand; a file loaded any other way (from JS, from CSS) is
-  not versioned and is sent no-cache.
+  with plain local addresses and never write a `?v=` by hand. A file loaded any other way (from JS, from CSS) is
+  not versioned, and Cloudflare lets browsers keep it for up to four hours after a deploy changes it.
 - `desktop/`: Electron apps for macOS, Windows and Linux. They talk to the same server, so
   sorting done on one machine shows on every other one.
 - `tools/import-mailspring.mjs`: imports accounts (and their passwords) from Mailspring.
