@@ -644,6 +644,18 @@
       clearTimeout(connTimer);
     });
   };
+  /** Change the login's password. Every other sign-in of this login ends; this one stays. Resolves { signedOut }. */
+  RE.changePassword = function (current, next) {
+    return api('POST', '/api/auth/password', { currentPassword: current, newPassword: next });
+  };
+  /** Change the login's name and sign-in email. Resolves the user as it is now. */
+  RE.changeProfile = function (current, name, email) {
+    return api('PATCH', '/api/auth/me', { currentPassword: current, name: name, email: email }).then(function (user) {
+      S.user = user;
+      emitSoon();
+      return user;
+    });
+  };
   /** Signed in and loaded. */
   RE.ready = function () { return S !== null; };
   RE.user = function () { return S.user; };

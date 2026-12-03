@@ -128,8 +128,8 @@ test('the OpenAPI document lists every API route', async () => {
   assert.deepEqual(listed, [
     'DELETE /api/accounts/{id}', 'DELETE /api/buckets/{id}', 'DELETE /api/uploads/{id}', 'GET /api/accounts', 'GET /api/accounts/{id}/folders', 'GET /api/accounts/{id}/spam', 'GET /api/auth/me', 'GET /api/buckets', 'GET /api/compat', 'GET /api/contacts',
     'GET /api/events', 'GET /api/messages/{id}/attachments/{n}', 'GET /api/messages/{id}/html', 'GET /api/search', 'GET /api/setup/discover', 'GET /api/state', 'GET /api/status', 'GET /api/threads/{id}', 'GET /api/threads/{id}/recipients',
-    'PATCH /api/accounts/{id}', 'PATCH /api/buckets/{id}', 'POST /api/accounts', 'POST /api/accounts/test', 'POST /api/actions',
-    'POST /api/auth/login', 'POST /api/auth/logout', 'POST /api/auth/owner',
+    'PATCH /api/accounts/{id}', 'PATCH /api/auth/me', 'PATCH /api/buckets/{id}', 'POST /api/accounts', 'POST /api/accounts/test', 'POST /api/actions',
+    'POST /api/auth/login', 'POST /api/auth/logout', 'POST /api/auth/owner', 'POST /api/auth/password',
     'POST /api/buckets', 'POST /api/compose', 'POST /api/redo', 'POST /api/threads/{id}/forward', 'POST /api/threads/{id}/open', 'POST /api/threads/{id}/reply',
     'POST /api/undo', 'POST /api/uploads', 'PUT /api/accounts/{id}/folders',
   ]);

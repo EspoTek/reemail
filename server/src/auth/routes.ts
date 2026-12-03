@@ -1,9 +1,10 @@
-// /api/auth: owner claim, sign-in, agent setup tokens and the token exchange.
+// /api/auth: owner claim, sign-in, changing the password, name and sign-in email, agent setup tokens and the token
+// exchange.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../context.ts';
 import { tx } from '../db.ts';
-import { hashPassword, newId, verifyPassword } from '../crypto.ts';
+import { hashPassword, hashToken, newId, verifyPassword } from '../crypto.ts';
 import { HttpError } from '../http/errors.ts';
 import { ErrorSchema, TokenResponse, UserSchema, jsonSchema } from '../api/schemas.ts';
 import { authOf } from './guard.ts';
@@ -24,6 +25,17 @@ const TokenBody = z.object({
   refresh_token: z.string().min(1).max(200).describe('The one-time setup token the user gave you, or the refresh token from your last exchange.'),
 });
 const MeResponse = z.union([UserSchema.extend({ scope: z.enum(['setup', 'full']) }), z.object({ needsOwner: z.literal(true) })]);
+const CurrentPassword = z.string().min(1).max(1024).describe('The password the user signs in with now: every change to the login asks for it.');
+const PasswordBody = z.strictObject({
+  currentPassword: CurrentPassword,
+  newPassword: z.string().min(8).max(1024),
+});
+const PasswordResponse = z.object({ signedOut: z.number().int().describe('How many other sign-ins (browsers, desktop apps, agent tokens) were ended.') });
+const ProfileBody = z.strictObject({
+  currentPassword: CurrentPassword,
+  name: z.string().min(1).max(200),
+  email: z.email().max(320).describe('The email address the user signs in with.'),
+});
 
 interface UserRow { id: string; email: string; name: string; password_hash: string }
 
@@ -33,6 +45,26 @@ function userCount(ctx: Ctx): number {
 
 export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
   const limiter = createLoginLimiter();
+  // Wrong current passwords on the settings forms, per user: a borrowed sign-in cannot guess its way to the password.
+  const confirmLimiter = createLoginLimiter();
+
+  /**
+   * The signed-in user's row, once their current password checks out. 403 when it does not (not 401: to the apps a
+   * 401 means the sign-in itself has ended), 429 after too many tries.
+   */
+  function confirmPassword(userId: string, password: string): UserRow {
+    const keys = [`user:${userId}`];
+    const wait = confirmLimiter.wait(keys);
+    if (wait > 0) throw new HttpError(429, `Too many wrong passwords, so wait ${Math.ceil(wait / 1000)} seconds before trying again.`);
+    const user = ctx.db.prepare('SELECT id, email, name, password_hash FROM users WHERE id = ?').get(userId) as UserRow | undefined;
+    if (user === undefined) throw new Error(`reemail: signed-in user ${userId} has no users row`);
+    if (!verifyPassword(password, user.password_hash)) {
+      confirmLimiter.fail(keys);
+      throw new HttpError(403, 'That is not your current password.');
+    }
+    confirmLimiter.succeed(keys);
+    return user;
+  }
 
   app.post('/api/auth/owner', {
     config: { auth: 'public' },
@@ -107,6 +139,52 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     return { ...user, scope: request.auth.scope };
   });
 
+  app.post('/api/auth/password', {
+    config: { auth: 'session' },
+    schema: {
+      tags: ['auth'],
+      summary: 'Change the password (web and desktop apps)',
+      description: 'Needs the current password. Ends every other sign-in of this user, browsers, desktop apps and agent tokens alike, and keeps this one.',
+      body: jsonSchema(PasswordBody),
+      response: { 200: jsonSchema(PasswordResponse, 'output'), '4xx': jsonSchema(ErrorSchema, 'output') },
+    },
+  }, async (request) => {
+    const body = request.body as z.infer<typeof PasswordBody>;
+    const userId = authOf(request).userId;
+    confirmPassword(userId, body.currentPassword);
+    const keep = hashToken(request.cookies[SESSION_COOKIE]!);
+    const signedOut = tx(ctx.db, () => {
+      ctx.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(body.newPassword), userId);
+      const sessions = ctx.db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(userId, keep).changes;
+      const tokens = ctx.db.prepare('DELETE FROM tokens WHERE user_id = ?').run(userId).changes;
+      return Number(sessions) + Number(tokens);
+    });
+    return { signedOut };
+  });
+
+  app.patch('/api/auth/me', {
+    config: { auth: 'session' },
+    schema: {
+      tags: ['auth'],
+      summary: 'Change the name and the sign-in email (web and desktop apps)',
+      description: 'Needs the current password. 409 when another login already uses that email address.',
+      body: jsonSchema(ProfileBody),
+      response: { 200: jsonSchema(UserSchema, 'output'), '4xx': jsonSchema(ErrorSchema, 'output') },
+    },
+  }, async (request) => {
+    const body = request.body as z.infer<typeof ProfileBody>;
+    const userId = authOf(request).userId;
+    const name = body.name.trim();
+    if (name === '') throw new HttpError(400, 'Your name cannot be blank.');
+    const email = body.email.trim();
+    confirmPassword(userId, body.currentPassword);
+    return tx(ctx.db, () => {
+      const taken = ctx.db.prepare('SELECT 1 FROM users WHERE email = ? AND id != ?').get(email, userId);
+      if (taken !== undefined) throw new HttpError(409, 'Another login already uses that email address.');
+      ctx.db.prepare('UPDATE users SET name = ?, email = ? WHERE id = ?').run(name, email, userId);
+      return { id: userId, email, name };
+    });
+  });
 }
 
 /**

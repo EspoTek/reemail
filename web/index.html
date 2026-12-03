@@ -742,7 +742,9 @@
   function freshV() { return {
     // home | sort | list | walk | reply | sent | compose | sentcompose | search | spam | read | buckets | renamebucket | delbucket | todos | addtodo | waiting | addwait | newbucket
     // setup screens: boot | signin | owner | agent | accounts | folders | remove | addacct | saved
+    // the login: settings | password | profile | pwchanged
     name: 'boot',
+    pwOut: 0,                // pwchanged: how many other sign-ins the password change ended
     asSent: null,            // { id }: the email (a message id) open as it was sent, over whatever screen is under it
     step: 'pick',            // sort: pick | due      list, walk, read, todos: act | due | move
     homePage: 0,             // pagination for home/move grids when there are many buckets
@@ -930,7 +932,7 @@
   function arrival() {
     if (!RE.ready() || V.name === 'reply' || V.name === 'compose' || V.name === 'sentcompose' ||
         V.name === 'addwait' || V.name === 'newbucket' || V.name === 'renamebucket' || V.name === 'delbucket' ||
-        V.name === 'addtodo' || V.name === 'addacct' || V.name === 'remove' ||
+        V.name === 'addtodo' || V.name === 'addacct' || V.name === 'remove' || V.name === 'password' || V.name === 'profile' ||
         (V.name === 'search' && V.search && V.search.focus)) return null;
     var list = RE.arrived();
     return list.length ? list[0] : null;
@@ -1946,6 +1948,40 @@
 
   views.saved = function () { return endHtml('Saved.', '', 'enter'); };
 
+  // ───────── settings: the login itself ─────────
+  views.settings = function () {
+    var u = RE.user();
+    return '<section class="end"><p class="say">Settings</p>' +
+      '<p class="go">Signed in as ' + esc(u.name) + ', ' + esc(u.email) + '.</p><div class="opts">' +
+      optHtml('p', 'set-password', 'Change password', 'Signs out every other browser and desktop app.') +
+      optHtml('e', 'set-profile', 'Name and sign-in email', 'Change the name or email you use to sign in.') + '</div></section>';
+  };
+  views.password = function () {
+    var f = V.form;
+    return '<section class="form g"><p class="say">Change password</p>' +
+      '<p class="go">Other browsers and desktop apps will be signed out and will need the new password, while this one stays signed in.</p>' +
+      fieldHtml('current', 'current password', { secret: true, auto: 'current-password' }) +
+      fieldHtml('next', 'new password, at least 8 characters', { secret: true, auto: 'new-password' }) +
+      fieldHtml('again', 'new password again', { secret: true, auto: 'new-password', last: true }) +
+      '<p class="tip ink">' + esc(f.err || '') + '</p>' +
+      '<div class="bts">' + btnHtml('f-submit', f.busy ? 'Changing' : 'Change password', f.busy) + '</div></section>';
+  };
+  views.profile = function () {
+    var f = V.form;
+    return '<section class="form g"><p class="say">Name and sign-in email</p>' +
+      '<p class="go">This is your reemail login, not the name or address on your mail accounts.</p>' +
+      fieldHtml('name', 'name', { auto: 'name' }) +
+      fieldHtml('email', 'sign-in email', { mode: 'email', auto: 'username' }) +
+      fieldHtml('current', 'current password', { secret: true, auto: 'current-password', last: true }) +
+      '<p class="tip ink">' + esc(f.err || '') + '</p>' +
+      '<div class="bts">' + btnHtml('f-submit', f.busy ? 'Saving' : 'Save', f.busy) + '</div></section>';
+  };
+  views.pwchanged = function () {
+    var n = V.pwOut;
+    return endHtml('Password changed.', n === 0 ? 'No other browsers or apps were signed in.'
+      : n === 1 ? 'One other browser or app was signed out.' : n + ' other browsers or apps were signed out.', 'enter');
+  };
+
   function helpHtml() {
     var bs = RE.buckets(), hk = hotkeys(bs);
     var letters = bs.map(function (b) { return hk[b.id].key; }).filter(Boolean).join(' ') || 'letter';
@@ -1967,7 +2003,7 @@
       ['buckets', [['↓ ↑  j k', 'choose'], ['enter', 'open bucket'], ['h', 'put on or take off the Everything home page (on Everything)'], ['r', 'rename'], ['u  d', 'move up or down'], ['drag', 'move a bucket to a new place'], [DEL, 'delete'], ['b', 'new bucket'], ['esc', 'home']]],
       ['waiting', [['w', 'wait on someone'], ['j  k', 'move'], [DEL, 'stop waiting']]],
       ['it is here', [['space', 'read it'], ['r', 'reply'], ['f', 'forward'], ['enter', 'sort it'], ['esc', 'got it']]],
-      ['the accounts panel', [['0 1 2', 'switch account'], ['/', 'search old mail'], ['s', 'check spam'], ['m', 'manage accounts'], ['q', 'sign out']]],
+      ['the accounts panel', [['0 1 2', 'switch account'], ['/', 'search old mail'], ['s', 'check spam'], ['m', 'manage accounts'], [',', 'settings'], ['q', 'sign out']]],
       ['accounts', [['↓ ↑  j k', 'choose'], ['f  enter', 'folders'], ['h', 'add an account'], [DEL, 'remove']]],
       ['folders', [['↓ ↑  j k', 'choose'], ['enter', 'switch folder on or off'], ['esc', 'back to accounts']]]
     ];
@@ -2189,6 +2225,7 @@
         add('s', 'check spam', function () { toggleSide(false); openSpam(V.name); });
       }
       add('m', 'manage accounts', openAccounts);
+      add(',', 'settings', openSettings);
       add('q', 'sign out', signOut);
       sep();
       add('esc', 'close', function () { toggleSide(false); }, { keys: ['Escape', 'a'] });
@@ -2662,6 +2699,19 @@
         add('enter', 'remove account', confirmRemove);
         add('esc', 'cancel', cancelRemove);
       }
+    } else if (V.name === 'settings') {
+      add('p', 'change password', openPasswordForm);
+      add('e', 'name and sign-in email', openProfileForm);
+      sep();
+      add('esc', 'home', goHome);
+      add('a', '', function () { toggleSide(true); }, { hide: true });
+      common(false, false);
+    } else if (V.name === 'password' || V.name === 'profile') {
+      add('enter', enterLabel(V.name === 'password' ? 'change password' : 'save'), fieldEnter, { keys: [] });
+      add('esc', 'back', settingsEscape, { keys: [] });
+    } else if (V.name === 'pwchanged') {
+      add('enter', 'home', goHome, { keys: ['Enter', 'Escape'] });
+      common(false, false);
     } else if (V.name === 'saved') {
       add('enter', 'home', goHome, { keys: ['Enter', 'Escape'] });
       common(true, false);
@@ -2823,6 +2873,7 @@
       '<button class="ac" data-act="side-search"><b>/</b><span class="l">Search mail</span></button>' +
       '<button class="ac" data-act="side-spam"><b>s</b><span class="l">Check spam</span></button>' : '') +
       '<button class="ac" data-act="manage"><b>m</b><span class="l">Manage accounts</span></button>' +
+      '<button class="ac" data-act="settings"><b>,</b><span class="l">Settings</span></button>' +
       '<button class="ac" data-act="signout"><b>q</b><span class="l">Sign out</span></button>';
     side.classList.toggle('open', V.side);
     document.body.classList.toggle('side', V.side);
@@ -4657,6 +4708,8 @@
     if (V.name === 'signin') signIn();
     else if (V.name === 'owner') createOwner();
     else if (V.name === 'addacct') withSettings('save');
+    else if (V.name === 'password') changePassword();
+    else if (V.name === 'profile') saveProfile();
     else throw new Error('ink: there is no form to submit on ' + V.name);
   }
   function signIn() {
@@ -4727,6 +4780,51 @@
 
   // ───────── accounts ─────────
   function openAccounts() { V.side = false; V.name = 'accounts'; V.acc = { sel: 0 }; render(); }
+
+  // ───────── settings: password, name and sign-in email ─────────
+  function openSettings() { V.side = false; V.form = null; V.name = 'settings'; render(); }
+  function loginForm(values) { return { values: values, focus: 'f-' + Object.keys(values)[0], sel: null, err: null, busy: false }; }
+  function openPasswordForm() { V.form = loginForm({ current: '', next: '', again: '' }); V.name = 'password'; render(); }
+  function openProfileForm() {
+    var u = RE.user();
+    V.form = loginForm({ name: u.name, email: u.email, current: '' });
+    V.name = 'profile';
+    render();
+  }
+  function settingsEscape() {
+    if (V.form.busy) return;
+    openSettings();
+  }
+  /** A refused change: the wrong current password clears that field; anything else is the server's own sentence. */
+  function loginFormFailed(f, err) {
+    f.busy = false; f.sel = null;
+    if (err.status === 403) { f.err = 'That is not your current password.'; f.values.current = ''; f.focus = 'f-current'; }
+    else if (err.status === 400 && V.name === 'profile') { f.err = 'That email address does not look right.'; f.focus = 'f-email'; }
+    else f.err = err.message;
+    render();
+  }
+  function changePassword() {
+    var f = V.form;
+    if (f.busy || needs(['current', 'next', 'again'])) return;
+    if (f.values.next.length < 8) {
+      f.err = 'The new password needs at least 8 characters.'; f.focus = 'f-next'; f.sel = null; render(); return;
+    }
+    if (f.values.next !== f.values.again) {
+      f.err = 'The two new passwords do not match, so try typing the second one again.'; f.values.again = ''; f.focus = 'f-again'; f.sel = null; render(); return;
+    }
+    f.busy = true; f.err = null; render();
+    RE.changePassword(f.values.current, f.values.next).then(function (r) {
+      V.form = null; V.pwOut = r.signedOut; V.name = 'pwchanged'; render();
+    }, function (err) { loginFormFailed(f, err); });
+  }
+  function saveProfile() {
+    var f = V.form;
+    if (f.busy || needs(['name', 'email', 'current'])) return;
+    f.busy = true; f.err = null; render();
+    RE.changeProfile(f.values.current, f.values.name.trim(), f.values.email.trim()).then(function () {
+      V.form = null; V.name = 'saved'; render();
+    }, function (err) { loginFormFailed(f, err); });
+  }
   function accMove(d) {
     var n = RE.accounts().length, j = clamp(V.acc.sel + d, 0, n - 1);
     if (j === V.acc.sel) return;
@@ -5068,6 +5166,9 @@
     'rm-yes': confirmRemove,
     'rm-no': cancelRemove,
     manage: openAccounts,
+    settings: openSettings,
+    'set-password': openPasswordForm,
+    'set-profile': openProfileForm,
     signout: signOut,
     'f-submit': submitForm,
     'add-find': function () { findSettings(true); },
@@ -5122,7 +5223,7 @@
     if (V.name === 'addtodo' && V.tform && V.tform.step === 'text') return $('td-text');
     if (V.name === 'addwait') return $(V.form.focus);
     if (V.name === 'newbucket' || V.name === 'renamebucket') return $('nb');
-    if (V.form && V.form.values && (V.name === 'signin' || V.name === 'owner' || V.name === 'addacct')) {
+    if (V.form && V.form.values && (V.name === 'signin' || V.name === 'owner' || V.name === 'addacct' || V.name === 'password' || V.name === 'profile')) {
       return $(V.form.focus) || app.querySelector('[id^="f-"]');
     }
     return null;
@@ -5287,6 +5388,7 @@
       else if (V.name === 'addtodo') cancelTodoForm();
       else if (V.name === 'addwait' || V.name === 'newbucket' || V.name === 'renamebucket') cancelForm();
       else if (V.name === 'addacct') addEscape();
+      else if (V.name === 'password' || V.name === 'profile') settingsEscape();
       return true;
     }
     if (e.target.tagName === 'BUTTON' && (k === 'Enter' || k === ' ')) return;
