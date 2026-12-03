@@ -81,6 +81,11 @@ export async function buildApp(ctx: Ctx, logger: FastifyServerOptions['logger'])
     api.get('/api/openapi.json', { config: { auth: 'public' }, schema: { hide: true } }, async () => app.swagger());
   });
 
-  await app.register(fastifyStatic, { root: ctx.paths.webDir, index: 'index.html', wildcard: true });
+  // no-cache: a browser or the desktop app asks again (by ETag) every time, so a deploy reaches it at once. The old
+  // max-age=0 let Cloudflare's browser cache setting stretch it to four hours.
+  await app.register(fastifyStatic, {
+    root: ctx.paths.webDir, index: 'index.html', wildcard: true, cacheControl: false,
+    setHeaders: (reply) => { reply.header('cache-control', 'no-cache'); },
+  });
   return app;
 }
