@@ -103,9 +103,10 @@
     flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: .6rem;
     padding: .5rem .8rem .45rem; border-bottom: 1px solid var(--ink);
   }
+  /* A name is never cut short: a long one wraps, so the whole name and its hotkey letter are always on show. */
   .nm {
     font-size: min(1.4rem, 17cqi); line-height: 1.25; font-weight: 700; letter-spacing: -.01em;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: .12em;
+    overflow-wrap: break-word; padding-bottom: .12em;
   }
   .hk {
     display: inline-block; font: 700 .7rem/1.35 var(--mono); border: 1px solid currentColor;
@@ -130,7 +131,7 @@
   .bkr.drag-float .la { display: none !important; }   /* over .bkr.on .la, further down */
   .bkr.drag-gap { border: 0 !important; border-bottom: 1px solid var(--ink) !important; outline: 1px dashed var(--ink) !important; outline-offset: -4px !important; }
   /* a short square (a small window, large text, many buckets) drops its note and keeps its name */
-  @container (max-height: 6.4rem) { .sq .note { display: none; } .sqs .sq .plate { height: auto; } }
+  @container (max-height: 6.4rem) { .sq .note { display: none; } .sqs .sq .plate { min-height: 0; } }
 
   /* ── home ── */
   .home {
@@ -155,7 +156,7 @@
   .key:hover { background: var(--ink); color: var(--paper); }
   .sqs { display: grid; grid-template-columns: repeat(var(--cols), var(--tw)); gap: var(--gap); margin-top: 2.1rem; }
   .sqs .sq { width: var(--tw); height: var(--th); }
-  .sqs .plate { height: 4.1rem; align-content: start; }   /* room for the note, so every texture starts on the same line */
+  .sqs .plate { min-height: 4.1rem; align-content: start; }   /* room for the note, so every texture starts on the same line (unless a long name takes more) */
   .wline { margin-top: 1.7rem; color: var(--grey); }
 
   /* ── an end state, and other pages that are one sentence ── */
@@ -213,12 +214,14 @@
   /* where it goes: the buckets, under the page */
   .slot { flex: none; width: 100%; padding: .2rem 0 1.1rem; }
   .tiles { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 9.5rem)); gap: .6rem; justify-content: center; }
-  .tiles .sq { height: 4.5rem; }
+  /* A tile grows when a long name takes a second line (so only its width is contained), keeping a strip of texture. */
+  .tiles .sq { min-height: 4.5rem; container-type: inline-size; }
+  .tiles .tex { min-height: .6rem; }
   .tiles .plate { padding: .32rem .65rem .26rem; }
   .tiles .nm, .tiles .ct { font-size: min(1.05rem, 15cqi); }
-  .tiles.two .sq { height: 3.3rem; }
+  .tiles.two .sq { min-height: 3.3rem; }
   .tiles.two .plate { padding: .22rem .55rem .18rem; }
-  .tiles.many .sq { height: 2.45rem; }
+  .tiles.many .sq { min-height: 2.45rem; }
   .tiles.many .plate { padding: .18rem .5rem .14rem; }
   .tiles.many .nm { font-size: min(.92rem, 15cqi); }
   .no-bkts-bar {
@@ -314,7 +317,6 @@
   .form .tip { margin-top: .7rem; color: var(--grey); min-height: var(--lh); }
   .form label.sq { display: flex; width: 13rem; max-width: 100%; height: 13rem; max-height: 34vh; margin-top: 1.6rem; cursor: text; }
   .form .sq:hover { outline: none; }
-  .form .sq .nm { overflow: visible; }
   #nb { display: block; width: 100%; font-weight: 700; letter-spacing: -.01em; }
 
   /* ── after sending: three plain lines ── */
@@ -475,7 +477,7 @@
     padding: .62rem .7rem; border-bottom: 1px solid var(--ink); cursor: pointer;
   }
   .bkr .sw { display: flex; width: 2.2rem; height: 1.25rem; border: 1px solid var(--ink); }
-  .bkr .bnm { font-size: 1.15rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bkr .bnm { font-size: 1.15rem; font-weight: 700; overflow-wrap: break-word; }   /* never cut short, like .nm */
   .bkr .bac { font: 400 .72rem/1 var(--mono); color: var(--grey); margin-left: 1ch; }
   .bkr .bs { font: 400 .76rem/1 var(--mono); color: var(--grey); white-space: nowrap; display: inline-flex; align-items: baseline; }
   .bkr .la { display: none; }
