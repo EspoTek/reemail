@@ -2,7 +2,8 @@
 Description=nightly reemail database copy (carried off the box by the box's own backup)
 
 [Timer]
-OnCalendar=*-*-* 03:40:00
+# When the copy runs: REEMAIL_BACKUP_CALENDAR in the site config, filled in by deploy.sh.
+OnCalendar=@BACKUP_CALENDAR@
 Persistent=true
 
 [Install]

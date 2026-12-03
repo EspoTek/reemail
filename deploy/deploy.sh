@@ -17,6 +17,7 @@ HOST="$REEMAIL_DEPLOY_HOST"
 PUBLIC_URL="$REEMAIL_PUBLIC_URL"
 BACKUP_SCRIPT="$REEMAIL_BACKUP_SCRIPT"
 FAILURE_UNIT="$REEMAIL_FAILURE_UNIT"
+BACKUP_CALENDAR="$REEMAIL_BACKUP_CALENDAR"
 NODE_VERSION="v26.14.0"
 PORT="8787"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,11 +36,12 @@ rsync -a --exclude '.DS_Store' "$ROOT/web/" "$STAGE/app/web/"
 cp "$ROOT/tools/import-mailspring.mjs" "$STAGE/app/tools/"
 cp "$ROOT/deploy/backup.mjs" "$STAGE/app/"
 sed "s|@FAILURE_UNIT@|$FAILURE_UNIT|" "$ROOT/deploy/reemail-backup.service.in" > "$STAGE/reemail-backup.service"
-if grep -q '@[A-Z_]*@' "$STAGE/reemail-backup.service"; then echo "reemail-backup.service has an unfilled @...@" >&2; exit 1; fi
+sed "s|@BACKUP_CALENDAR@|$BACKUP_CALENDAR|" "$ROOT/deploy/reemail-backup.timer.in" > "$STAGE/reemail-backup.timer"
+if grep -q '@[A-Z_]*@' "$STAGE/reemail-backup.service" "$STAGE/reemail-backup.timer"; then echo "a backup unit has an unfilled @...@" >&2; exit 1; fi
 
 echo "[2/6] copying to $HOST"
 rsync -a --delete "$STAGE/app/" "$HOST:/tmp/reemail-app/"
-scp -q "$ROOT/deploy/reemail.service" "$STAGE/reemail-backup.service" "$ROOT/deploy/reemail-backup.timer" "$HOST:/tmp/"
+scp -q "$ROOT/deploy/reemail.service" "$STAGE/reemail-backup.service" "$STAGE/reemail-backup.timer" "$HOST:/tmp/"
 
 echo "[3/6] installing on $HOST"
 ssh "$HOST" "sudo NODE_VERSION='$NODE_VERSION' PORT='$PORT' PUBLIC_URL='$PUBLIC_URL' bash -s" <<'REMOTE'

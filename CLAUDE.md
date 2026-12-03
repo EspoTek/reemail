@@ -169,7 +169,7 @@ a PR, an issue, a CI log line, or a test fixture):
 check reads them from the private files, so it never writes them anywhere):
 
 ```
-sed -n 's/^[A-Z_]*=//p' ~/.config/reemail/site.env | sed 's/[[:space:]]*#.*//' | tr '@/:' '\n\n\n' \
+sed -n 's/^[A-Z_]*=//p' ~/.config/reemail/site.env | sed 's/[[:space:]]*#.*//' | tr -d "'\"" | tr '@/: ' '\n\n\n\n' \
   | grep -E '^[A-Za-z0-9].{3,}' | grep -vxE 'https?|usr|local|s?bin|etc|home|var|opt' \
   | sort -u > "${TMPDIR:-/tmp}/reemail-private"
 git diff --cached | grep -inF -f "${TMPDIR:-/tmp}/reemail-private"     # must print nothing

@@ -70,7 +70,7 @@ It builds the bundle, installs Node and the app under `/opt/reemail`, keeps data
 and runs it as the `reemail` systemd service on 127.0.0.1:8787. Running it again updates the
 app and keeps the data.
 
-Every night (03:40 box time) `reemail-backup.timer` writes a checked copy of the database
+Every night (at `REEMAIL_BACKUP_CALENDAR`) `reemail-backup.timer` writes a checked copy of the database
 to `/var/lib/reemail/backup/nightly.sqlite`, and each deploy writes `before-deploy.sqlite` just
 before the new version's migrations run. The box's own backup (`REEMAIL_BACKUP_SCRIPT`) must
 carry `/var/lib/reemail/backup` and `/etc/reemail/env` (the key to the stored passwords) off the
