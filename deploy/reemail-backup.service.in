@@ -1,7 +1,7 @@
 [Unit]
-Description=reemail database copy for the mail backup
-# The box's own failure notice , as the box's backup uses.
-OnFailure=notify-failure@%n.service
+Description=reemail database copy for the box's backup
+# The box's own failure notice (REEMAIL_FAILURE_UNIT in the site config), filled in by deploy.sh.
+OnFailure=@FAILURE_UNIT@
 
 [Service]
 Type=oneshot

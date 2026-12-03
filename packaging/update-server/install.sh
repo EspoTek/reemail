@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Box half of the reemail update-server setup. Runs ON the prod VM as root, staged and driven by
+# Box half of the reemail update-server setup. Runs ON the update host as root, staged and driven by
 # tools/setup_update_server.sh:
 #
-#     sudo bash ~/reemail-update-server/install.sh
+#     sudo bash ~/reemail-update-server/install.sh <domain> <owner>
+#
+# <domain> is the update server's public name; <owner> is the account on this host whose ~/.config holds the keys.
 #
 # Idempotent: the keys are made once and reused on every later run, so re-running re-renders the snippet and
 # reloads nginx without cutting off builds already out there (the read key is baked into them).
 set -euo pipefail
 
-DOMAIN=updates.example.com
-OWNER=deploy
+[ $# -eq 2 ] || { echo "usage: $0 <domain> <owner>" >&2; exit 2; }
+DOMAIN=$1
+OWNER=$2
 KEYS=/home/$OWNER/.config/reemail-updates/keys.env   # read back over ssh, no sudo
 VHOST=/etc/nginx/sites-available/$DOMAIN
 CONF=/etc/nginx/$DOMAIN.d/reemail.conf
@@ -17,9 +20,9 @@ ROOT=/var/www/updates/reemail
 here=$(cd "$(dirname "$0")" && pwd)
 
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
-# The host itself is the another app's; its vhost must include the folder this goes in.
+# The vhost for $DOMAIN is not reemail's; it must include the folder this goes in.
 grep -q "include /etc/nginx/$DOMAIN.d/\*.conf;" "$VHOST" || {
-    echo "$VHOST does not include /etc/nginx/$DOMAIN.d/*.conf: re-run that app's install.sh first" >&2
+    echo "$VHOST does not include /etc/nginx/$DOMAIN.d/*.conf: add that include to the vhost first" >&2
     exit 1
 }
 

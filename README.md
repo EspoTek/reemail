@@ -59,8 +59,11 @@ To try the web app on invented mail, see `server/scripts/seed-demo.ts`.
 ## Deploy
 
 ```
-deploy/deploy.sh deploy@mail.example.net https://reemail.example.com
+deploy/deploy.sh
 ```
+
+Where it deploys to comes from the site config, `~/.config/reemail/site.env`. It lives outside the
+repo and is never committed; copy `deploy/site.env.example` there and fill it in.
 
 It builds the bundle, installs Node and the app under `/opt/reemail`, keeps data in
 `/var/lib/reemail`, creates `/etc/reemail/env` with a secret key generated on the box (once),
@@ -69,17 +72,16 @@ app and keeps the data.
 
 Every night (03:40 box time) `reemail-backup.timer` writes a checked copy of the database
 to `/var/lib/reemail/backup/nightly.sqlite`, and each deploy writes `before-deploy.sqlite` just
-before the new version's migrations run. The box's own hourly backup
-(`/usr/local/sbin/backup.sh`) carries `/var/lib/reemail/backup` and
-`/etc/reemail/env` (the key to the stored passwords) off the box; that script is the box's, set up
-by hand, and the deploy checks it includes both. A failed copy posts the box's usual failure
-notice (`notify-failure@`).
+before the new version's migrations run. The box's own backup (`REEMAIL_BACKUP_SCRIPT`) must
+carry `/var/lib/reemail/backup` and `/etc/reemail/env` (the key to the stored passwords) off the
+box; that script is the box's, set up by hand, and the deploy checks it includes both. A failed
+copy starts the box's own failure notice (`REEMAIL_FAILURE_UNIT`).
 
 It is reached through the box's Cloudflare tunnel, set up once by hand: an ingress rule in
-`/etc/cloudflared/config.yml` (`hostname: reemail.example.com`, `service:
-http://127.0.0.1:8787`, above the catch-all) and a proxied CNAME `reemail` in the
-`example.com` zone pointing at the tunnel (`<tunnel id>.cfargotunnel.com`). The deploy checks
-both. `REEMAIL_PUBLIC_URL` must be that address: the server only accepts sign-ins from it.
+`/etc/cloudflared/config.yml` (`hostname:` the host in `REEMAIL_PUBLIC_URL`, `service:
+http://127.0.0.1:8787`, above the catch-all) and a proxied CNAME for that host pointing at the
+tunnel (`<tunnel id>.cfargotunnel.com`). The deploy checks both. `REEMAIL_PUBLIC_URL` is also
+written to the server's own config: the server only accepts sign-ins from that address.
 
 ## Set up accounts
 

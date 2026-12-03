@@ -70,9 +70,9 @@ The real app is being built now:
 - `desktop/`: Electron apps for macOS, Windows and Linux. They talk to the same server, so
   sorting done on one machine shows on every other one.
 - `tools/import-mailspring.mjs`: imports accounts (and their passwords) from Mailspring.
-- Hosted on the owner's own box (a small box
-  shared with other services: keep the server lean), reached at https://reemail.example.com
-  through the box's Cloudflare tunnel. Setting up through an agent is switched off for now.
+- Runs on a small box shared with other services (keep the server lean), behind a Cloudflare
+  tunnel. Where the owner's own copy runs is not in this repo: it is in the site config,
+  `~/.config/reemail/site.env`. Setting up through an agent is switched off for now.
 
 **What reemail reads.** INBOX and Sent, the account's Junk folder (shown only by Check spam), and
 any other folder the owner switches on for the account, whose mail is sorted like INBOX's and stays

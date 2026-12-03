@@ -1,7 +1,6 @@
-# updates.example.com/reemail/ - static files for the reemail desktop app's updater (desktop/src/updater.js).
-# Rendered by install.sh (beside this file) into /etc/nginx/updates.example.com.d/reemail.conf, which the
-# host's vhost includes inside its server block (that vhost belongs to another app:
-# another app's repo which also sets Cache-Control: no-store).
+# <domain>/reemail/ - static files for the reemail desktop app's updater (desktop/src/updater.js).
+# Rendered by install.sh (beside this file) into /etc/nginx/<domain>.d/reemail.conf, which the domain's vhost
+# includes inside its server block. That vhost is not reemail's; it should also send Cache-Control: no-store.
 #
 # Every request needs an X-Api-Key header: the read key (baked into master builds) may GET and HEAD, the upload
 # key (a CI secret) may PUT. Anything else is a 401. The keys only keep the builds private: what makes an update

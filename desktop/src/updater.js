@@ -1,4 +1,4 @@
-// Self-update from https://updates.example.com/reemail/, the way another app does it. CI uploads every
+// Self-update from the update server named in build-info.json (updateUrl). CI uploads every
 // master build there with latest.txt, a manifest it signs with an Ed25519 key whose public half is below. Nothing the
 // server sends is trusted until it is checked: the manifest's signature first, then the SHA-512 of the download
 // against the manifest. So the update server and its upload key can withhold an update but never ship code.
@@ -14,8 +14,8 @@
 // The manifest lists the whole asset and each of its parts; the app downloads the parts in order into one file and
 // checks that file's hash.
 //
-// CI writes build-info.json beside this file for master builds: the commit it was built from and the read key the
-// server wants. Development and pull-request builds have no build-info.json, and their updater stays off, as does a
+// CI writes build-info.json beside this file for master builds: the commit it was built from, the update server's
+// address (the repository variable UPDATE_BASE_URL) and the read key that server wants. Development and pull-request builds have no build-info.json, and their updater stays off, as does a
 // Linux install from the .deb (the package manager owns those files; only the AppImage can replace itself).
 //
 // The app checks at launch, every 30 minutes, and soon after the computer wakes. It offers an update only when the
@@ -31,7 +31,6 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { checkReplaceable, installUpdate, removeLeftovers } from './update-install.js';
 
-const BASE_URL = 'https://updates.example.com/reemail/';
 // The public half of the CI secret UPDATE_SIGNING_KEY (raw Ed25519, hex). Changing the key pair strands every build
 // already out there, which would reject the new signatures; tools/setup_update_server.sh refuses a mismatch.
 const PUBLIC_KEY_HEX = '991ae117f7c4218e69bae92db38ecd8b62bac860ad28c47ff46f4c9b7c8949a5';
@@ -50,7 +49,7 @@ function assetName() {
   return null;
 }
 
-// { sha, updateKey } for a master build, or null for a development or pull-request build, which has no file.
+// { sha, updateUrl, updateKey } for a master build, or null for a development or pull-request build, which has no file.
 function readBuildInfo() {
   let text;
   try {
@@ -61,6 +60,9 @@ function readBuildInfo() {
   }
   const info = JSON.parse(text);
   if (!/^[0-9a-f]{40}$/.test(info.sha)) throw new Error(`build-info.json: "sha" is not a commit: ${info.sha}`);
+  if (typeof info.updateUrl !== 'string' || !/^https:\/\/[^/]+\/(?:.*\/)?$/.test(info.updateUrl)) {
+    throw new Error(`build-info.json: "updateUrl" is not an https address ending in /: ${info.updateUrl}`);
+  }
   if (typeof info.updateKey !== 'string' || !info.updateKey) throw new Error('build-info.json: "updateKey" is missing');
   return info;
 }
@@ -122,7 +124,7 @@ export function createUpdater({ onChange }) {
   }
 
   async function get(name, timeoutMs, method = 'GET') {
-    const res = await net.fetch(new URL(name, BASE_URL).href, {
+    const res = await net.fetch(new URL(name, info.updateUrl).href, {
       method,
       headers: { 'X-Api-Key': info.updateKey },
       cache: 'no-store',

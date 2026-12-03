@@ -1,5 +1,5 @@
 // Writes a consistent copy of reemail's database to <REEMAIL_DATA_DIR>/backup/<name>.sqlite, for the box's own
-// backup (/usr/local/sbin/backup.sh) to carry off the box. Runs as the reemail user while the server runs:
+// backup (REEMAIL_BACKUP_SCRIPT in the site config) to carry off the box. Runs as the reemail user while the server runs:
 // VACUUM INTO reads one consistent snapshot of the live database. The copy is checked before it replaces the last one.
 //
 //   node backup.mjs nightly         from reemail-backup.timer, every night

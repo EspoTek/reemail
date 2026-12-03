@@ -1,7 +1,7 @@
 name: build
 
-# The desktop apps for macOS, Windows and Linux, the way another app builds and ships its own
-# (another app's repo).
+# The desktop apps for macOS, Windows and Linux. Master builds are signed, released as "continuous" and published to
+# the update server (the repository variable UPDATE_BASE_URL, set by tools/setup_update_server.sh).
 
 on:
   push:
@@ -44,13 +44,14 @@ jobs:
         if: env.SHIPPING == 'true'
         env:
           UPDATE_READ_KEY: ${{ secrets.UPDATE_READ_KEY }}
+          UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
         run: |
           set -euo pipefail
-          if [ -z "$UPDATE_READ_KEY" ]; then
-            echo "UPDATE_READ_KEY is not set: run tools/setup_update_server.sh" >&2
+          if [ -z "$UPDATE_READ_KEY" ] || [ -z "$UPDATE_BASE_URL" ]; then
+            echo "UPDATE_READ_KEY or UPDATE_BASE_URL is not set: run tools/setup_update_server.sh" >&2
             exit 1
           fi
-          node -e 'require("fs").writeFileSync("desktop/src/build-info.json", JSON.stringify({ sha: process.env.GITHUB_SHA, updateKey: process.env.UPDATE_READ_KEY }) + "\n")'
+          node -e 'require("fs").writeFileSync("desktop/src/build-info.json", JSON.stringify({ sha: process.env.GITHUB_SHA, updateUrl: process.env.UPDATE_BASE_URL, updateKey: process.env.UPDATE_READ_KEY }) + "\n")'
 
       - name: Import the Developer ID certificate
         if: runner.os == 'macOS' && env.SHIPPING == 'true'
@@ -166,13 +167,15 @@ jobs:
       # The in-app updater reads from here (desktop/src/updater.js). latest.txt is the signed manifest updater.js
       # describes: the app trusts the signature, not the server. Each asset goes up in parts under Cloudflare's
       # 100 MB upload cap, and latest.txt goes last, so an app never sees a build whose files are still uploading.
-      - name: Publish to updates.example.com
+      - name: Publish to the update server
         env:
           UPDATE_UPLOAD_KEY: ${{ secrets.UPDATE_UPLOAD_KEY }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
         run: |
           set -euo pipefail
-          base=https://updates.example.com/reemail
+          [ -n "$UPDATE_BASE_URL" ] || { echo "UPDATE_BASE_URL is not set: run tools/setup_update_server.sh" >&2; exit 1; }
+          base=${UPDATE_BASE_URL%/}
           mkdir parts
           for f in reemail-macos-arm64.zip reemail-macos-x64.zip reemail-windows-x64-setup.exe reemail-linux-x86_64.AppImage; do
             test -s "artifacts/$f"

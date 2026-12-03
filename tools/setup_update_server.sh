@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Sets up https://updates.example.com/reemail/ for the desktop app's updater, from the Mac. The host already
-# exists (the another app's); this adds reemail's folder to it. Every step converges and re-verifies, so
-# re-run it whenever.
+# Sets up https://<UPDATE_SERVER_DOMAIN>/reemail/ for the desktop app's updater, from the Mac. The update host and
+# the nginx vhost for that domain already exist and are not reemail's; this adds reemail's folder to them. Every
+# step converges and re-verifies, so re-run it whenever. The host, domain and owner come from the site config,
+# ~/.config/reemail/site.env, which lives outside the repo (deploy/site.env.example lists its settings).
 #
 #   1. signing key   ~/.config/reemail/update_signing_key.pem (made once).
 #                    BACK THIS UP: builds already out there only accept its signatures.
-#   2. box           stages packaging/update-server/ on the prod VM and runs install.sh there under sudo
+#   2. box           stages packaging/update-server/ on the update host and runs install.sh there under sudo
 #                    (SUDO_PASSWORD_FILE, a file holding the password, or a terminal to ask in).
 #   3. verify        key enforcement end to end through the tunnel.
-#   4. GitHub        UPDATE_READ_KEY / UPDATE_UPLOAD_KEY / UPDATE_SIGNING_KEY.
+#   4. GitHub        secrets UPDATE_READ_KEY / UPDATE_UPLOAD_KEY / UPDATE_SIGNING_KEY, variable UPDATE_BASE_URL.
 set -euo pipefail
 
-HOST=deploy@updates.example.net
-DOMAIN=updates.example.com
+SITE_ENV="$HOME/.config/reemail/site.env"
+[ -f "$SITE_ENV" ] || { echo "$SITE_ENV is missing: copy deploy/site.env.example there and fill it in" >&2; exit 1; }
+# shellcheck disable=SC1090
+. "$SITE_ENV"
+HOST="$UPDATE_SERVER_HOST"
+DOMAIN="$UPDATE_SERVER_DOMAIN"
+OWNER="$UPDATE_SERVER_OWNER"
 REPO=EspoTek/reemail
 SIGNING_KEY=$HOME/.config/reemail/update_signing_key.pem
 REMOTE_DIR=reemail-update-server
@@ -38,12 +44,12 @@ echo "[2/4] box"
 ssh "$HOST" "mkdir -p $REMOTE_DIR"
 scp -q "$here/packaging/update-server/install.sh" "$here/packaging/update-server/reemail.conf.in" "$HOST:$REMOTE_DIR/"
 if [ -n "${SUDO_PASSWORD_FILE:-}" ]; then
-    ssh "$HOST" "sudo -S -p '' bash $REMOTE_DIR/install.sh" < "$SUDO_PASSWORD_FILE"
+    ssh "$HOST" "sudo -S -p '' bash $REMOTE_DIR/install.sh '$DOMAIN' '$OWNER'" < "$SUDO_PASSWORD_FILE"
 elif [ -t 0 ]; then
-    ssh -t "$HOST" "sudo bash $REMOTE_DIR/install.sh"
+    ssh -t "$HOST" "sudo bash $REMOTE_DIR/install.sh '$DOMAIN' '$OWNER'"
 else
     echo "No terminal for the sudo password and no SUDO_PASSWORD_FILE. Run this, then re-run me:" >&2
-    echo "  ssh -t $HOST 'sudo bash $REMOTE_DIR/install.sh'" >&2
+    echo "  ssh -t $HOST \"sudo bash $REMOTE_DIR/install.sh '$DOMAIN' '$OWNER'\"" >&2
     exit 1
 fi
 read_key=$(ssh "$HOST" "sed -n 's/^UPDATE_READ_KEY=//p' $REMOTE_KEYS")
@@ -64,7 +70,8 @@ if [ "$no_key" != 401 ] || [ "$upload_as_reader" != 401 ] || { [ "$with_key" != 
     exit 1
 fi
 
-echo "[4/4] GitHub Actions secrets on $REPO"
+echo "[4/4] GitHub Actions secrets and variable on $REPO"
+gh variable set UPDATE_BASE_URL --repo "$REPO" --body "https://$DOMAIN/reemail/"
 gh secret set UPDATE_READ_KEY --repo "$REPO" --body "$read_key"
 gh secret set UPDATE_UPLOAD_KEY --repo "$REPO" --body "$upload_key"
 gh secret set UPDATE_SIGNING_KEY --repo "$REPO" < "$SIGNING_KEY"

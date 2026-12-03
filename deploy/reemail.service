@@ -7,7 +7,7 @@ Wants=network-online.target
 User=reemail
 Group=reemail
 EnvironmentFile=/etc/reemail/env
-# The box is small and shared with the mail server: keep Node's heap and the whole service bounded.
+# Meant for a small box shared with other services: keep Node's heap and the whole service bounded.
 ExecStart=/opt/reemail/node/bin/node --max-old-space-size=192 /opt/reemail/app/server/dist/server.mjs
 Restart=on-failure
 RestartSec=5

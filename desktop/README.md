@@ -82,7 +82,7 @@ Controller Tester does. Builds of master are the ones people install:
   and later the AppImage may refuse to start because of AppArmor's rule on unprivileged user
   namespaces; the deb installs an AppArmor profile that deals with this, so prefer the deb there.
 - Every master build replaces the **continuous** release on GitHub, and goes to
-  `https://updates.example.com/reemail/` for the app's updater.
+  the update server (the repository variable `UPDATE_BASE_URL`) for the app's updater.
 
 **Updates.** A master build checks that server at launch, every 30 minutes and after the computer wakes.
 When a newer build is out, a one-line strip under the page offers it ("not now" puts it off until a

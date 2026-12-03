@@ -2,15 +2,21 @@
 # Deploy reemail to a Linux box over SSH: build here, copy the bundle, run it under systemd on
 # 127.0.0.1:8787 behind the box's Cloudflare tunnel, with a nightly copy of its database for the box's backup.
 #
-#   deploy/deploy.sh <ssh user@host> <public url>
-#   deploy/deploy.sh deploy@mail.example.net https://reemail.example.com
+#   deploy/deploy.sh
 #
-# Needs passwordless sudo on the box. Safe to run again: it keeps the data and the secret key
+# Which box, which address and which backup come from the site config, ~/.config/reemail/site.env: it lives
+# outside the repo and is never committed (deploy/site.env.example lists its settings). Needs passwordless sudo on the box. Safe to run again: it keeps the data and the secret key
 # (/etc/reemail/env is created once, on the box, and never sent anywhere).
 set -euo pipefail
 
-HOST="$1"
-PUBLIC_URL="$2"
+SITE_ENV="$HOME/.config/reemail/site.env"
+[ -f "$SITE_ENV" ] || { echo "$SITE_ENV is missing: copy deploy/site.env.example there and fill it in" >&2; exit 1; }
+# shellcheck disable=SC1090
+. "$SITE_ENV"
+HOST="$REEMAIL_DEPLOY_HOST"
+PUBLIC_URL="$REEMAIL_PUBLIC_URL"
+BACKUP_SCRIPT="$REEMAIL_BACKUP_SCRIPT"
+FAILURE_UNIT="$REEMAIL_FAILURE_UNIT"
 NODE_VERSION="v26.14.0"
 PORT="8787"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,10 +34,12 @@ cp "$ROOT/server/package.json" "$STAGE/app/server/"   # the server reports its v
 rsync -a --exclude '.DS_Store' "$ROOT/web/" "$STAGE/app/web/"
 cp "$ROOT/tools/import-mailspring.mjs" "$STAGE/app/tools/"
 cp "$ROOT/deploy/backup.mjs" "$STAGE/app/"
+sed "s|@FAILURE_UNIT@|$FAILURE_UNIT|" "$ROOT/deploy/reemail-backup.service.in" > "$STAGE/reemail-backup.service"
+if grep -q '@[A-Z_]*@' "$STAGE/reemail-backup.service"; then echo "reemail-backup.service has an unfilled @...@" >&2; exit 1; fi
 
 echo "[2/6] copying to $HOST"
 rsync -a --delete "$STAGE/app/" "$HOST:/tmp/reemail-app/"
-scp -q "$ROOT/deploy/reemail.service" "$ROOT/deploy/reemail-backup.service" "$ROOT/deploy/reemail-backup.timer" "$HOST:/tmp/"
+scp -q "$ROOT/deploy/reemail.service" "$STAGE/reemail-backup.service" "$ROOT/deploy/reemail-backup.timer" "$HOST:/tmp/"
 
 echo "[3/6] installing on $HOST"
 ssh "$HOST" "sudo NODE_VERSION='$NODE_VERSION' PORT='$PORT' PUBLIC_URL='$PUBLIC_URL' bash -s" <<'REMOTE'
@@ -96,10 +104,10 @@ curl -fsS -o /dev/null "$PUBLIC_URL/api/openapi.json" || { echo "$PUBLIC_URL doe
 echo "  live at $PUBLIC_URL"
 
 echo "[6/6] checking the box's backup carries reemail's database copies and key off the box"
-# /usr/local/sbin/backup.sh (hourly) is the box's own backup, set up by hand. It must include
-# /var/lib/reemail/backup (the nightly and before-deploy copies) and /etc/reemail/env (the key to the stored passwords).
-ssh "$HOST" "sudo grep -q '/var/lib/reemail/backup' /usr/local/sbin/backup.sh && sudo grep -q '/etc/reemail/env' /usr/local/sbin/backup.sh" \
-  || { echo "the box's backup (/usr/local/sbin/backup.sh) does not include /var/lib/reemail/backup and /etc/reemail/env (see README)" >&2; exit 1; }
+# The box's own backup ($BACKUP_SCRIPT, set up by hand) must include /var/lib/reemail/backup (the nightly and
+# before-deploy copies) and /etc/reemail/env (the key to the stored passwords).
+ssh "$HOST" "sudo grep -q '/var/lib/reemail/backup' '$BACKUP_SCRIPT' && sudo grep -q '/etc/reemail/env' '$BACKUP_SCRIPT'" \
+  || { echo "the box's backup ($BACKUP_SCRIPT) does not include /var/lib/reemail/backup and /etc/reemail/env (see README)" >&2; exit 1; }
 ssh "$HOST" "sudo test -f /var/lib/reemail/backup/nightly.sqlite" || ssh "$HOST" "sudo systemctl start reemail-backup.service"
 echo "  backed up nightly"
 
