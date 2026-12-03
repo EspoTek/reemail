@@ -35,7 +35,7 @@ test('the page is sent no-cache with an ETag, its local files versioned by their
     '<script src="re.js?v=' + v('re.js') + '"></script><script>var row = \'<a href="\' + url + \'">x</a>\';</script>');
   assert.equal((await get('/index.html')).body, res.body);
   assert.equal((await get('/?claim=abc')).body, res.body);
-  assert.match(String(res.headers['etag']), /^W\/"[0-9a-f]{24}"$/, 'weak, so Cloudflare keeps it when it compresses the page');
+  assert.match(String(res.headers['etag']), /^W\/"[0-9a-f]{24}"$/);
   const again = await get('/', { 'if-none-match': String(res.headers['etag']) });
   assert.equal(again.statusCode, 304, 'nothing changed: a reload costs a 304');
 });

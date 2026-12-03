@@ -45,7 +45,8 @@ export async function webRoutes(app: FastifyInstance, webDir: string): Promise<v
   const root = resolve(webDir);
   const page = async (request: FastifyRequest, reply: FastifyReply) => {
     const html = versionedPage(root);
-    // Weak: Cloudflare drops a strong ETag when it compresses the page, and then every load would fetch it all again.
+    // Through Cloudflare the page comes with no ETag at all (it drops them on this zone's HTML, weak or strong; seen
+    // 2026-12-03), so there a load fetches the whole page (about 70 KB gzipped) while its files come from the cache.
     const etag = `W/"${createHash('sha256').update(html).digest('hex').slice(0, 24)}"`;
     reply.header('cache-control', ASK_AGAIN).header('etag', etag);
     if (request.headers['if-none-match'] === etag) return reply.code(304).send();
