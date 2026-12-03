@@ -216,3 +216,21 @@ test('migration 8 files threads in new mail holding only mail you sent to others
   assert.deepEqual(status, { 't-others': 'done', 't-self': 'inbox', 't-cc-shop': 'inbox', 't-replied': 'inbox', 't-bucket': 'bucket' });
   assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, MIGRATIONS.length);
 });
+
+test('migration 9 leaves every existing bucket off the Everything home page, and the flag is only ever 0 or 1', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON;');
+  for (const m of MIGRATIONS.slice(0, 8)) runMigration(db, m);
+  db.exec('PRAGMA user_version = 8');
+  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.test', 'Sam', 'x', 0)").run();
+  db.prepare(`INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc,
+      smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state)
+    VALUES ('a1', 'u1', 'sam@example.test', 'Sam', 0, 'imap.example.test', 993, 'tls', 'sam', 'x', 'smtp.example.test', 465, 'tls', 'sam', 'x', 0, 'ok')`).run();
+  db.prepare("INSERT INTO buckets (id, user_id, account_id, name, position, created_at, hue) VALUES ('b1', 'u1', 'a1', 'Pay', 0, 0, 250)").run();
+
+  migrate(db);
+
+  assert.equal((db.prepare("SELECT on_everything_home FROM buckets WHERE id = 'b1'").get() as { on_everything_home: number }).on_everything_home, 0);
+  assert.throws(() => db.prepare("UPDATE buckets SET on_everything_home = 2 WHERE id = 'b1'").run(), /CHECK constraint failed/);
+  assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, MIGRATIONS.length);
+});

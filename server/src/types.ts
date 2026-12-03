@@ -60,8 +60,11 @@ export interface ThreadView {
   messages: MessageView[];
 }
 
-/** A bucket belongs to one mail account; position orders the buckets within that account (0..n-1). */
-export interface BucketView { id: string; accountId: string; name: string; position: number; hue: number }   // hue: OKLCH degrees (state/hues.ts)
+/**
+ * A bucket belongs to one mail account; position orders the buckets within that account (0..n-1). onEverythingHome:
+ * whether it is one of the buckets shown on the Everything home page (an account's own home page shows all of its).
+ */
+export interface BucketView { id: string; accountId: string; name: string; position: number; hue: number; onEverythingHome: boolean }   // hue: OKLCH degrees (state/hues.ts)
 
 /** An open todo (not ticked off, not deleted). Todos belong to the person, not to an account. */
 export interface TodoView {
@@ -129,6 +132,7 @@ export type Action =
   | { type: 'renameBucket'; bucketId: string; name: string }
   | { type: 'deleteBucket'; bucketId: string }                          // its threads go back to new mail
   | { type: 'moveBucket'; bucketId: string; position: number }          // 0-based index in the bucket order
+  | { type: 'setOnEverythingHome'; bucketId: string; on: boolean }      // shown on the Everything home page or not
   | { type: 'addTodo'; id: string; text: string; due: string | null; threadId: string | null }
   | { type: 'editTodo'; todoId: string; text: string }
   | { type: 'setTodoDue'; todoId: string; due: string | null }

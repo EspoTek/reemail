@@ -40,10 +40,10 @@ test('each account has its own buckets, numbered 0..n-1 within it', async () => 
   assert.deepEqual(await names(work), ['0:Reply', '1:Money']);
   assert.deepEqual(await names(home), ['0:Garden']);
   assert.deepEqual(await list(), [
-    { id: 'bucket-w-reply', accountId: work, name: 'Reply', position: 0, hue: 250 },
-    { id: 'bucket-w-money', accountId: work, name: 'Money', position: 1, hue: 340 },
-    { id: 'bucket-h-garden', accountId: home, name: 'Garden', position: 0, hue: 70 },
-  ], 'account by account, in account order; each hue as far as it can be from those of the buckets made before it, in any account');
+    { id: 'bucket-w-reply', accountId: work, name: 'Reply', position: 0, hue: 250, onEverythingHome: false },
+    { id: 'bucket-w-money', accountId: work, name: 'Money', position: 1, hue: 340, onEverythingHome: false },
+    { id: 'bucket-h-garden', accountId: home, name: 'Garden', position: 0, hue: 70, onEverythingHome: false },
+  ], 'account by account, in account order; none on the Everything home page to start with; each hue as far as it can be from those of the buckets made before it, in any account');
   assert.deepEqual((events.find((e) => e.type === 'buckets') as Extract<ServerEvent, { type: 'buckets' }>).buckets, await list());
 });
 
@@ -132,7 +132,7 @@ test('REST for agents: list (per account), add, rename and delete go through the
   const added = await call(t, cookie, 'POST', '/api/buckets', { accountId: work, name: 'Tax' });
   assert.equal(added.statusCode, 200, added.body);
   const tax = added.json() as BucketView;
-  assert.deepEqual({ ...tax, id: 'x' }, { id: 'x', accountId: work, name: 'Tax', position: 0, hue: 250 });
+  assert.deepEqual({ ...tax, id: 'x' }, { id: 'x', accountId: work, name: 'Tax', position: 0, hue: 250, onEverythingHome: false });
   assert.equal((await call(t, cookie, 'POST', '/api/buckets', { name: 'No account' })).statusCode, 400);
   assert.equal((await call(t, cookie, 'POST', '/api/buckets', { accountId: 'not-mine', name: 'X' })).statusCode, 404);
   await call(t, cookie, 'POST', '/api/buckets', { accountId: home, name: 'Garden' });
@@ -176,10 +176,45 @@ test('another user\'s buckets cannot be touched', async () => {
   t.db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('other-user', 'o@example.test', 'O', 'x', 0)").run();
   const { applyActions } = await import('../src/state/actions.ts');
   for (const a of [{ type: 'deleteBucket', bucketId: 'bucket-w-reply' }, { type: 'moveBucket', bucketId: 'bucket-w-reply', position: 0 },
-    { type: 'renameBucket', bucketId: 'bucket-w-reply', name: 'Mine' }, { type: 'addBucket', id: 'bucket-o-1', accountId: work, name: 'Mine' }] as const) {
+    { type: 'renameBucket', bucketId: 'bucket-w-reply', name: 'Mine' }, { type: 'addBucket', id: 'bucket-o-1', accountId: work, name: 'Mine' },
+    { type: 'setOnEverythingHome', bucketId: 'bucket-w-reply', on: true }] as const) {
     assert.throws(() => applyActions(t.db, t.ctx.hub, t.ctx.engine, 'other-user', 'x', {}, [a]), /There is no (bucket|mail account)/);
   }
   assert.equal(row(t, 'buckets', 'bucket-w-reply')['name'], 'Reply');
+  assert.equal(row(t, 'buckets', 'bucket-w-reply')['on_everything_home'], 0);
+});
+
+test('the Everything home page: a bucket is put on it and taken off it as an undoable step, and the app gets a real boolean', async () => {
+  const { work, home, act, undo, redo, list } = await setup();
+  await act('New buckets', { type: 'addBucket', id: 'bucket-w-reply', accountId: work, name: 'Reply' },
+    { type: 'addBucket', id: 'bucket-h-garden', accountId: home, name: 'Garden' });
+  const onHome = async () => (await list()).filter((b) => b.onEverythingHome).map((b) => b.name);
+  assert.deepEqual(await onHome(), []);
+
+  const events = await act('Put Garden on the Everything home page', { type: 'setOnEverythingHome', bucketId: 'bucket-h-garden', on: true });
+  const sent = (events.find((e) => e.type === 'buckets') as Extract<ServerEvent, { type: 'buckets' }>).buckets;
+  assert.equal(sent.find((b) => b.id === 'bucket-h-garden')!.onEverythingHome, true, 'the event the app applies says true, not 1');
+  assert.equal(sent.find((b) => b.id === 'bucket-w-reply')!.onEverythingHome, false);
+  assert.deepEqual(await onHome(), ['Garden']);
+
+  assert.equal((await undo()).undone, 'Put Garden on the Everything home page');
+  assert.deepEqual(await onHome(), []);
+  await redo();
+  assert.deepEqual(await onHome(), ['Garden']);
+
+  // Asking for what is already so changes nothing and makes no step: undo still takes back the step before.
+  assert.equal((await act('Nothing', { type: 'setOnEverythingHome', bucketId: 'bucket-h-garden', on: true })).some((e) => e.type === 'buckets'), false);
+  await act('Took Garden off the Everything home page', { type: 'setOnEverythingHome', bucketId: 'bucket-h-garden', on: false });
+  assert.deepEqual(await onHome(), []);
+  assert.equal((await undo()).undone, 'Took Garden off the Everything home page');
+  assert.deepEqual(await onHome(), ['Garden']);
+
+  // A bucket made and put on it in one step (as the app does when the bucket is made from Everything) goes with one undo.
+  await act('New bucket: Money', { type: 'addBucket', id: 'bucket-w-money', accountId: work, name: 'Money' },
+    { type: 'setOnEverythingHome', bucketId: 'bucket-w-money', on: true });
+  assert.deepEqual(await onHome(), ['Money', 'Garden']);
+  assert.equal((await undo()).undone, 'New bucket: Money');
+  assert.deepEqual((await list()).map((b) => b.name), ['Reply', 'Garden']);
 });
 
 test('a bucket cannot exist without an account', async () => {

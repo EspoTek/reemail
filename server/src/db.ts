@@ -412,6 +412,10 @@ export const MIGRATIONS: Migration[] = [
   // 8 (owner, 2026-12-03): mail you sent only to others is not mail to sort. Threads in new mail holding only such mail
   // are filed as Done, where a reply brings them back; mail you sent to yourself stays in new mail.
   (db) => fileSentToOthers(db, Date.now()),
+
+  // 9 (owner, 2026-12-03): the Everything home page shows only the buckets the owner puts on it, and none are on it to
+  // start with. Each account's own home page still shows all of that account's buckets.
+  `ALTER TABLE buckets ADD COLUMN on_everything_home INTEGER NOT NULL DEFAULT 0 CHECK (on_everything_home IN (0, 1));`,
 ];
 
 /** Run one migration (inside the caller's transaction). */

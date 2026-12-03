@@ -379,7 +379,11 @@
   RE.at = function (place) { nextPlace = place; };
 
   function bucketOf(b) {
-    return { id: b.id, accountId: b.accountId || null, name: b.name, position: typeof b.position === 'number' ? b.position : 0, hue: b.hue };
+    if (typeof b.onEverythingHome !== 'boolean') throw new Error('reemail: bucket ' + b.id + ' came without onEverythingHome');
+    return {
+      id: b.id, accountId: b.accountId || null, name: b.name, position: typeof b.position === 'number' ? b.position : 0, hue: b.hue,
+      onEverythingHome: b.onEverythingHome
+    };
   }
   function accountOf(a) {
     return {
@@ -736,7 +740,10 @@
   }
   function bucketView(b, scopeFilter) {
     var today = RE.today();
-    var out = { id: b.id, accountId: b.accountId, name: b.name, position: b.position, hue: b.hue, count: 0, dueToday: 0, overdue: 0, nextDue: null };
+    var out = {
+      id: b.id, accountId: b.accountId, name: b.name, position: b.position, hue: b.hue, onEverythingHome: b.onEverythingHome,
+      count: 0, dueToday: 0, overdue: 0, nextDue: null
+    };
     S.threads.forEach(function (t) {
       if (t.status !== 'bucket' || t.bucketId !== b.id) return;
       if (scopeFilter && !inScope(t)) return;
@@ -750,7 +757,7 @@
     return out;
   }
   /**
-   * Buckets with counts: { id, accountId, name, position, count, dueToday, overdue, nextDue }.
+   * Buckets with counts: { id, accountId, name, position, hue, onEverythingHome, count, dueToday, overdue, nextDue }.
    * Pass accountId for a specific account's buckets (e.g. when sorting or moving a thread); omit it
    * for the account currently in view (or all accounts, ordered by account then position, when viewing Everything).
    */
@@ -764,6 +771,16 @@
       return a.position - b.position;
     });
     return list.map(function (b) { return bucketView(b, accountId === undefined); });
+  };
+
+  /**
+   * The buckets on the home page in view: an account's home page shows all of its buckets, the Everything home page
+   * only those put on it (onEverythingHome).
+   */
+  RE.homeBuckets = function () {
+    var list = RE.buckets();
+    if (S.activeAccountId !== 'all') return list;
+    return list.filter(function (b) { return b.onEverythingHome; });
   };
 
   RE.bucketOrNull = function (id) {
@@ -1331,8 +1348,12 @@
     var aid = accountId || (S.activeAccountId !== 'all' ? S.activeAccountId : (S.accounts[0] ? S.accounts[0].id : null));
     var siblings = S.buckets.filter(function (x) { return x.accountId === aid; });
     // Its hue is the server's to pick (from every bucket's, in every account): null until the answer comes back.
-    var b = { id: newId(), accountId: aid, name: name, position: siblings.length, hue: null };
-    act('New bucket: ' + name, [{ type: 'addBucket', id: b.id, accountId: aid, name: name }], function () {
+    // One made while viewing Everything goes on the Everything home page, in the same step, so it shows where it was made.
+    var onHome = S.activeAccountId === 'all';
+    var b = { id: newId(), accountId: aid, name: name, position: siblings.length, hue: null, onEverythingHome: onHome };
+    var actions = [{ type: 'addBucket', id: b.id, accountId: aid, name: name }];
+    if (onHome) actions.push({ type: 'setOnEverythingHome', bucketId: b.id, on: true });
+    act('New bucket: ' + name, actions, function () {
       if (!S.buckets.some(function (x) { return x.id === b.id; })) S.buckets.push(Object.assign({}, b));
     }, function (p) { if (!p.bucketId) p.bucketId = b.id; if (aid && !p.accountId) p.accountId = aid; });
     return b;
@@ -1344,6 +1365,16 @@
     return act('Renamed ' + oldName + ' to ' + name, [{ type: 'renameBucket', bucketId: bucketId, name: name }], function () {
       var b = S.buckets.filter(function (x) { return x.id === bucketId; })[0];
       if (b) b.name = name;
+    });
+  };
+
+  /** Put a bucket on the Everything home page, or take it off. */
+  RE.setOnEverythingHome = function (bucketId, on) {
+    var name = bucketName(bucketId);
+    var label = on ? 'Put ' + name + ' on the Everything home page' : 'Took ' + name + ' off the Everything home page';
+    return act(label, [{ type: 'setOnEverythingHome', bucketId: bucketId, on: on }], function () {
+      var b = S.buckets.filter(function (x) { return x.id === bucketId; })[0];
+      if (b) b.onEverythingHome = on;
     });
   };
 

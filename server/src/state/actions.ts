@@ -157,7 +157,7 @@ function applyOne(db: DB, step: Step, userId: string, a: Action): void {
       requireOwnedAccount(db, userId, a.accountId);
       step.insert('buckets', {
         id: a.id, user_id: userId, account_id: a.accountId, name: trimmed(a.name, 'bucket name'),
-        position: bucketOrder(db, a.accountId).length, created_at: now, hue: pickHue(huesInUse(db, userId)),
+        position: bucketOrder(db, a.accountId).length, created_at: now, hue: pickHue(huesInUse(db, userId)), on_everything_home: 0,
       });
       return;
     }
@@ -186,6 +186,12 @@ function applyOne(db: DB, step: Step, userId: string, a: Action): void {
       }
       order.splice(a.position, 0, b.id);
       renumber(db, step, order);
+      return;
+    }
+    case 'setOnEverythingHome': {
+      const b = ownBucket(db, userId, a.bucketId);
+      const on = a.on ? 1 : 0;
+      if (b.on_everything_home !== on) step.update('buckets', b.id, { on_everything_home: on });
       return;
     }
     case 'addTodo': {

@@ -487,6 +487,11 @@
   .bkr.on .la { display: inline-flex; margin-left: 1.5ch; }
   .bkr .la button { font: 400 .74rem/1 var(--mono); padding: .3rem .7ch; margin: -.3rem 0; }
   .bkr .la button:hover { background: var(--paper); color: var(--ink); }
+  /* on Everything: a switch per bucket for the Everything home page, the folders' switch */
+  .bkr.with-home { grid-template-columns: 2.2rem minmax(0, 1fr) auto auto; }
+  .bkr .eh .fldr-sw { min-width: 11ch; }
+  .bkr.on .fldr-sw { border-color: var(--paper); color: var(--paper); background: none; }
+  .bkr.on .fldr-sw.on { background: var(--paper); color: var(--ink); border-color: var(--paper); }
   .acct-pick { display: flex; flex-wrap: wrap; gap: .5rem .8ch; margin-top: .8rem; }
   .acct-pick button { border: 1px solid var(--ink); padding: .2rem .9ch; font: 400 .78rem/1.4 var(--mono); }
   .acct-pick button.on { background: var(--ink); color: var(--paper); font-weight: 700; }
@@ -568,6 +573,12 @@
 
   @media (max-width: 720px) {
     #app, .help { padding-left: 1rem; padding-right: 1rem; }
+    /* a bucket row on Everything: its name on one line, its home switch and the rest under it */
+    .bkr.with-home { grid-template-columns: 2.2rem auto minmax(0, 1fr); row-gap: .5rem; }
+    .bkr.with-home .bnm { grid-column: 2 / -1; }
+    .bkr.with-home .sw { grid-row: 1 / span 2; align-self: start; margin-top: .2rem; }
+    .bkr.with-home .bs { white-space: normal; flex-wrap: wrap; row-gap: .5rem; }
+    .bkr.with-home.on .la { flex-wrap: wrap; row-gap: .6rem; }
     #top, #legend { padding-left: 1rem; padding-right: 1rem; }
     .home { --tw: calc((100vw - 2rem - (var(--cols) - 1) * var(--gap)) / var(--cols)); }
     .cards { grid-template-columns: 1fr; grid-auto-rows: minmax(0, 6rem); }
@@ -1152,7 +1163,8 @@
 
   views.home = function () {
     if (!RE.accounts().length) return emptyHtml();
-    var s = RE.summary(), bs = RE.buckets(), hk = hotkeys(bs);
+    // shown: the buckets on this home page. All of an account's on its own; on Everything, only those put there.
+    var s = RE.summary(), bs = RE.buckets(), shown = RE.homeBuckets(), hk = hotkeys(shown);
     var fetching = RE.fetching().length > 0;
     var filed = bs.reduce(function (n, b) { return n + b.count; }, 0);
     var due = s.dueToday + s.overdue;
@@ -1171,18 +1183,24 @@
       else go = 'Nothing is new and nothing is due.';
     }
     var html = '';
-    if (!bs.length) {
+    if (!shown.length) {
       HP = { page: 0, total: 1 };
+      V.homePage = 0;
       var scopedOne = RE.scope() !== 'all' && RE.accounts().length > 1;
+      // Buckets but none on this page: only on Everything, before any are put on it.
+      var noneHere = bs.length > 0;
       html = '<section class="home"><p class="say">' + say + '</p><p class="go">' + go + '</p>' +
         '<div class="home-row"><div class="no-bkts"><div class="lbl">buckets</div>' +
-        '<p class="nb-t">No buckets' + (scopedOne ? ' in ' + esc(RE.account().short) : '') + ' yet.</p>' +
-        '<p class="nb-s">Press ' + keyBtn('b', 'newbucket') + ' to make your first bucket' +
-        (s.untriaged ? ', or press enter to sort your mail without one.' : '.') + '</p></div>' +
-        todoSqHtml() + '</div>';
+        (noneHere
+          ? '<p class="nb-t">No buckets shown here.</p>' +
+            '<p class="nb-s">Press ' + keyBtn('b', 'buckets') + ' to choose which buckets show on this page.</p>'
+          : '<p class="nb-t">No buckets' + (scopedOne ? ' in ' + esc(RE.account().short) : '') + ' yet.</p>' +
+            '<p class="nb-s">Press ' + keyBtn('b', 'newbucket') + ' to make your first bucket' +
+            (s.untriaged ? ', or press enter to sort your mail without one.' : '.') + '</p>') +
+        '</div>' + todoSqHtml() + '</div>';
     } else {
       var multiAll = RE.scope() === 'all' && RE.accounts().length > 1;
-      var squares = bs.map(function (b) {
+      var squares = shown.map(function (b) {
         var duePart = b.overdue ? '<b>' + b.overdue + ' carried over</b>' : b.dueToday ? b.dueToday + ' due today' : '';
         var an = multiAll ? accountShort(b.accountId) : '';
         var note = duePart ? (an ? duePart + ' · ' + esc(low(an)) : duePart) : (an ? esc(low(an)) : '');
@@ -1580,9 +1598,13 @@
     }
     V.bkt.sel = clamp(V.bkt.sel, 0, bs.length - 1);
     var hk = hotkeys(bs);
-    var multiAll = RE.scope() === 'all' && RE.accounts().length > 1;
+    var all = RE.scope() === 'all';
+    var multiAll = all && RE.accounts().length > 1;
     var page = Math.floor(V.bkt.sel / BUCKETS_PER_PAGE), pages = Math.ceil(bs.length / BUCKETS_PER_PAGE);
-    return '<section class="deck"><h2 class="ttl">Buckets</h2><div class="accts" data-sort-buckets>' +
+    // On Everything, each bucket says whether it is on the Everything home page, with a switch to change it.
+    return '<section class="deck"><h2 class="ttl">Buckets</h2>' +
+      (all ? '<p class="go">Buckets marked on home show on the Everything home page. Each account\'s own home page shows all of its buckets.</p>' : '') +
+      '<div class="accts" data-sort-buckets>' +
       bs.slice(page * BUCKETS_PER_PAGE, (page + 1) * BUCKETS_PER_PAGE).map(function (b, i) {
         var idx = page * BUCKETS_PER_PAGE + i;
         var sibs = RE.buckets(b.accountId || 'all');
@@ -1593,10 +1615,14 @@
           (pos < sibs.length - 1 ? '<button data-act="bkt-down" data-arg="' + esc(b.id) + '">down</button>' : '') +
           '<button data-act="bkt-rename" data-arg="' + esc(b.id) + '">rename</button>' +
           '<button data-act="bkt-del" data-arg="' + esc(b.id) + '">delete</button></span>';
-        return '<div class="bkr' + (idx === V.bkt.sel ? ' on' : '') + '" data-act="bkt-row" data-arg="' + idx + '"' + dragAttrs(b) + '>' +
+        var homeSw = !all ? '' : '<span class="eh"><button type="button" class="fldr-sw' + (b.onEverythingHome ? ' on' : '') + '" role="switch"' +
+          ' aria-checked="' + (b.onEverythingHome ? 'true' : 'false') + '" aria-label="' + esc(b.name) + ' on the Everything home page"' +
+          ' title="' + (b.onEverythingHome ? 'Take it off the Everything home page' : 'Put it on the Everything home page') + '"' +
+          ' data-act="bkt-home" data-arg="' + esc(b.id) + '">' + (b.onEverythingHome ? 'on home' : 'not on home') + '</button></span>';
+        return '<div class="bkr' + (all ? ' with-home' : '') + (idx === V.bkt.sel ? ' on' : '') + '" data-act="bkt-row" data-arg="' + idx + '"' + dragAttrs(b) + '>' +
           '<span class="sw' + hueClass(b) + '"' + hueStyle(b) + ' aria-hidden="true"><span class="tex x' + (RE.bucketIndex(b.id) % TEX.length) + '"></span></span>' +
           '<span class="bnm">' + nameHtml(b, hk) + (multiAll ? '<span class="bac">' + esc(low(accountShort(b.accountId))) + '</span>' : '') + '</span>' +
-          '<span class="bs">' + esc(countText) + actsHtml + '</span></div>';
+          homeSw + '<span class="bs">' + esc(countText) + actsHtml + '</span></div>';
       }).join('') + '</div>' +
       '<div class="folio">' + (pages > 1
         ? '<button class="tn" data-act="bkt-prev"' + (page === 0 ? ' disabled' : '') + '>back</button><span class="pn">' + (page + 1) + ' / ' + pages + '</span>' +
@@ -1938,7 +1964,7 @@
       ['search', [['type', 'results come up as you type'], ['enter  ↓', 'go from the search box to the results'], ['enter', 'open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail, or not spam (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
       ['check spam', [['↓ ↑  j k', 'choose'], ['enter', 'open'], ['u', 'not spam, move to new mail'], ['esc', 'back']]],
       ['to-dos', [['t', 'add a to-do'], ['x', 'tick off'], ['e', 'edit text'], ['d', 'set or clear date'], ['enter', 'open linked email, or edit'], [DEL, 'delete'], ['esc', 'home']]],
-      ['buckets', [['↓ ↑  j k', 'choose'], ['enter', 'open bucket'], ['r', 'rename'], ['u  d', 'move up or down'], ['drag', 'move a bucket to a new place'], [DEL, 'delete'], ['b', 'new bucket'], ['esc', 'home']]],
+      ['buckets', [['↓ ↑  j k', 'choose'], ['enter', 'open bucket'], ['h', 'put on or take off the Everything home page (on Everything)'], ['r', 'rename'], ['u  d', 'move up or down'], ['drag', 'move a bucket to a new place'], [DEL, 'delete'], ['b', 'new bucket'], ['esc', 'home']]],
       ['waiting', [['w', 'wait on someone'], ['j  k', 'move'], [DEL, 'stop waiting']]],
       ['it is here', [['space', 'read it'], ['r', 'reply'], ['f', 'forward'], ['enter', 'sort it'], ['esc', 'got it']]],
       ['the accounts panel', [['0 1 2', 'switch account'], ['/', 'search old mail'], ['s', 'check spam'], ['m', 'manage accounts'], ['q', 'sign out']]],
@@ -2259,7 +2285,8 @@
       if (s.untriaged) add('enter', 'sort new mail', function () { startSort(null); render(); });
       else if (s.dueToday + s.overdue) add('enter', 'what is due', openDue);
       sep();
-      if (bs.length) letters('open', function (id) { openList('bucket', id); }, function (b) { return { hide: !b.count, pri: 1 }; });
+      var hbs = RE.homeBuckets();
+      if (hbs.length) letters('open', function (id) { openList('bucket', id); }, function (b) { return { hide: !b.count, pri: 1 }; }, hbs, hotkeys(hbs));
       if (HP.total > 1) {
         add('space', 'next page', function () { homeTurn(1); }, { keys: [' ', 'ArrowRight', 'PageDown'], hide: HP.page >= HP.total - 1, pri: 2 });
         add('←', 'previous page', function () { homeTurn(-1); }, { keys: ['ArrowLeft', 'shift+space', 'PageUp'], hide: HP.page === 0, pri: 4 });
@@ -2506,6 +2533,7 @@
         var pos = ids(sibs).indexOf(curB.id);
         var bPages = Math.ceil(bs.length / BUCKETS_PER_PAGE), bPage = Math.floor(V.bkt.sel / BUCKETS_PER_PAGE);
         add('enter', 'open', function () { openList('bucket', curB.id); });
+        if (RE.scope() === 'all') add('h', curB.onEverythingHome ? 'take off home' : 'put on home', function () { toggleOnEverythingHome(curB.id); }, { pri: 1 });
         add('r', 'rename', function () { startRenameBucket(curB.id, 'buckets'); });
         add('u', 'move up', function () { moveBucketBy(-1); }, { keys: ['u', '['], hide: pos <= 0, pri: 2 });
         add('d', 'move down', function () { moveBucketBy(1); }, { keys: ['d', ']'], hide: pos >= sibs.length - 1, pri: 2 });
@@ -4229,6 +4257,15 @@
 
   // ───────── buckets management ─────────
   function openBuckets() { V.name = 'buckets'; V.bkt = { sel: 0 }; render(); }
+  /** Put a bucket on the Everything home page, or take it off (from the Buckets screen on Everything). */
+  function toggleOnEverythingHome(id) {
+    var b = RE.bucket(id);
+    RE.at({ screen: 'buckets', accountId: 'all', bucketId: id });
+    var at = ids(RE.buckets()).indexOf(id);
+    if (at !== -1) V.bkt.sel = at;
+    RE.setOnEverythingHome(id, !b.onEverythingHome);
+    render();
+  }
   function bktMove(d) {
     var n = RE.buckets().length, j = clamp(V.bkt.sel + d, 0, n - 1);
     if (j === V.bkt.sel) return;
@@ -4318,7 +4355,7 @@
     sortables = [].map.call(app.querySelectorAll('[data-sort-buckets]'), function (list) {
       return Sortable.create(list, {
         draggable: '[data-drag-bucket]',
-        filter: '.la',              // a row's own buttons (rename, delete...) are for clicking
+        filter: '.la, .eh',         // a row's own buttons (rename, delete, its home switch...) are for clicking
         preventOnFilter: false,
         forceFallback: true,        // the same drag in every browser, and buttons can be dragged in all of them
         fallbackTolerance: 6,       // a small wobble while clicking is still a click
@@ -4990,6 +5027,8 @@
     'bkt-up': function (id) { moveBucketBy(-1, id); },
     'bkt-down': function (id) { moveBucketBy(1, id); },
     'bkt-rename': function (id) { startRenameBucket(id, 'buckets'); },
+    'bkt-home': function (id) { toggleOnEverythingHome(id); },
+    buckets: openBuckets,
     'l-rename': renameThisBucket,
     'bkt-del': askDelBucket,
     'bkt-prev': function () { bktTurn(-1); },

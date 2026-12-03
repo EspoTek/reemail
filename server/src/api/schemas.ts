@@ -78,6 +78,7 @@ export const Action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('renameBucket'), bucketId: Id, name: Name }),
   z.strictObject({ type: z.literal('deleteBucket'), bucketId: Id }),
   z.strictObject({ type: z.literal('moveBucket'), bucketId: Id, position: z.number().int().min(0).max(10_000) }),
+  z.strictObject({ type: z.literal('setOnEverythingHome'), bucketId: Id, on: z.boolean() }),
   z.strictObject({ type: z.literal('addTodo'), id: ClientId, text: TodoText, due: Ymd.nullable(), threadId: Id.nullable() }),
   z.strictObject({ type: z.literal('editTodo'), todoId: Id, text: TodoText }),
   z.strictObject({ type: z.literal('setTodoDue'), todoId: Id, due: Ymd.nullable() }),
@@ -110,6 +111,7 @@ export const ConnectionTestSchema = z.object({ imap: TestPart, smtp: TestPart })
 
 export const BucketViewSchema = z.object({ id: z.string(), accountId: z.string(), name: z.string(), position: z.number().describe('The order within its account, from 0.'),
   hue: z.number().int().describe('Its colour, as a hue in degrees on the OKLCH colour wheel. Picked when the bucket is made, as far as it can be from the hues of the user\'s other buckets.'),
+  onEverythingHome: z.boolean().describe('Whether the bucket is shown on the home page of Everything, the view of all accounts at once. Only the buckets the user puts there are; each account\'s own home page shows all of its buckets.'),
 });
 
 const DiscoveredServer = z.object({ host: z.string(), port: z.number(), tls: z.enum(['tls', 'starttls']), username: z.string() });
