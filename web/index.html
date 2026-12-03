@@ -763,7 +763,8 @@
     contacts: null,          // cached Person[] from GET /api/contacts
     contactsBusy: false,
     // search & external email reader (for search results, spam and linked todo emails)
-    search: { q: '', results: [], idx: 0, busy: false, asked: false, err: null, focus: true, sel: null, from: 'home' },
+    // answered: the words the results are the answer to (null until a search has come back, or after the box is cleared)
+    search: { q: '', results: [], idx: 0, answered: null, err: null, focus: true, sel: null, from: 'home' },
     spam: null,              // { accountId, junkPath, ids, idx, pickSel, picked, loading, err, worked, from }
     read: null,              // { id, from: 'search'|'todos'|'spam', loading, err }
     // buckets management
@@ -1442,18 +1443,19 @@
 
   // ───────── search old mail & external email reader ─────────
   views.search = function () {
-    var sr = V.search;
     var scopeLbl = RE.scope() === 'all' ? 'in everything' : 'in ' + low(RE.account().short);
-    var body;
-    if (sr.busy) body = '<p class="smsg">Searching your mail...</p>';
-    else if (sr.err) body = '<p class="smsg">' + esc(sr.err) + '</p>';
-    else if (sr.asked && !sr.results.length) body = '<p class="smsg">Nothing matched that search.</p>';
-    else if (sr.results.length) body = '<div class="lrows" id="lrows"></div><div class="folio" id="lfolio"></div>';
-    else body = '<p class="smsg">Type words from a subject, sender, address, or message and press enter.</p>';
     return '<section class="lst srch"><div class="sbar">' +
       '<input id="q" autocomplete="off" spellcheck="false" placeholder="Search old mail" aria-label="Search old mail">' +
-      '<span class="sc">' + esc(scopeLbl) + '</span></div>' + body + '</section>';
+      '<span class="sc">' + esc(scopeLbl) + '</span></div>' + searchBodyHtml() + '</section>';
   };
+  /** Everything under the search box. While a search is on its way the last answer stays, so nothing flickers as you type. */
+  function searchBodyHtml() {
+    var sr = V.search;
+    if (sr.err) return '<p class="smsg">' + esc(sr.err) + '</p>';
+    if (sr.results.length) return '<div class="lrows" id="lrows"></div><div class="folio" id="lfolio"></div>';
+    if (sr.answered !== null) return '<p class="smsg">Nothing matched that search.</p>';
+    return '<p class="smsg">Type words from a subject, sender, address, or message.</p>';
+  }
 
   function statusTagHtml(t) {
     if (t.status === 'inbox') return '<span class="loc">new</span>';
@@ -1933,7 +1935,7 @@
         ['o', 'sort: action date, newest, oldest'], ['e', 'rename the bucket (or click its name)'], ['esc', 'home']]],
       ['an open email', [['r f t x d m ' + KICK + ' ' + DEL, 'as in the list'], ['v', 'view as sent'], ['j  k', 'next email, previous email'], ['esc', 'back to the list']]],
       ['writing mail', [[MOD + '+enter', 'send'], [ALT + '+c', 'show Cc'], [ALT + '+a', 'reply all (when replying)'], [ALT + '+e', 'edit recipients (when replying)'], [ALT + '+f', 'attach a file'], ['esc', 'back (the draft is kept)']]],
-      ['search', [['enter', 'search, or open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail, or not spam (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
+      ['search', [['type', 'results come up as you type'], ['enter  ↓', 'go from the search box to the results'], ['enter', 'open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail, or not spam (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
       ['check spam', [['↓ ↑  j k', 'choose'], ['enter', 'open'], ['u', 'not spam, move to new mail'], ['esc', 'back']]],
       ['to-dos', [['t', 'add a to-do'], ['x', 'tick off'], ['e', 'edit text'], ['d', 'set or clear date'], ['enter', 'open linked email, or edit'], [DEL, 'delete'], ['esc', 'home']]],
       ['buckets', [['↓ ↑  j k', 'choose'], ['enter', 'open bucket'], ['r', 'rename'], ['u  d', 'move up or down'], ['drag', 'move a bucket to a new place'], [DEL, 'delete'], ['b', 'new bucket'], ['esc', 'home']]],
@@ -2370,7 +2372,7 @@
     } else if (V.name === 'search') {
       var sr = V.search;
       if (sr.focus) {
-        add('enter', 'search', runSearch, { keys: [] });
+        add('enter', 'choose a result', searchToResults, { keys: [], hide: !sr.results.length });
         add('esc', 'back', closeSearch);
       } else {
         if (sr.results.length) {
@@ -3979,7 +3981,11 @@
   }
 
   // ───────── search old mail & external reader ─────────
-  var searchSeq = 0;
+  // The search runs as it is typed: a short pause after the last key, then the server is asked. Only the answer to the
+  // newest request is shown, under the box, without redrawing the box (so the caret, and an accent being typed, stay put).
+  var SEARCH_PAUSE_MS = 150;
+  var searchSeq = 0, searchTimer = null;
+  var searchToList = false;   // enter or ↓ was pressed in the box: move to the results once they answer what is in it
   function openSearch(from) {
     V.search.from = from && from !== 'search' ? from : 'home';
     V.search.focus = true; V.search.err = null;
@@ -3995,33 +4001,56 @@
     if (!views[V.name]) V.name = 'home';
     render();
   }
-  function runSearch() {
-    var sq = $('q');
-    if (sq) V.search.q = sq.value;
+  /** The words in the box changed: search after a short pause. */
+  function searchTyped() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(searchNow, SEARCH_PAUSE_MS);
+  }
+  /** Search for what is in the box now. Fewer than two characters is no search: the box's hint comes back. */
+  function searchNow() {
+    clearTimeout(searchTimer); searchTimer = null;
+    var tok = ++searchSeq;   // an answer still on its way is to older words, and is dropped
     var q = String(V.search.q || '').trim();
     if (q.length < 2) {
-      V.search.err = 'Type at least two characters to search.';
-      V.search.asked = false;
-      render();
+      searchToList = false;
+      V.search.results = []; V.search.answered = null; V.search.err = null; V.search.idx = 0;
+      drawSearchBody();
       return;
     }
-    var tok = ++searchSeq;
-    V.search.busy = true; V.search.err = null; V.search.asked = false;
-    render();
+    if (q === V.search.answered && !V.search.err) { landSearch(); return; }
     RE.search(q, RE.scope()).then(function (threads) {
       if (tok !== searchSeq || !RE.ready()) return;
-      V.search.busy = false;
-      V.search.asked = true;
-      V.search.results = ids(threads);
-      V.search.idx = 0;
-      V.search.focus = !threads.length;
-      if (threads.length && document.activeElement) document.activeElement.blur();
-      render();
+      V.search.answered = q; V.search.err = null;
+      V.search.results = ids(threads); V.search.idx = 0;
+      landSearch();
     }, function (err) {
       if (tok !== searchSeq || !RE.ready()) return;
-      V.search.busy = false; V.search.err = err.message;
-      render();
+      searchToList = false;
+      V.search.err = err.message;
+      drawSearchBody();
     });
+  }
+  /** Enter or ↓ in the box: to the results, once they answer what is in the box. */
+  function searchToResults() {
+    searchToList = true;
+    searchNow();
+  }
+  /** An answer is in: show it, or move to it when enter or ↓ asked for that. */
+  function landSearch() {
+    var toList = searchToList && V.search.results.length > 0;
+    searchToList = false;
+    if (!toList) { drawSearchBody(); return; }
+    V.search.focus = false;
+    if (document.activeElement) document.activeElement.blur();
+    render();
+  }
+  /** Redraw what is under the search box, and the keys that go with it. Nothing to do when another screen is up. */
+  function drawSearchBody() {
+    var bar = V.name === 'search' ? app.querySelector('.srch > .sbar') : null;
+    if (!bar) return;
+    while (bar.nextSibling) bar.parentNode.removeChild(bar.nextSibling);
+    bar.insertAdjacentHTML('afterend', searchBodyHtml());
+    measure();
   }
   function searchMove(d) {
     var n = V.search.results.length, i = clamp(V.search.idx + d, 0, n - 1);
@@ -4884,13 +4913,13 @@
     } else if (V.name === 'todos') {
       // To-dos belong to the person, so stay on the list.
     } else if (V.name === 'search') {
-      rerunSearch = V.search.asked && String(V.search.q || '').trim().length >= 2;
-      if (!rerunSearch) { V.search.results = []; V.search.asked = false; }
+      rerunSearch = true;
+      V.search.answered = null;   // the answer was for the other account
     } else if (V.name === 'spam') {
       reopenSpam = true;
     } else { V.folders = null; V.name = 'home'; V.step = 'pick'; }
     RE.setAccount(id);
-    if (rerunSearch) runSearch();
+    if (rerunSearch) searchNow();
     else if (reopenSpam) openSpam(V.spam ? V.spam.from : 'home');
   }
   function toggleNight() {
@@ -5107,7 +5136,7 @@
     if (V.form && V.form.values && id && id.indexOf('f-') === 0) V.form.values[id.slice(2)] = e.target.value;
     if (id === 'q' && V.name === 'search') {
       V.search.q = e.target.value;
-      if (V.search.err) { V.search.err = null; render(); }
+      searchTyped();
     }
     var ctx = chipCtx(id);
     if (ctx) {
@@ -5189,10 +5218,7 @@
       var dr = $('draft');
       if (dr) { V.comp.focus = 'draft'; dr.focus(); }
     } else if (id === 'q') {
-      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); runSearch(); }
-      else if (e.key === 'ArrowDown' && V.search.results.length) {
-        e.preventDefault(); V.search.focus = false; e.target.blur(); render();
-      }
+      if ((e.key === 'Enter' || e.key === 'ArrowDown') && !e.isComposing) { e.preventDefault(); searchToResults(); }
     } else if (id === 'td-text') {
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); todoTextEnter(); }
     } else if (id === 'who' || id === 'note') {
