@@ -1,8 +1,7 @@
-// The HTTP app: plugins, error handling, the guarded API and MCP routes, and the web app as static files.
+// The HTTP app: plugins, error handling, the guarded API and MCP routes, and the web app (http/web.ts).
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import cookie from '@fastify/cookie';
 import swagger from '@fastify/swagger';
-import fastifyStatic from '@fastify/static';
 import type { Ctx } from '../context.ts';
 import { installGuard } from '../auth/guard.ts';
 import { authRoutes } from '../auth/routes.ts';
@@ -19,6 +18,7 @@ import { statusRoutes } from '../api/status.ts';
 import { compatRoutes } from '../api/compat.ts';
 import { discoverRoutes } from '../setup/discover.ts';
 import { HttpError } from './errors.ts';
+import { webRoutes } from './web.ts';
 
 export async function buildApp(ctx: Ctx, logger: FastifyServerOptions['logger']): Promise<FastifyInstance> {
   const app = Fastify({
@@ -81,11 +81,6 @@ export async function buildApp(ctx: Ctx, logger: FastifyServerOptions['logger'])
     api.get('/api/openapi.json', { config: { auth: 'public' }, schema: { hide: true } }, async () => app.swagger());
   });
 
-  // no-cache: a browser or the desktop app asks again (by ETag) every time, so a deploy reaches it at once. The old
-  // max-age=0 let Cloudflare's browser cache setting stretch it to four hours.
-  await app.register(fastifyStatic, {
-    root: ctx.paths.webDir, index: 'index.html', wildcard: true, cacheControl: false,
-    setHeaders: (reply) => { reply.header('cache-control', 'no-cache'); },
-  });
+  await webRoutes(app, ctx.paths.webDir);
   return app;
 }
