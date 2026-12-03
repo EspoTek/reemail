@@ -11,7 +11,9 @@ export function status(ctx: Ctx, userId: string): z.infer<typeof StatusSchema> {
     (ctx.db.prepare('SELECT account_id, COUNT(*) AS n FROM threads WHERE user_id = ? GROUP BY account_id').all(userId) as { account_id: string; n: number }[])
       .map((r) => [r.account_id, r.n]),
   );
-  const { newMail } = ctx.db.prepare("SELECT COUNT(*) AS newMail FROM threads WHERE user_id = ? AND status = 'inbox'").get(userId) as { newMail: number };
+  // New mail as the web app counts it (isNew in web/re.js): unsorted, or in a bucket with a reply not yet opened.
+  const { newMail } = ctx.db.prepare("SELECT COUNT(*) AS newMail FROM threads WHERE user_id = ? AND (status = 'inbox' OR (status = 'bucket' AND unread = 1))")
+    .get(userId) as { newMail: number };
   const buckets = ctx.db.prepare(`SELECT b.id, b.account_id AS accountId, b.name, COUNT(t.id) AS count FROM buckets b
       JOIN mail_accounts a ON a.id = b.account_id
       LEFT JOIN threads t ON t.bucket_id = b.id AND t.status = 'bucket'

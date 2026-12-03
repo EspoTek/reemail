@@ -1060,6 +1060,7 @@
 
   function hdHtml(t, o) {
     var right = RE.scope() === 'all' ? esc(low(RE.accountOf(t).short)) + ' · ' : '';
+    if (o.here) right += 'already in ' + esc(low(o.here)) + ' · ';
     if (o.due && t.due) right += dueHot(t) ? '<b>' + esc(dueText(t)) + '</b>' : esc(dueText(t));
     else right += esc(whenText(t.date));
     return '<header class="hd"><div class="who"><span class="from">' + senderHtml(t.from) + '</span><span class="when">' + right + '</span></div>' +
@@ -1068,7 +1069,8 @@
 
   /**
    * One email as pages. The latest message comes first; the rest of the conversation follows a
-   * divider page, each message starting a page of its own. o: { key, cover, due, slot }
+   * divider page, each message starting a page of its own. o: { key, cover, due, here, slot } (here: the bucket name
+   * of a thread being sorted that is already in one)
    */
   function readerHtml(t, o) {
     var ld = lead(t);
@@ -1209,7 +1211,9 @@
     }
     if (V.info) return infoHtml(t);
     var bs = RE.buckets(t.accountId);
-    return readerHtml(t, { key: 'sort:' + t.id, slot: tilesHtml('pick', V.step === 'due' ? V.pending : null, bs, t.accountId) });
+    // A reply into a thread already in a bucket says which one: pressing that bucket's key keeps it there.
+    var here = t.status === 'bucket' ? RE.bucketOrNull(t.bucketId) : null;
+    return readerHtml(t, { key: 'sort:' + t.id, here: here ? here.name : null, slot: tilesHtml('pick', V.step === 'due' ? V.pending : null, bs, t.accountId) });
   };
 
   /**
@@ -3234,7 +3238,7 @@
     var t = (p && p.threadId ? RE.threadOrNull(p.threadId) : null) || changedThreadFromEvents(events);
 
     if (p && p.screen === 'sort') {
-      if (t && t.status === 'inbox') { ensureAccountVisible(t.accountId); startSort(t.id); return; }
+      if (t && RE.isNew(t)) { ensureAccountVisible(t.accountId); startSort(t.id); return; }
       if (t && t.status === 'bucket' && goWhereThreadIs(t)) return;
       if (p.todoId && RE.todoOrNull(p.todoId)) {
         V.name = 'todos'; V.step = 'act'; V.todo = { id: p.todoId, idx: 0, worked: false }; return;
@@ -3401,7 +3405,9 @@
   // ───────── sorting ─────────
   function pickBucket(id) {
     var t = sortThread();
-    if (asksDate(id)) { V.pending = id; V.step = 'due'; render(); }
+    // A reply into a thread already in this bucket: keep it there, with the action date it already has.
+    if (t.status === 'bucket' && t.bucketId === id) fileIt(t.id, id, t.due);
+    else if (asksDate(id)) { V.pending = id; V.step = 'due'; render(); }
     else fileIt(t.id, id, null);
   }
   function fileIt(threadId, bucketId, due) {
@@ -3815,7 +3821,13 @@
     RE.at(place);
     RE.done(id);
   }
-  function sentKeep() { leaveSent(false); render(); }
+  function sentKeep() {
+    // Kept in its bucket after answering the reply that came into it: it has been dealt with, so it leaves new mail.
+    // (The server still counts the thread unread after a reply; opening marks it read there too.)
+    var t = RE.thread(V.rid);
+    leaveSent(false);
+    if (t.status === 'bucket') RE.open(t.id); else render();
+  }
 
   // ───────── compose (new email & forward) ─────────
   function hasComposeContent(c) {

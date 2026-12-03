@@ -151,6 +151,14 @@ test('REST for agents: list (per account), add, rename and delete go through the
   const status = (await call(t, cookie, 'GET', '/api/status')).json();
   assert.deepEqual(status.counts.buckets.map((b: { accountId: string; name: string; count: number }) => [b.accountId, b.name, b.count]),
     [[work, 'Taxes', 1], [home, 'Garden', 0]]);
+  assert.equal(status.counts.newMail, 0, 'a filed thread is not new mail');
+  // A reply into the filed thread (the mail engine marks it unread and leaves it in its bucket) makes it new mail
+  // again, while it stays in its bucket.
+  t.db.prepare('UPDATE threads SET unread = 1 WHERE id = ?').run(threadId);
+  const replied = (await call(t, cookie, 'GET', '/api/status')).json();
+  assert.equal(replied.counts.newMail, 1);
+  assert.equal(replied.counts.buckets[0].count, 1);
+  t.db.prepare('UPDATE threads SET unread = 0 WHERE id = ?').run(threadId);
 
   const deleted = await call(t, cookie, 'DELETE', `/api/buckets/${tax.id}`);
   assert.equal(deleted.statusCode, 200);

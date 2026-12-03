@@ -663,12 +663,20 @@
       return fn(a, b);
     };
   }
+  /**
+   * New mail, to be sorted: a thread in no bucket yet, or one in a bucket that a reply came into since it was last
+   * opened or filed. That one stays in its bucket too, and leaves new mail once it is sorted or opened.
+   */
+  function isNew(t) {
+    return t.status === 'inbox' || (t.status === 'bucket' && t.unread);
+  }
+  RE.isNew = isNew;
   function countsFor(accountId) {
     var today = RE.today();
     var c = { untriaged: 0, due: 0, arrived: 0 };
     S.threads.forEach(function (t) {
       if (accountId !== 'all' && t.accountId !== accountId) return;
-      if (t.status === 'inbox') c.untriaged++;
+      if (isNew(t)) c.untriaged++;
       if (t.status === 'bucket' && t.due && t.due <= today) c.due++;
     });
     S.waiting.forEach(function (w) {
@@ -718,7 +726,7 @@
 
   /** Untriaged threads in scope. order: 'newest' (default) | 'oldest'. */
   RE.untriaged = function (order) {
-    var list = S.threads.filter(function (t) { return t.status === 'inbox' && inScope(t); }).sort(byNewest);
+    var list = S.threads.filter(function (t) { return isNew(t) && inScope(t); }).sort(byNewest);
     return order === 'oldest' ? list.reverse() : list;
   };
 
@@ -998,7 +1006,7 @@
     var s = { untriaged: 0, dueToday: 0, overdue: 0, arrived: RE.arrived().length, waiting: RE.waiting().length };
     S.threads.forEach(function (t) {
       if (!inScope(t)) return;
-      if (t.status === 'inbox') s.untriaged++;
+      if (isNew(t)) s.untriaged++;
       if (t.status === 'bucket' && t.due) {
         if (t.due < today) s.overdue++;
         else if (t.due === today) s.dueToday++;
