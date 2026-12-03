@@ -1,21 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- reemail's tab icon: a little steam engine seen head-on, drawn in Ink's style (ink on paper, a hatch texture,
-       nothing else). An original drawing, 2026-12-01. -->
-  <defs>
-    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <rect width="2.6" height="6" fill="#111111"/>
-    </pattern>
-  </defs>
+  <!-- reemail's tab icon: a minimal screaming "REEE" frog, drawn in Ink's style (ink on paper, nothing else). -->
   <rect x="1" y="1" width="62" height="62" rx="12" fill="#ebebeb" stroke="#111111" stroke-width="2"/>
-  <!-- chimney and its cap -->
-  <rect x="26" y="9" width="12" height="11" fill="#111111"/>
-  <rect x="22.5" y="6" width="19" height="4.5" rx="1" fill="#111111"/>
-  <!-- the smokebox front, hatched, with its round door -->
-  <circle cx="32" cy="34" r="15" fill="url(#hatch)" stroke="#111111" stroke-width="3"/>
-  <circle cx="32" cy="34" r="8" fill="#ebebeb" stroke="#111111" stroke-width="2.5"/>
-  <circle cx="32" cy="34" r="1.8" fill="#111111"/>
-  <!-- the buffer beam and its two buffers -->
-  <rect x="9" y="49.5" width="46" height="6" fill="#111111"/>
-  <circle cx="13.5" cy="52.5" r="4.2" fill="#ebebeb" stroke="#111111" stroke-width="2.5"/>
-  <circle cx="50.5" cy="52.5" r="4.2" fill="#ebebeb" stroke="#111111" stroke-width="2.5"/>
+  <!-- shriek burst ticks -->
+  <line x1="11" y1="13" x2="16" y2="18" stroke="#111111" stroke-width="2.6" stroke-linecap="round"/>
+  <line x1="32" y1="8.5" x2="32" y2="14.5" stroke="#111111" stroke-width="2.6" stroke-linecap="round"/>
+  <line x1="53" y1="13" x2="48" y2="18" stroke="#111111" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- frog silhouette -->
+  <path d="M12 39 C12 29 16 20 23 20 C26.5 20 28.5 22 30 23.5 H34 C35.5 22 37.5 20 41 20 C48 20 52 29 52 39 C52 48.5 43.5 54 32 54 C20.5 54 12 48.5 12 39 Z" fill="#ebebeb" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+  <!-- squeezed-shut eyes -->
+  <polyline points="19.5,26.5 26,29.5 19.5,32.5" fill="none" stroke="#111111" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="44.5,26.5 38,29.5 44.5,32.5" fill="none" stroke="#111111" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- screaming mouth and tongue -->
+  <path d="M19 41.5 C19 35.5 24.5 34.5 32 34.5 C39.5 34.5 45 35.5 45 41.5 C45 47.5 39.5 50 32 50 C24.5 50 19 47.5 19 41.5 Z" fill="#111111"/>
+  <path d="M25.5 47.2 Q32 43.2 38.5 47.2 Q32 49.8 25.5 47.2 Z" fill="#ebebeb"/>
 </svg>
