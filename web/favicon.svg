@@ -1,16 +1,6 @@
+<!-- reemail's icon, for the browser tab and the desktop apps: a plump pear-shaped frog shrieking on two enormous striped flippers. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- reemail's tab icon: a minimal screaming "REEE" frog, drawn in Ink's style (ink on paper, nothing else). -->
-  <rect x="1" y="1" width="62" height="62" rx="12" fill="#ebebeb" stroke="#111111" stroke-width="2"/>
-  <!-- shriek burst ticks -->
-  <line x1="11" y1="13" x2="16" y2="18" stroke="#111111" stroke-width="2.6" stroke-linecap="round"/>
-  <line x1="32" y1="8.5" x2="32" y2="14.5" stroke="#111111" stroke-width="2.6" stroke-linecap="round"/>
-  <line x1="53" y1="13" x2="48" y2="18" stroke="#111111" stroke-width="2.6" stroke-linecap="round"/>
-  <!-- frog silhouette -->
-  <path d="M12 39 C12 29 16 20 23 20 C26.5 20 28.5 22 30 23.5 H34 C35.5 22 37.5 20 41 20 C48 20 52 29 52 39 C52 48.5 43.5 54 32 54 C20.5 54 12 48.5 12 39 Z" fill="#ebebeb" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
-  <!-- squeezed-shut eyes -->
-  <polyline points="19.5,26.5 26,29.5 19.5,32.5" fill="none" stroke="#111111" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="44.5,26.5 38,29.5 44.5,32.5" fill="none" stroke="#111111" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- screaming mouth and tongue -->
-  <path d="M19 41.5 C19 35.5 24.5 34.5 32 34.5 C39.5 34.5 45 35.5 45 41.5 C45 47.5 39.5 50 32 50 C24.5 50 19 47.5 19 41.5 Z" fill="#111111"/>
-  <path d="M25.5 47.2 Q32 43.2 38.5 47.2 Q32 49.8 25.5 47.2 Z" fill="#ebebeb"/>
+<defs><pattern id="marks" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M3 0V7" fill="none" stroke="#efda9f" stroke-width="1.7" stroke-linecap="round"/></pattern><pattern id="weave" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#101011"/><rect width="7" height="7" fill="url(#marks)"/></pattern></defs>
+<rect width="64" height="64" rx="0" fill="#101011"/>
+<g stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"><path d="M22 46Q12 42 5 46Q3 48 9 50Q1 51 4 54L12 55Q8 60 16 58L29 53ZM41 46Q52 42 59 46Q62 49 55 50Q64 52 60 55L53 55Q57 60 49 58L36 53Z" fill="url(#weave)" stroke="#efda9f"/><path d="M14 41Q14 32 18 23C14 13 22 8 28 15Q32 13 36 15C43 7 51 14 47 23Q52 32 51 43Q51 54 32 56Q14 56 14 41Z" fill="#101011" stroke="#efda9f"/><ellipse cx="23" cy="18" rx="3.4" ry="3.4" fill="#efda9f" stroke="none"/><ellipse cx="23" cy="17.4" rx="1.5979999999999999" ry="1.5979999999999999" fill="#101011" stroke="none"/><ellipse cx="42" cy="18" rx="3.4" ry="3.4" fill="#efda9f" stroke="none"/><ellipse cx="42" cy="17.4" rx="1.5979999999999999" ry="1.5979999999999999" fill="#101011" stroke="none"/><path d="M20 31Q20 23 31 22Q44 21 45 30Q46 44 33 45Q21 44 20 31Z" fill="#101011" stroke="#efda9f"/><path d="M28 42q0 -7 6 -7q5 0 6 5q-5 5 -12 2Z" fill="#f7ac96" stroke="#f7ac96"/><path d="M25 49q7 3 14 -1" fill="none" stroke="#efda9f"/></g>
 </svg>
