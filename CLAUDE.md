@@ -72,7 +72,8 @@ The real app is being built now:
 - `tools/import-mailspring.mjs`: imports accounts (and their passwords) from Mailspring.
 - Runs on a small box shared with other services (keep the server lean), behind a Cloudflare
   tunnel. Where the owner's own copy runs is not in this repo: it is in the site config,
-  `~/.config/reemail/site.env`. Setting up through an agent is switched off for now.
+  `~/.config/reemail/site.env`, with notes for agents in `~/.config/reemail/NOTES.md` (read both
+  before deploying; see "This repo is public" below). Setting up through an agent is switched off for now.
 
 **What reemail reads.** INBOX and Sent, the account's Junk folder (shown only by Check spam), and
 any other folder the owner switches on for the account, whose mail is sorted like INBOX's and stays
@@ -127,3 +128,60 @@ names, addresses and messages.
 - The importer must stay read-only against Mailspring (`mode=ro`).
 - `.dev/` holds a local development server's data: real mail, encrypted account passwords and
   the key that decrypts them (`.dev/env`). It is gitignored and the same rules apply.
+
+## This repo is public: none of the owner's own setup goes in it
+
+reemail's code is public. Its history was rewritten on 2026-12-03 to take the owner's own setup out of
+every commit, and it must not come back. Anything committed is public for good: a later commit that
+removes it leaves it in history, and taking it out again means another rewrite and force-push.
+
+**What counts as the owner's setup** (never in a tracked file, a commit message, a branch or tag name,
+a PR, an issue, a CI log line, or a test fixture):
+
+- Host names, IP addresses and SSH logins of the owner's machines: anything on the tailnet (any
+  `*.ts.net` name, any `100.64.0.0/10` address), the prod VM, the mail box, the update host, and
+  usernames on them.
+- The owner's own domains and the addresses of their running copies: their reemail server, their update
+  server, and anything else under their domains.
+- How their boxes are run: which mail server, backup tool or storage they use, the names of their
+  scripts and systemd units, notification channels, RAM sizes, OS versions and time zones.
+- Their other projects and products by name, and paths on their machines (`~/git/...`,
+  `/Users/...`, `/home/...`).
+- Their real names, email addresses, mail accounts, bucket names, contacts and mail: everything in
+  "Real mail on disk" above.
+- Credentials of any kind (these were never in the repo; keep it that way).
+
+**Where it goes instead.**
+
+- Values a script needs go in the site config `~/.config/reemail/site.env`, which every script reads,
+  required, with no defaults (`deploy/site.env.example` lists the settings, with `example.com` and
+  `example.net` placeholders). A new setting gets a placeholder line in `site.env.example` and a real one
+  in the owner's `site.env`, and the script fails loudly when it is missing. Never hard-code a fallback
+  value.
+- Values CI needs go in the repository's Actions variables (`vars.*`, e.g. `UPDATE_BASE_URL`) or secrets,
+  never in the workflow file.
+- Context an agent needs about the owner's own copy (which box, what else runs there) goes in
+  `~/.config/reemail/NOTES.md`, never in this file or the README.
+- Examples in code, docs, tests and sample mail use `example.com`, `example.net`, `example.org`,
+  `.example`, `.test` or `.invalid` names, and invented people.
+
+**Before every commit**, check the staged diff and the message against the owner's own values (the
+check reads them from the private files, so it never writes them anywhere):
+
+```
+sed -n 's/^[A-Z_]*=//p' ~/.config/reemail/site.env | sed 's/[[:space:]]*#.*//' | tr '@/:' '\n\n\n' \
+  | grep -E '^[A-Za-z0-9].{3,}' | grep -vxE 'https?|usr|local|s?bin|etc|home|var|opt' \
+  | sort -u > "${TMPDIR:-/tmp}/reemail-private"
+git diff --cached | grep -inF -f "${TMPDIR:-/tmp}/reemail-private"     # must print nothing
+git diff --cached | grep -inE '\.ts\.net|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|/Users/[a-z]|/home/[a-z]' \
+  | grep -v 'example\.ts\.net'                                          # must print nothing
+```
+
+The second check also flags this section's own lines when you edit it; that hit is expected. Also read
+the commit message for the same things. A hit means: take the value out, put it in
+`site.env`, `NOTES.md` or an Actions variable, and check again. If something already went out in a
+pushed commit, stop and tell the owner; do not try to fix it with a follow-up commit.
+
+**Commit identity.** Commits are authored as `Chris Esposito <22040436+EspoTek@users.noreply.github.com>`
+(set in this repo's git config). Never commit with a machine's hostname address or the owner's own
+email address; check `git config user.email` in a new clone or worktree before the first commit.
