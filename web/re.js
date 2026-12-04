@@ -879,12 +879,17 @@
     }).sort(sorter(by));
   };
 
-  /** Bucketed threads in scope due within `days` from today (0 = today and overdue). by: as RE.inBucket. */
+  /**
+   * Bucketed threads in scope due within `days` from today (0 = today and overdue). by: as RE.inBucket. In Everything
+   * they come one mail account at a time, in the accounts' order, each account's in that order.
+   */
   RE.dueWithin = function (days, by) {
-    var limit = addDays(days || 0);
+    var limit = addDays(days || 0), within = sorter(by);
     return S.threads.filter(function (t) {
       return t.status === 'bucket' && t.due && t.due <= limit && inScope(t);
-    }).sort(sorter(by));
+    }).sort(function (a, b) {
+      return acctOrder(a.accountId) - acctOrder(b.accountId) || within(a, b);
+    });
   };
 
   RE.threadOrNull = function (id) { return S && id ? threadById(id) : null; };

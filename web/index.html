@@ -2982,8 +2982,10 @@
     if (!box) return;
     var list = listThreads(), R = rowPx(), G = headPx(), H = box.clientHeight;
     var pages = [], cur = null, used = 0, prev = null;
+    // In Everything the due list comes one mail account at a time, so each heading names its account.
+    var byAccount = V.src === 'due' && RE.scope() === 'all' && RE.accounts().length > 1;
     list.forEach(function (t, i) {
-      var g = fmt.group(t, P.sort), head = !cur || g !== prev;
+      var g = (byAccount ? accountShort(t.accountId) + ' · ' : '') + fmt.group(t, P.sort), head = !cur || g !== prev;
       if (cur && used + R + (head ? G : 0) > H) { cur = null; head = true; }
       if (!cur) { cur = { start: i, items: [] }; pages.push(cur); used = 0; }
       if (head) { cur.items.push({ head: g }); used += G; }
