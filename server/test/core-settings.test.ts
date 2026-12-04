@@ -56,7 +56,7 @@ test('changing the name and sign-in email', async () => {
 
   const ok = await call(t, cookie, 'PATCH', '/api/auth/me', { currentPassword: 'correct horse battery', name: ' Sam Rivera ', email: 'rivera@example.test' });
   assert.equal(ok.statusCode, 200);
-  assert.deepEqual(ok.json(), { id: userId, email: 'rivera@example.test', name: 'Sam Rivera' });
+  assert.deepEqual(ok.json(), { id: userId, email: 'rivera@example.test', name: 'Sam Rivera', twoStep: null });
   assert.equal((await call(t, cookie, 'GET', '/api/state')).statusCode, 200, 'the change keeps this sign-in');
   assert.equal((await login(t, 'sam@example.test', 'correct horse battery')).statusCode, 401, 'the old email no longer signs in');
   assert.equal((await login(t, 'Rivera@Example.test', 'correct horse battery')).statusCode, 200, 'the new one does, in any case');

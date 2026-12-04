@@ -416,6 +416,19 @@ export const MIGRATIONS: Migration[] = [
   // 9 (owner, 2026-12-03): the Everything home page shows only the buckets the owner puts on it, and none are on it to
   // start with. Each account's own home page still shows all of that account's buckets.
   `ALTER TABLE buckets ADD COLUMN on_everything_home INTEGER NOT NULL DEFAULT 0 CHECK (on_everything_home IN (0, 1));`,
+
+  // 10 (owner, 2026-12-04): optional two-step sign-in with an authenticator app (auth/twostep.ts).
+  `
+  ALTER TABLE users ADD COLUMN totp_secret TEXT;        -- the app's secret, encrypted with the server key; NULL: two-step sign-in is off
+  ALTER TABLE users ADD COLUMN totp_last_step INTEGER;  -- the 30-second step of the last code accepted, so a code works once
+  -- One-time recovery codes for when the phone is lost. Only the hash is kept. A used code stays, with used_at set, so
+  -- typing it again can be told apart from a mistyped one.
+  CREATE TABLE recovery_codes (
+    code_hash TEXT PRIMARY KEY,
+    user_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    used_at   INTEGER
+  );
+  `,
 ];
 
 /** Run one migration (inside the caller's transaction). */

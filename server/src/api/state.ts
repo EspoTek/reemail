@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../context.ts';
 import type { Action, StateSnapshot } from '../types.ts';
 import { authOf } from '../auth/guard.ts';
+import { userView } from '../auth/routes.ts';
 import { applyActions, openThread, redo, undo, type Place } from '../state/actions.ts';
 import { accounts, activeThreads, buckets, redoLabel, thread, todos, undoLabel, waits } from '../state/views.ts';
 import { ActionsBody, ErrorSchema, IdParam, jsonSchema } from './schemas.ts';
@@ -21,9 +22,8 @@ export function stateRoutes(app: FastifyInstance, ctx: Ctx): void {
     },
   }, async (request): Promise<StateSnapshot> => {
     const { userId } = authOf(request);
-    const user = ctx.db.prepare('SELECT id, email, name FROM users WHERE id = ?').get(userId) as StateSnapshot['user'];
     return {
-      user,
+      user: userView(ctx.db, userId),
       accounts: accounts(ctx.db, userId),
       buckets: buckets(ctx.db, userId),
       threads: activeThreads(ctx.db, userId),

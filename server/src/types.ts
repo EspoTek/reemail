@@ -97,9 +97,17 @@ export interface WaitView {
   acked: boolean;
 }
 
+/** The reemail login. twoStep: null when signing in asks only for the password; otherwise it also asks for a code. */
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  twoStep: { recoveryCodesLeft: number } | null;
+}
+
 /** GET /api/state: everything the web app needs to start. Threads: status inbox or bucket, plus any thread a wait points at. */
 export interface StateSnapshot {
-  user: { id: string; email: string; name: string };
+  user: User;
   accounts: AccountView[];
   buckets: BucketView[];
   threads: ThreadView[];

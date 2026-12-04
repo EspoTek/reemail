@@ -131,7 +131,11 @@ export const StatusSchema = z.object({
   }),
 });
 
-export const UserSchema = z.object({ id: z.string(), email: z.string(), name: z.string() });
+export const UserSchema = z.object({
+  id: z.string(), email: z.string(), name: z.string(),
+  twoStep: z.object({ recoveryCodesLeft: z.number().int().describe('Recovery codes not used yet.') }).nullable()
+    .describe('null when signing in asks only for the password; otherwise it also asks for a code from an authenticator app.'),
+});
 
 export const TokenResponse = z.object({
   access_token: z.string(),
