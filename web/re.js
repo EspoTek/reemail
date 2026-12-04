@@ -740,10 +740,15 @@
     });
   };
 
-  /** Untriaged threads in scope. order: 'newest' (default) | 'oldest'. */
+  /**
+   * Untriaged threads in scope. order: 'newest' (default) | 'oldest'. In Everything they come one mail account at a
+   * time, in the accounts' order, so one account's new mail is cleared before the next account's.
+   */
   RE.untriaged = function (order) {
-    var list = S.threads.filter(function (t) { return isNew(t) && inScope(t); }).sort(byNewest);
-    return order === 'oldest' ? list.reverse() : list;
+    var within = order === 'oldest' ? function (a, b) { return a.date - b.date; } : byNewest;
+    return S.threads.filter(function (t) { return isNew(t) && inScope(t); }).sort(function (a, b) {
+      return acctOrder(a.accountId) - acctOrder(b.accountId) || within(a, b);
+    });
   };
 
   function acctOrder(accountId) {
