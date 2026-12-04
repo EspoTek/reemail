@@ -17,6 +17,8 @@ const pagesDir = join(here, 'pages');
 const pagesUrl = pathToFileURL(`${pagesDir}/`).href;
 // The strip's height: one line of the legend's type, with the legend's padding.
 const BAR_HEIGHT = 40;
+// Chromium's built-in PDF viewer (the same component extension id in Chrome and Electron).
+const PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
 
 // Windows shows notifications only from an app with a user model id. The installer gives the
 // app's shortcut this same id (electron-builder uses appId).
@@ -177,8 +179,9 @@ function start() {
   function guard(details) {
     const { url, isMainFrame } = details;
     if (isServer(url) || isOwnPage(url)) return;
-    // Frames inside the server's pages (mail is shown in one) also hold about: and data: documents.
-    if (!isMainFrame && /^(about|data):/.test(url)) return;
+    // Frames inside the server's pages (mail is shown in one) also hold about: and data: documents, and a PDF
+    // attachment is shown by Chromium's built-in PDF viewer, which runs in a frame of its own.
+    if (!isMainFrame && (/^(about|data):/.test(url) || url.startsWith(PDF_VIEWER))) return;
     details.preventDefault();
     openOutside(url);
   }

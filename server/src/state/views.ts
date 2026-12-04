@@ -1,8 +1,28 @@
 // Rows to API shapes, and the events that carry them to clients.
 import type { DB } from '../db.ts';
-import type { AccountView, BucketView, MessageView, ServerEvent, ThreadView, TodoView, WaitView } from '../types.ts';
+import type { AccountView, AttachmentView, BucketView, MessageView, ServerEvent, ThreadView, TodoView, WaitView } from '../types.ts';
+import type { AttachmentInfo } from '../mail/parse.ts';
 import { notFound } from '../http/errors.ts';
 import { labelOrNull } from './history.ts';
+
+/**
+ * The attachment types a browser shows by itself, served as exactly this type (GET /api/messages/:id/attachments/:n).
+ * Images and text are sandboxed; a PDF is not, because Chrome's PDF viewer refuses a sandboxed document. Everything
+ * else downloads.
+ */
+export const OPENS_IN_BROWSER = new Map<string, { type: string; sandbox: boolean }>([
+  ['application/pdf', { type: 'application/pdf', sandbox: false }],
+  ['image/png', { type: 'image/png', sandbox: true }],
+  ['image/jpeg', { type: 'image/jpeg', sandbox: true }],
+  ['image/gif', { type: 'image/gif', sandbox: true }],
+  ['image/webp', { type: 'image/webp', sandbox: true }],
+  ['text/plain', { type: 'text/plain; charset=utf-8', sandbox: true }],
+]);
+
+/** An email's attachments as the API shows them, saying which ones open in the browser. */
+export function attachmentViews(list: AttachmentInfo[]): AttachmentView[] {
+  return list.map(a => ({ filename: a.filename, contentType: a.contentType, size: a.size, opens: OPENS_IN_BROWSER.has(a.contentType.toLowerCase()) }));
+}
 
 export interface ThreadRow {
   id: string;
@@ -114,7 +134,7 @@ function messageView(m: MessageRow): MessageView {
     mine: m.mine === 1,
     body: m.body_text,
     snippet: m.snippet,
-    attachments: JSON.parse(m.attachments_json),
+    attachments: attachmentViews(JSON.parse(m.attachments_json) as AttachmentInfo[]),
     problem: m.problem,
     hasHtml: m.has_html === 1,
   };

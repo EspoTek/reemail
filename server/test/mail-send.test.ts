@@ -172,7 +172,7 @@ test('attachments: uploads go out with the email, are listed on it, and are dele
   const view = await engine.sendReply('u1', 't1', draft('Both attached.', { attachments: ['up2', 'up1'] }));
   const mail = await simpleParser(received[0]!.raw);
   assert.deepEqual(mail.attachments.map(a => [a.filename, a.contentType, a.content.toString()]), [['notes.txt', 'text/plain', 'notes'], ['quote.pdf', 'application/pdf', pdf.toString()]]);
-  assert.deepEqual(view.attachments, [{ filename: 'notes.txt', contentType: 'text/plain', size: 5 }, { filename: 'quote.pdf', contentType: 'application/pdf', size: pdf.length }]);
+  assert.deepEqual(view.attachments, [{ filename: 'notes.txt', contentType: 'text/plain', size: 5, opens: true }, { filename: 'quote.pdf', contentType: 'application/pdf', size: pdf.length, opens: true }]);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM uploads').get() as { n: number }).n, 0);
 });
 

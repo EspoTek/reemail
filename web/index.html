@@ -1000,7 +1000,8 @@
           index: idx,
           filename: att.filename || 'attachment',
           contentType: att.contentType || '',
-          size: att.size || 0
+          size: att.size || 0,
+          opens: att.opens
         });
       });
     });
@@ -1127,13 +1128,16 @@
     if (cc.length) rows.push(['cc', esc(cc.join(', '))]);
     rows.push(['sent', esc(fmt.full(ld.date))]);
     if (atts.length) {
+      // A file the browser shows opens in a new tab (a window of the desktop app); any other file is saved, and so is
+      // every file by "download". A download never opens a tab: the desktop app would leave that window empty.
       rows.push(['attached', '<div class="atts">' + atts.map(function (f, i) {
         var k = i < 9 ? '<span class="ak">' + (i + 1) + '</span>' : '';
         var sz = fmtSize(f.size);
         return '<div class="att">' + k +
-          '<a class="an" data-att="' + i + '" href="' + attUrl(f.messageId, f.index, false) + '" target="_blank" rel="noopener noreferrer">' + esc(f.filename) + '</a>' +
+          '<a class="an" data-att="' + i + '" href="' + attUrl(f.messageId, f.index, false) + '"' +
+            (f.opens ? ' target="_blank" rel="noopener noreferrer"' : ' download') + '>' + esc(f.filename) + '</a>' +
           (sz ? '<span class="asz">' + esc(sz) + '</span>' : '') +
-          '<a class="ad" href="' + attUrl(f.messageId, f.index, true) + '" target="_blank" rel="noopener noreferrer">download</a></div>';
+          '<a class="ad" href="' + attUrl(f.messageId, f.index, true) + '" download>download</a></div>';
       }).join('') + '</div>']);
     }
     if (t.status !== 'spam' && ld.hasHtml) {

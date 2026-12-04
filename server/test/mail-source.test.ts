@@ -186,6 +186,9 @@ test('the attachment and "view as sent" routes: types, headers, inline images, a
   // The stored message lists the four attachments in this order (the inline logo is not one of them).
   const view = (await get(`/api/threads/${(app.db.prepare('SELECT thread_id FROM messages WHERE id = ?').get(rich) as { thread_id: string }).thread_id}`)).json();
   assert.deepEqual(view.messages[0].attachments.map((a: { filename: string }) => a.filename), ['Rechnung März.pdf', 'notes.txt', 'photos.zip', 'shelf.jpg']);
+  // The app links each one by whether its route below shows it in the browser or downloads it.
+  assert.deepEqual(view.messages[0].attachments.map((a: { opens: boolean }) => a.opens), [true, true, false, true]);
+  assert.deepEqual(view.attachments.map((a: { opens: boolean }) => a.opens), [true, true, false, true]);
   assert.equal(view.messages[0].hasHtml, true);
 
   const pdf = await get(`/api/messages/${rich}/attachments/0`);

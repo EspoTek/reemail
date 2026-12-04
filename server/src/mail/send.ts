@@ -14,6 +14,7 @@ import { insertMessage, ownAddresses, refreshSummary, sentToSelf } from './inges
 import { capText, makeSnippet, parseFull } from './parse.ts';
 import type { AttachmentInfo, ParsedMessage } from './parse.ts';
 import { hasForwardPrefix, replySubject } from './subject.ts';
+import { attachmentViews } from '../state/views.ts';
 
 const SMTP_TIMEOUT_MS = 20_000;
 /** The most attachments one email may carry, in bytes before encoding (about 25 MB once encoded, a common server limit). */
@@ -220,7 +221,7 @@ async function sendAndStore(ctx: SendContext, o: Outgoing, threadId: string | nu
     threadId: thread,
     accountId: o.account.id,
     copyDueAt,
-    view: { id, from: parsed.from, to: o.to, cc: o.cc, date: now, mine: true, body, snippet: parsed.snippet, attachments, problem: null, hasHtml: false },
+    view: { id, from: parsed.from, to: o.to, cc: o.cc, date: now, mine: true, body, snippet: parsed.snippet, attachments: attachmentViews(attachments), problem: null, hasHtml: false },
   };
 }
 

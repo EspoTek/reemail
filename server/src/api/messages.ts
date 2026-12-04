@@ -7,24 +7,12 @@ import { authOf } from '../auth/guard.ts';
 import { HttpError } from '../http/errors.ts';
 import { parseFull } from '../mail/parse.ts';
 import type { FullAttachment } from '../mail/parse.ts';
+import { OPENS_IN_BROWSER } from '../state/views.ts';
 import { ErrorSchema, jsonSchema } from './schemas.ts';
 
 const MessageParam = z.strictObject({ id: z.string().min(1).max(128) });
 const AttachmentParams = MessageParam.extend({ n: z.string().regex(/^\d{1,4}$/).describe('The attachment\'s index in the message\'s `attachments`.') });
 const AttachmentQuery = z.strictObject({ download: z.literal('1').optional().describe('Always download, even a file the browser could show.') });
-
-/**
- * The attachment types a browser shows by itself, served as exactly this type. Images and text are sandboxed; a PDF is
- * not, because Chrome's PDF viewer refuses a sandboxed document. Everything else downloads.
- */
-const INLINE = new Map<string, { type: string; sandbox: boolean }>([
-  ['application/pdf', { type: 'application/pdf', sandbox: false }],
-  ['image/png', { type: 'image/png', sandbox: true }],
-  ['image/jpeg', { type: 'image/jpeg', sandbox: true }],
-  ['image/gif', { type: 'image/gif', sandbox: true }],
-  ['image/webp', { type: 'image/webp', sandbox: true }],
-  ['text/plain', { type: 'text/plain; charset=utf-8', sandbox: true }],
-]);
 
 /** The email's own HTML may show images and styles from anywhere (the owner asked for images), but never run anything. */
 export const AS_SENT_CSP = "sandbox allow-popups allow-popups-to-escape-sandbox; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'";
@@ -50,7 +38,7 @@ export function messageRoutes(app: FastifyInstance, ctx: Ctx): void {
     // Attachment n is the nth one listed (inline images the HTML shows are not listed).
     const attachment = full.attachments.filter(a => !a.related)[Number(n)];
     if (attachment === undefined) throw new HttpError(404, `This email has no attachment number ${n}.`);
-    const inline = download === undefined ? INLINE.get(attachment.contentType.toLowerCase()) : undefined;
+    const inline = download === undefined ? OPENS_IN_BROWSER.get(attachment.contentType.toLowerCase()) : undefined;
     reply.header('x-content-type-options', 'nosniff');
     if (inline === undefined) {
       reply.header('content-type', 'application/octet-stream');

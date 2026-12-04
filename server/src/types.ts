@@ -37,7 +37,7 @@ export interface MessageView {
   body: string;
   snippet: string;
   /** attachments[n] is served at GET /api/messages/:id/attachments/:n. */
-  attachments: { filename: string; contentType: string; size: number }[];
+  attachments: AttachmentView[];
   /** A sentence when reemail could not read this email fully (no sender address, or stored as it arrived); null for normal mail. */
   problem: string | null;
   /** The email has an HTML version: GET /api/messages/:id/html shows it as sent. */
@@ -56,8 +56,16 @@ export interface ThreadView {
   due: string | null;
   kickedAt: number | null;
   unread: boolean;
-  attachments: { filename: string; contentType: string; size: number }[];
+  attachments: AttachmentView[];
   messages: MessageView[];
+}
+
+export interface AttachmentView {
+  filename: string;
+  contentType: string;
+  size: number;
+  /** Its link shows it in the browser (a PDF, a PNG, JPEG, GIF or WebP image, plain text); otherwise the file downloads. */
+  opens: boolean;
 }
 
 /**
