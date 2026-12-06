@@ -81,8 +81,13 @@ export async function orRefusal<T>(client: ImapFlow, call: () => Promise<T | fal
 /**
  * An IMAP client. `tls` is extra TLS options, empty in production; tests use it to trust a local test
  * server. 'starttls' must upgrade: a server that does not offer STARTTLS is refused rather than used in clear text.
+ *
+ * `silenceMs` is how long the server may say nothing while a command waits for its answer before the connection is
+ * taken as dead and fails. A connection dropped somewhere on the way says nothing at all, so this is how such a
+ * connection is noticed; ImapFlow's own 5 minutes kept a request waiting behind one until Cloudflare gave up on it
+ * (seen 2026-12-07). IDLE is renewed at half of it, so a connection that died while idling is noticed too.
  */
-export function imapClient(s: ServerSettings, tls: ConnectionOptions, timeoutMs: number): ImapFlow {
+export function imapClient(s: ServerSettings, tls: ConnectionOptions, timeoutMs: number, silenceMs: number): ImapFlow {
   const log = new RefusalLog();
   const client = new ImapFlow({
     host: s.host,
@@ -95,9 +100,10 @@ export function imapClient(s: ServerSettings, tls: ConnectionOptions, timeoutMs:
     clientInfo: { name: 'reemail' },
     connectionTimeout: timeoutMs,
     greetingTimeout: timeoutMs,
-    // IDLE starts soon after the last command and is renewed well inside the 5 minute socket timeout.
+    socketTimeout: silenceMs,
+    // IDLE starts soon after the last command and is renewed well inside the socket timeout.
     autoIdleDelay: 2_000,
-    maxIdleTime: 4 * 60_000,
+    maxIdleTime: silenceMs / 2,
   });
   refusalLogs.set(client, log);
   return client;

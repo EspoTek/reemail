@@ -103,7 +103,7 @@ function setup(smtpPassword = TEST_PASSWORD): { db: DB; engine: MailEngine; call
   };
   const config: Config = { dataDir: '/nonexistent', secretKey: KEY, host: '127.0.0.1', port: 0, publicUrl: 'http://127.0.0.1' };
   // The local test server uses smtp-server's built-in self-signed certificate.
-  const engine = createMailEngineWith({ db, config, events }, { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000, log: () => {} });
+  const engine = createMailEngineWith({ db, config, events }, { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000, imapSilenceMs: 60_000, log: () => {} });
   // Replies and forwards fetch the original from the mail server; here it is m1's source, whichever is asked for.
   const fetched: string[] = [];
   const ctx: SendContext = {

@@ -25,7 +25,7 @@ before(async () => {
 after(async () => imap.close());
 
 /** An account on the fake server for user `userId` in `db`, and a mail engine for it (stopped when the test ends). */
-function engineFor(t: TestContext, db: DB, userId: string, key: Buffer, password = PASSWORD): { engine: MailEngine; log: string[] } {
+function engineFor(t: TestContext, db: DB, userId: string, key: Buffer, password = PASSWORD, imapSilenceMs = 60_000): { engine: MailEngine; log: string[] } {
   db.prepare(`INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc,
                 smtp_host, smtp_port, smtp_tls, smtp_username, smtp_password_enc, created_at, sync_state)
               VALUES ('a1', ?, 'sam@example.com', 'Sam Ortega', 0, '127.0.0.1', ?, 'tls', 'sam', ?, '127.0.0.1', 1, 'tls', 'sam', ?, 0, 'new')`)
@@ -33,15 +33,15 @@ function engineFor(t: TestContext, db: DB, userId: string, key: Buffer, password
   const log: string[] = [];
   const config: Config = { dataDir: '/nonexistent', secretKey: key, host: '127.0.0.1', port: 0, publicUrl: 'http://127.0.0.1' };
   const engine = createMailEngineWith({ db, config, events: { threadsChanged() {}, arrival() {}, accountChanged() {} } },
-    { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000, log: line => { log.push(line); } });
+    { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000, imapSilenceMs, log: line => { log.push(line); } });
   t.after(() => engine.stop());
   return { engine, log };
 }
 
-function world(t: TestContext, password = PASSWORD) {
+function world(t: TestContext, password = PASSWORD, imapSilenceMs = 60_000) {
   const db = openMemoryDb();
   db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.com', 'Sam', 'x', 0)").run();
-  return { db, ...engineFor(t, db, 'u1', randomBytes(32), password) };
+  return { db, ...engineFor(t, db, 'u1', randomBytes(32), password, imapSilenceMs) };
 }
 
 const rowOf = (db: DB, messageId: string) => {
@@ -116,6 +116,28 @@ test('fetchSource: an account that is not connected answers 503 with a sentence'
   await waitFor('the error state', () => syncState(db) === 'error');
   await assert.rejects(engine.fetchSource('u1', 'm1'), (err: Error) =>
     status(err) === 503 && err.message === "sam@example.com isn't connected right now, so this email can't be fetched from the mail server.");
+});
+
+test('fetchSource: when the mail server stops answering, the email is read over the next connection', async (t) => {
+  fresh();
+  const raw = eml({ id: 'quiet-1@example.org', from: 'Robin Vale <robin@example.org>', subject: 'Shelf order', date: new Date(), body: 'Twelve shelves.' });
+  imap.add('INBOX', raw);
+  // A second of silence stands for the minute production allows.
+  const { db, engine, log } = world(t, PASSWORD, 1_000);
+  await engine.start();
+  await waitFor('the first sync', () => syncState(db) === 'ok');
+  const id = rowOf(db, 'quiet-1@example.org').id;
+
+  // The connection idling on INBOX goes quiet and stays open, as one dropped somewhere on the way does.
+  imap.stallAll();
+  const asked = Date.now();
+  const source = await engine.fetchSource('u1', id);
+  assert.ok(source.equals(Buffer.from(raw.replace(/\r?\n/g, '\r\n'))));
+  // Given up on after the silence, then read over a new connection after the one-second backoff.
+  assert.ok(Date.now() - asked < 6_000, `took ${Date.now() - asked} ms`);
+  assert.ok(log.some(l => l.startsWith('sam@example.com: disconnected (')), log.join('\n'));
+  assert.equal(imap.conns.size, 1, 'the silent connection is closed');
+  for (const w of WRITES) assert.ok(!imap.commands.includes(w), `sent ${w}`);
 });
 
 // ───────────── the routes ─────────────

@@ -65,7 +65,7 @@ export async function world(t: TestContext, opts: WorldOptions = {}): Promise<Wo
   const make = () => createMailEngineWith({
     db, config,
     events: { threadsChanged: () => {}, arrival: (_u, waitId) => { arrivals.push(waitId); }, accountChanged: () => {} },
-  }, { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 60_000, log: line => { log.push(line); } });
+  }, { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 60_000, imapSilenceMs: 60_000, log: line => { log.push(line); } });
   const hub = createHub();
   const w: World = {
     imap, db, log, arrivals, engine: make(),

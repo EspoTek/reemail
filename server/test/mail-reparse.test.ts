@@ -39,7 +39,7 @@ function engineOn(t: TestContext, db: DB) {
   const changed: string[][] = [];
   const config: Config = { dataDir: '/nonexistent', secretKey: KEY, host: '127.0.0.1', port: 0, publicUrl: 'http://127.0.0.1' };
   const engine = createMailEngineWith({ db, config, events: { threadsChanged: (_u, ids) => { changed.push(ids); }, arrival() {}, accountChanged() {} } },
-    { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000, log: line => { log.push(line); } });
+    { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000, imapSilenceMs: 60_000, log: line => { log.push(line); } });
   t.after(() => engine.stop());
   return { engine, log, changed };
 }

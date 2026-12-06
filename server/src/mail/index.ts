@@ -17,17 +17,25 @@ export interface EngineOptions {
   tls: ConnectionOptions;
   /** How long after sending a reply to look for it in Sent before filing a copy. */
   sentCopyDelayMs: number;
+  /** How long an account's mail server may say nothing while a command waits before its connection is given up on (imapClient). */
+  imapSilenceMs: number;
   log(line: string): void;
 }
 
+/**
+ * A minute: a server that says nothing for that long while a command waits is gone, and a request waiting behind it
+ * is still answered over a new connection well inside Cloudflare's 125 seconds.
+ */
+const IMAP_SILENCE_MS = 60_000;
+
 export function createMailEngine(deps: MailEngineDeps): MailEngine {
-  return createMailEngineWith(deps, { tls: {}, sentCopyDelayMs: 10_000, log: line => console.log(`[mail] ${line}`) });
+  return createMailEngineWith(deps, { tls: {}, sentCopyDelayMs: 10_000, imapSilenceMs: IMAP_SILENCE_MS, log: line => console.log(`[mail] ${line}`) });
 }
 
 export function createMailEngineWith(deps: MailEngineDeps, options: EngineOptions): MailEngine {
   const { db, config, events } = deps;
   const runners = new Map<string, AccountRunner>();
-  const runnerCtx = { db, secretKey: config.secretKey, tls: options.tls, events, log: options.log };
+  const runnerCtx = { db, secretKey: config.secretKey, tls: options.tls, imapSilenceMs: options.imapSilenceMs, events, log: options.log };
 
   function run(accountId: string): void {
     if (runners.has(accountId)) throw new Error(`reemail: account ${accountId} is already syncing`);
@@ -116,7 +124,7 @@ export function createMailEngineWith(deps: MailEngineDeps, options: EngineOption
 }
 
 async function testImap(s: AccountSettings['imap'], tls: ConnectionOptions): Promise<ConnectionTest['imap']> {
-  const client = imapClient(s, tls, TEST_TIMEOUT_MS);
+  const client = imapClient(s, tls, TEST_TIMEOUT_MS, TEST_TIMEOUT_MS);
   let late: Error | null = null;
   client.on('error', (err: Error) => { late = err; });
   try {

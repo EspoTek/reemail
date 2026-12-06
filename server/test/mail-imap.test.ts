@@ -73,7 +73,7 @@ function setup(imapPassword = PASSWORD): { db: DB; engine: MailEngine; rec: Reco
       arrival: (_u, waitId, threadId) => { rec.arrivals.push([waitId, threadId]); },
       accountChanged: () => { rec.accounts++; },
     },
-  }, { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 200, log: line => { rec.log.push(line); } });
+  }, { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 200, imapSilenceMs: 60_000, log: line => { rec.log.push(line); } });
   return { db, engine, rec };
 }
 

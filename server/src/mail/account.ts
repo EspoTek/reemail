@@ -24,11 +24,15 @@ const BACKOFF_MIN_MS = 1_000;
 const BACKOFF_MAX_MS = 5 * 60_000;
 const CONNECT_TIMEOUT_MS = 30_000;
 const STABLE_MS = 60_000;
+/** How long a read whose connection died under it waits for the next connection (after a drop it reconnects in a second). */
+const RECONNECT_WAIT_MS = 30_000;
 
 export interface RunnerContext {
   db: DB;
   secretKey: Buffer;
   tls: ConnectionOptions;
+  /** See imapClient. */
+  imapSilenceMs: number;
   events: MailEngineEvents;
   log(line: string): void;
 }
@@ -51,6 +55,8 @@ export class AccountRunner {
   private changeTimer: NodeJS.Timeout | null = null;
   private changeDelay = BACKOFF_MIN_MS;
   private readonly progress = new Map<string, PassProgress>();
+  /** Reads waiting for the next connection: each is given its client once connected, or null when the runner stops. */
+  private readonly connectWaiters = new Set<(client: ImapFlow | null) => void>();
 
   constructor(ctx: RunnerContext, accountId: string) {
     this.ctx = ctx;
@@ -69,6 +75,7 @@ export class AccountRunner {
     this.client?.close();
     this.wakeWorker?.();
     this.wakeBackoff?.();
+    this.connected(null);
     await this.loop;
   }
 
@@ -89,17 +96,47 @@ export class AccountRunner {
 
   /**
    * A stored message's source, read over this account's live connection (read-only): 'gone' when it is no longer on
-   * the server where it was stored, 'offline' when the account is not connected right now.
+   * the server where it was stored, 'offline' when the account is not connected right now. When the connection dies
+   * under the read (the server stopped answering, see imapClient), it is read once more over the next connection.
    */
   async fetchSource(at: StoredLocation): Promise<Buffer | 'gone' | 'offline'> {
     const client = this.client;
     if (client === null || !client.usable) return 'offline';
     try {
-      return await readSource(client, at);
+      try {
+        return await readSource(client, at);
+      } catch (err) {
+        if (client.usable) throw err;
+        const next = await this.nextClient();
+        if (next === null) return 'offline';
+        return await readSource(next, at);
+      }
     } finally {
       // Reading may have left the connection on another folder: back to INBOX, to idle there.
       this.request('inbox');
     }
+  }
+
+  /**
+   * The next connection, once it is connected; null when there is none within RECONNECT_WAIT_MS or the runner stops.
+   * Asked for as soon as the connection before it closed, which is at least the backoff's second before it connects.
+   */
+  private async nextClient(): Promise<ImapFlow | null> {
+    if (this.stopped) return null;
+    return new Promise(resolve => {
+      const done = (client: ImapFlow | null) => {
+        clearTimeout(timer);
+        this.connectWaiters.delete(done);
+        resolve(client);
+      };
+      const timer = setTimeout(() => done(null), RECONNECT_WAIT_MS);
+      this.connectWaiters.add(done);
+    });
+  }
+
+  /** A connection is up (or, with null, the runner stopped): hands it to the reads waiting for one. */
+  private connected(client: ImapFlow | null): void {
+    for (const done of [...this.connectWaiters]) done(client);
   }
 
   /** The owner switched a folder on or off: read the switched-on folders now. */
@@ -147,7 +184,7 @@ export class AccountRunner {
   private async session(): Promise<boolean> {
     const account = loadAccount(this.ctx.db, this.accountId);
     const imap = accountServers(account, this.ctx.secretKey).imap;
-    const client = imapClient(imap, this.ctx.tls, CONNECT_TIMEOUT_MS);
+    const client = imapClient(imap, this.ctx.tls, CONNECT_TIMEOUT_MS, this.ctx.imapSilenceMs);
     this.client = client;
     let reachedOk = false;
     // Resolves with the error that ended the connection. The 'error' event must always have a listener.
@@ -162,6 +199,7 @@ export class AccountRunner {
     const folderTimer = setInterval(() => this.request('folders'), FOLDER_CHECK_MS);
     try {
       await client.connect();
+      this.connected(client);
       // Only once connected, so an account that cannot connect stays on its error instead of flickering.
       if (account.last_sync_at === null) this.setState(account, 'syncing', null);
       const folders = await client.list();

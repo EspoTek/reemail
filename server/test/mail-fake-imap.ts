@@ -10,7 +10,7 @@ export const PASSWORD = 'local-test-password';
 
 export interface FakeMessage { uid: number; flags: Set<string>; internalDate: Date; raw: Buffer }
 export interface FakeBox { name: string; uidvalidity: number; uidnext: number; messages: FakeMessage[]; attrs: string }
-interface Conn { socket: tls.TLSSocket; selected: string | null; readOnly: boolean }
+interface Conn { socket: tls.TLSSocket; selected: string | null; readOnly: boolean; stalled: boolean }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -109,11 +109,16 @@ export class FakeImap {
     for (const c of this.conns) c.socket.destroy();
   }
 
+  /** Every open connection stops answering and stays open, as one dropped somewhere on the way does. New ones answer. */
+  stallAll(): void {
+    for (const c of this.conns) c.stalled = true;
+  }
+
   private insert(boxName: string, m: { flags: Set<string>; internalDate: Date; raw: Buffer }): FakeMessage {
     const box = this.boxes.get(boxName)!;
     const msg = { uid: box.uidnext++, flags: new Set(m.flags), internalDate: m.internalDate, raw: m.raw };
     box.messages.push(msg);
-    for (const c of this.conns) if (c.selected === boxName) c.socket.write(`* ${box.messages.length} EXISTS\r\n`);
+    for (const c of this.conns) if (c.selected === boxName && !c.stalled) c.socket.write(`* ${box.messages.length} EXISTS\r\n`);
     return msg;
   }
 
@@ -122,12 +127,12 @@ export class FakeImap {
     const at = box.messages.findIndex(m => m.uid === uid);
     if (at < 0) throw new Error(`fake IMAP: no UID ${uid} in ${boxName}`);
     const [msg] = box.messages.splice(at, 1);
-    for (const c of this.conns) if (c.selected === boxName) c.socket.write(`* ${at + 1} EXPUNGE\r\n`);
+    for (const c of this.conns) if (c.selected === boxName && !c.stalled) c.socket.write(`* ${at + 1} EXPUNGE\r\n`);
     return msg!;
   }
 
   private handle(socket: tls.TLSSocket): void {
-    const conn: Conn = { socket, selected: null, readOnly: true };
+    const conn: Conn = { socket, selected: null, readOnly: true, stalled: false };
     this.conns.add(conn);
     socket.on('close', () => this.conns.delete(conn));
     socket.on('error', () => this.conns.delete(conn));
@@ -138,6 +143,7 @@ export class FakeImap {
     const caps = () => this.caps.join(' ');
     write(`* OK [CAPABILITY ${caps()}] fake ready\r\n`);
     socket.on('data', (chunk: Buffer) => {
+      if (conn.stalled) return;
       buf = Buffer.concat([buf, chunk]);
       for (;;) {
         if (append) {
