@@ -29,6 +29,13 @@ export const DraftFields = {
   attachments: z.array(Id).max(50).describe('Upload ids from POST /api/uploads.'),
 };
 
+/** A reply or a forward also says the writer's time zone, which the quoted email's date is written in. */
+export const QuotingDraftFields = {
+  ...DraftFields,
+  timeZone: z.string().min(1).max(64)
+    .describe('The writer\'s IANA time zone, e.g. Europe/Paris: the quoted email\'s date is written in it. 400 when it is not one.'),
+};
+
 const Server = z.strictObject({
   host: z.string().min(1).max(255).describe('Server host name, e.g. imap.example.com.'),
   port: z.number().int().min(1).max(65535),

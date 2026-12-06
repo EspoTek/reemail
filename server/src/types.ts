@@ -172,6 +172,12 @@ export interface Draft {
   attachments: string[];
 }
 
+/** A reply or a forward, which quotes another email: the quoted email's date is written in the writer's time zone. */
+export interface QuotingDraft extends Draft {
+  /** An IANA time zone, e.g. Europe/Paris. */
+  timeZone: string;
+}
+
 export interface MailEngineEvents {
   /** Threads were created or changed by incoming or sent mail. */
   threadsChanged(userId: string, threadIds: string[]): void;
@@ -191,10 +197,13 @@ export interface MailEngine {
   accountRemoved(accountId: string): Promise<void>;
   /** Log in to IMAP and SMTP with these settings without saving anything. */
   testConnection(settings: AccountSettings): Promise<ConnectionTest>;
-  /** Send a reply in a thread from its account, store it in the thread, and make sure a copy is in the Sent folder. */
-  sendReply(userId: string, threadId: string, draft: Draft): Promise<MessageView>;
+  /**
+   * Send a reply in a thread from its account, quoting the email it answers (fetched from the mail server: HTTP
+   * error 503 when the account is not connected), store it in the thread, and make sure a copy is in the Sent folder.
+   */
+  sendReply(userId: string, threadId: string, draft: QuotingDraft): Promise<MessageView>;
   /** Forward the thread's latest email from someone else (or your own, when there is none), with its attachments, below the draft's text; stored in the same thread. */
-  forward(userId: string, threadId: string, draft: Draft): Promise<MessageView>;
+  forward(userId: string, threadId: string, draft: QuotingDraft): Promise<MessageView>;
   /** Send a new email from an account. It starts a thread of its own. */
   compose(userId: string, accountId: string, subject: string, draft: Draft): Promise<{ threadId: string; message: MessageView }>;
   /**

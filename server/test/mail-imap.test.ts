@@ -123,7 +123,7 @@ test('first sync, live mail, a wait arriving, replies filed in Sent, reconnectin
   assert.deepEqual(rec.arrivals, [['w1', threadOf(db, 'm4@example.biz')]]);
 
   // A reply: the server does not file it, so reemail appends the exact message to Sent, then sees it there.
-  const view = await engine.sendReply('u1', threadOf(db, 'm4@example.biz')!, { text: 'Signed and attached.', to: [{ name: 'Kim Lee', email: 'kim@example.biz' }], cc: [], attachments: [] });
+  const view = await engine.sendReply('u1', threadOf(db, 'm4@example.biz')!, { text: 'Signed and attached.', to: [{ name: 'Kim Lee', email: 'kim@example.biz' }], cc: [], attachments: [], timeZone: 'Europe/Paris' });
   const sentId = (db.prepare('SELECT message_id FROM messages WHERE id = ?').get(view.id) as { message_id: string }).message_id;
   await waitFor('the reply in Sent', () => (db.prepare('SELECT uid FROM messages WHERE id = ?').get(view.id) as { uid: number }).uid > 0);
   assert.equal(imap.appended.length, 1);
@@ -135,7 +135,7 @@ test('first sync, live mail, a wait arriving, replies filed in Sent, reconnectin
 
   // A reply the server files by itself is found there and not appended a second time.
   serverFilesSent = true;
-  const view2 = await engine.sendReply('u1', threadOf(db, 'm2@example.net')!, { text: 'Yes, 1pm.', to: [{ name: 'Jo Park', email: 'jo@example.net' }], cc: [], attachments: [] });
+  const view2 = await engine.sendReply('u1', threadOf(db, 'm2@example.net')!, { text: 'Yes, 1pm.', to: [{ name: 'Jo Park', email: 'jo@example.net' }], cc: [], attachments: [], timeZone: 'Europe/Paris' });
   await waitFor('the second reply seen in Sent', () => (db.prepare('SELECT uid FROM messages WHERE id = ?').get(view2.id) as { uid: number }).uid > 0);
   assert.equal(imap.appended.length, 1);
   assert.equal(count(db, 'SELECT COUNT(*) AS n FROM sent_copies'), 0);

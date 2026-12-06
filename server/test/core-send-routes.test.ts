@@ -70,8 +70,13 @@ test('recipients route, and the draft shape the send routes take', async () => {
   assert.deepEqual(res.json().reply, { to: [{ name: 'Jules Vendor', email: 'jules@vendor.test' }], cc: [] });
   // The old reply body ({ text } alone) and unknown fields are refused before reaching the engine.
   assert.equal((await call(t, cookie, 'POST', `/api/threads/${threadId}/reply`, { text: 'hi' })).statusCode, 400);
-  const bad = await call(t, cookie, 'POST', `/api/threads/${threadId}/reply`, { text: 'hi', to: [{ name: '', email: 'not an address' }], cc: [], attachments: [] });
+  const bad = await call(t, cookie, 'POST', `/api/threads/${threadId}/reply`, { text: 'hi', to: [{ name: '', email: 'not an address' }], cc: [], attachments: [], timeZone: 'Europe/Paris' });
   assert.equal(bad.statusCode, 400);
+  // A reply or forward says the writer's time zone (the quoted email's date is written in it).
+  const valid = { text: 'hi', to: [{ name: '', email: 'jules@vendor.test' }], cc: [], attachments: [] };
+  assert.equal((await call(t, cookie, 'POST', `/api/threads/${threadId}/reply`, valid)).statusCode, 400);
+  assert.equal((await call(t, cookie, 'POST', `/api/threads/${threadId}/forward`, valid)).statusCode, 400);
+  assert.equal((await call(t, cookie, 'POST', '/api/compose', { accountId, subject: 'x', ...valid, timeZone: 'Europe/Paris' })).statusCode, 400, 'a new email quotes nothing');
   const composeBad = await call(t, cookie, 'POST', '/api/compose', { accountId, subject: 'x', text: 'hi', to: [], cc: [], attachments: [], extra: 1 });
   assert.equal(composeBad.statusCode, 400);
 });

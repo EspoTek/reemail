@@ -3,14 +3,14 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Ctx } from '../context.ts';
-import type { Draft, Person } from '../types.ts';
+import type { Draft, Person, QuotingDraft } from '../types.ts';
 import { authOf } from '../auth/guard.ts';
 import { newId } from '../crypto.ts';
 import { HttpError } from '../http/errors.ts';
 import { ATTACHMENTS_MAX_BYTES, recipients } from '../mail/send.ts';
-import { DraftFields, ErrorSchema, IdParam, jsonSchema } from './schemas.ts';
+import { DraftFields, ErrorSchema, IdParam, QuotingDraftFields, jsonSchema } from './schemas.ts';
 
-const ReplyBody = z.strictObject(DraftFields);
+const ReplyBody = z.strictObject(QuotingDraftFields);
 const ComposeBody = z.strictObject({
   accountId: z.string().min(1).max(128).describe('The mail account to send from.'),
   subject: z.string().max(998),
@@ -32,6 +32,10 @@ function draftOf(body: { text: string; to: Person[]; cc: Person[]; attachments: 
   return { text: body.text, to: body.to, cc: body.cc, attachments: body.attachments };
 }
 
+function quotingDraftOf(body: z.infer<typeof ReplyBody>): QuotingDraft {
+  return { ...draftOf(body), timeZone: body.timeZone };
+}
+
 export function sendRoutes(app: FastifyInstance, ctx: Ctx): void {
   const error = jsonSchema(ErrorSchema, 'output');
   const params = jsonSchema(IdParam);
@@ -50,13 +54,13 @@ export function sendRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.post('/api/threads/:id/reply', {
     config: { auth: 'full' },
-    schema: { tags: ['mail'], summary: 'Reply in a thread', description: `Answers the thread's latest email from someone else (or your own, when there is none). ${sends} Returns the sent message.`, params, body: jsonSchema(ReplyBody), response: { '4xx': error, '5xx': error } },
-  }, async (request) => ctx.engine.sendReply(authOf(request).userId, (request.params as { id: string }).id, draftOf(request.body as Draft)));
+    schema: { tags: ['mail'], summary: 'Reply in a thread', description: `Answers the thread's latest email from someone else (or your own, when there is none), quoting it below the text as Gmail does. ${sends} 503 when the account is not connected (the quoted email is fetched from the mail server). Returns the sent message.`, params, body: jsonSchema(ReplyBody), response: { '4xx': error, '5xx': error } },
+  }, async (request) => ctx.engine.sendReply(authOf(request).userId, (request.params as { id: string }).id, quotingDraftOf(request.body as z.infer<typeof ReplyBody>)));
 
   app.post('/api/threads/:id/forward', {
     config: { auth: 'full' },
     schema: { tags: ['mail'], summary: 'Forward a thread\'s latest email', description: `The text, then the thread's latest email from someone else (or your own, when there is none) as it was written, with its attachments. ${sends} 503 when the account is not connected (the original is fetched from the mail server). Returns the sent message.`, params, body: jsonSchema(ReplyBody), response: { '4xx': error, '5xx': error } },
-  }, async (request) => ctx.engine.forward(authOf(request).userId, (request.params as { id: string }).id, draftOf(request.body as Draft)));
+  }, async (request) => ctx.engine.forward(authOf(request).userId, (request.params as { id: string }).id, quotingDraftOf(request.body as z.infer<typeof ReplyBody>)));
 
   app.post('/api/compose', {
     config: { auth: 'full' },

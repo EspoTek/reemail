@@ -9,9 +9,10 @@ import { openMemoryDb } from '../src/db.ts';
 import type { DB } from '../src/db.ts';
 import { encryptSecret } from '../src/crypto.ts';
 import type { Config } from '../src/config.ts';
-import type { Draft, MailEngine, MailEngineEvents } from '../src/types.ts';
+import type { MailEngine, MailEngineEvents, QuotingDraft } from '../src/types.ts';
 import MailComposer from 'nodemailer/lib/mail-composer';
-import { forward, plainLinks, recipients } from '../src/mail/send.ts';
+import { forward, recipients, sendReply } from '../src/mail/send.ts';
+import { plainLinks } from '../src/mail/format.ts';
 import { activeThreads } from '../src/state/views.ts';
 import type { SendContext } from '../src/mail/send.ts';
 import { createMailEngineWith } from '../src/mail/index.ts';
@@ -57,7 +58,27 @@ after(async () => {
 
 interface Calls { threads: [string, string[]][] }
 
-function setup(smtpPassword = TEST_PASSWORD): { db: DB; engine: MailEngine; calls: Calls } {
+// Robin's email m1 as the mail server has it: a whole HTML document with a style sheet, a background on its body, an
+// inline logo, a link and a PDF attached.
+const LOGO = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+const ROBIN_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Order</title><style>.note{color:#555}</style></head>' +
+  '<body style="background:#f4f4f4"><p class="note">Thursday?</p><p><img src="cid:logo@example.org" alt="Robin\'s shop"></p>' +
+  '<p><a href="https://shop.example/o/42">Track it</a></p></body></html>';
+// Monday 30 November 2026, 09:41 in Paris.
+const ROBIN_DATE = Date.UTC(2026, 10, 30, 8, 41);
+let robinSource: Buffer;
+before(async () => {
+  robinSource = await new MailComposer({
+    from: { name: 'Robin Vale', address: 'robin@example.org' }, to: { name: 'Sam Ortega', address: 'sam@example.com' }, subject: 'Shelf order',
+    messageId: '<q1@example.org>', date: new Date(ROBIN_DATE), html: ROBIN_HTML,
+    attachments: [
+      { filename: 'logo.png', content: LOGO, contentType: 'image/png', cid: 'logo@example.org' },
+      { filename: 'order.pdf', content: Buffer.from('ORDER'), contentType: 'application/pdf' },
+    ],
+  }).compile().build();
+});
+
+function setup(smtpPassword = TEST_PASSWORD): { db: DB; engine: MailEngine; calls: Calls; ctx: SendContext; fetched: string[] } {
   const db = openMemoryDb();
   db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'sam@example.com', 'Sam', 'x', 0)").run();
   db.prepare(`INSERT INTO mail_accounts (id, user_id, email, name, position, imap_host, imap_port, imap_tls, imap_username, imap_password_enc,
@@ -73,6 +94,7 @@ function setup(smtpPassword = TEST_PASSWORD): { db: DB; engine: MailEngine; call
       .run(id, date, messageId, JSON.stringify(references), from, replyTo, date);
   addMessage('m0', 'r0@example.org', 'robin@example.org', null, 500, []);
   addMessage('m1', 'q1@example.org', 'robin@example.org', JSON.stringify([{ name: 'Robin Desk', email: 'desk@example.org' }]), 1000, ['r0@example.org']);
+  db.prepare("UPDATE messages SET date = ?, to_json = ? WHERE id = 'm1'").run(ROBIN_DATE, JSON.stringify([{ name: 'Sam Ortega', email: 'sam@example.com' }]));
   const calls: Calls = { threads: [] };
   const events: MailEngineEvents = {
     threadsChanged: (userId, ids) => { calls.threads.push([userId, ids]); },
@@ -82,11 +104,19 @@ function setup(smtpPassword = TEST_PASSWORD): { db: DB; engine: MailEngine; call
   const config: Config = { dataDir: '/nonexistent', secretKey: KEY, host: '127.0.0.1', port: 0, publicUrl: 'http://127.0.0.1' };
   // The local test server uses smtp-server's built-in self-signed certificate.
   const engine = createMailEngineWith({ db, config, events }, { tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000, log: () => {} });
-  return { db, engine, calls };
+  // Replies and forwards fetch the original from the mail server; here it is m1's source, whichever is asked for.
+  const fetched: string[] = [];
+  const ctx: SendContext = {
+    db, secretKey: KEY, tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000,
+    fetchSource: async (userId, messageId) => { fetched.push(`${userId}/${messageId}`); return robinSource; },
+  };
+  return { db, engine, calls, ctx, fetched };
 }
 
 const ROBIN_DESK = { name: 'Robin Desk', email: 'desk@example.org' };
-const draft = (text: string, extra: Partial<Draft> = {}): Draft => ({ text, to: [ROBIN_DESK], cc: [], attachments: [], ...extra });
+const draft = (text: string, extra: Partial<QuotingDraft> = {}): QuotingDraft =>
+  ({ text, to: [ROBIN_DESK], cc: [], attachments: [], timeZone: 'Europe/Paris', ...extra });
+const statusIs = (code: number) => (err: Error & { statusCode?: number }) => err.statusCode === code;
 
 test('recipients: Reply-To wins over From, and reply all adds everyone else except your own addresses', () => {
   const { db } = setup();
@@ -118,16 +148,17 @@ test('recipients: in a thread holding only your own mail, a reply goes to the pe
 });
 
 test('sendReply sends a proper reply over STARTTLS, to and cc as drafted, and stores it in the thread', async () => {
-  const { db, engine, calls } = setup();
+  const { db, ctx, fetched } = setup();
   received.length = 0;
   const text = 'Thursday is perfect — see you at 10.\nSam';
-  const view = await engine.sendReply('u1', 't1', draft(text, { cc: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
+  const { view } = await sendReply(ctx, 'u1', 't1', draft(text, { cc: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
+  assert.deepEqual(fetched, ['u1/m1'], 'the email it answers is fetched to be quoted');
 
   assert.equal(received.length, 1);
   const got = received[0]!;
   assert.equal(got.from, 'sam@example.com');
   assert.deepEqual(got.to, ['desk@example.org', 'jo@example.net']);
-  const mail = await simpleParser(got.raw);
+  const mail = await simpleParser(got.raw, { keepCidLinks: true });
   assert.deepEqual(mail.from?.value.map(a => [a.name, a.address]), [['Sam Ortega', 'sam@example.com']]);
   assert.ok(mail.to && !Array.isArray(mail.to) && mail.cc && !Array.isArray(mail.cc));
   assert.deepEqual(mail.to.value.map(a => [a.name, a.address]), [['Robin Desk', 'desk@example.org']]);
@@ -136,24 +167,33 @@ test('sendReply sends a proper reply over STARTTLS, to and cc as drafted, and st
   assert.equal(mail.inReplyTo, '<q1@example.org>');
   assert.deepEqual(mail.references, ['<r0@example.org>', '<q1@example.org>']);
   assert.match(mail.messageId ?? '', /^<[0-9a-f-]{36}@example\.com>$/);
+  // As Gmail sends it: HTML and the same text as plain text, the inline logo of the quoted email with its HTML.
   const contentType = mail.headers.get('content-type') as { value: string; params: Record<string, string> };
-  assert.equal(contentType.value, 'text/plain');
-  assert.equal(contentType.params.charset?.toLowerCase(), 'utf-8');
-  assert.equal(mail.text?.trimEnd(), text);
-  assert.equal(mail.attachments.length, 0);
+  assert.equal(contentType.value, 'multipart/alternative');
+  assert.equal(mail.text, `${text}\n\nOn Mon, 30 Nov 2026 at 09:41, Robin Vale <robin@example.org> wrote:\n\n> Thursday?\n>\n> Track it <https://shop.example/o/42>\n`);
+  const quote = '<blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">';
+  assert.equal(mail.html,
+    '<div dir="ltr">Thursday is perfect — see you at 10.<div>Sam</div></div><br>' +
+    '<div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">On Mon, 30 Nov 2026 at 09:41, Robin Vale &lt;<a href="mailto:robin@example.org">robin@example.org</a>&gt; wrote:<br></div>' +
+    `${quote}<style>.note{color:#555}</style><div style="background:#f4f4f4"><p class="note">Thursday?</p><p><img src="cid:logo@example.org" alt="Robin's shop"></p>` +
+    '<p><a href="https://shop.example/o/42">Track it</a></p></div></blockquote></div>');
+  // The logo goes with the quote; the original's PDF does not (a reply does not pass on attachments).
+  assert.deepEqual(mail.attachments.map(a => [a.filename, a.contentType, a.cid, a.contentDisposition, a.related, a.content.equals(LOGO)]),
+    [['logo.png', 'image/png', 'logo@example.org', 'inline', true, true]]);
 
+  // reemail keeps only what was written, as it does for a reply it reads (the quote is cut), and lists no attachment.
   const stored = { ...db.prepare('SELECT * FROM messages WHERE id = ?').get(view.id) };
   assert.equal(stored.message_id, mail.messageId!.slice(1, -1));
-  assert.deepEqual([stored.mine, stored.folder_path, stored.uid, stored.thread_id, stored.body_text, stored.problem, stored.has_html], [1, '', 0, 't1', text, null, 0]);
+  assert.deepEqual([stored.mine, stored.folder_path, stored.uid, stored.thread_id, stored.body_text, stored.problem, stored.has_html, stored.attachments_json],
+    [1, '', 0, 't1', text, null, 1, '[]']);
   assert.deepEqual(JSON.parse(stored.references_json as string), ['r0@example.org', 'q1@example.org']);
   assert.deepEqual(JSON.parse(stored.cc_json as string), [{ name: 'Jo Park', email: 'jo@example.net' }]);
   assert.deepEqual(view.to, [ROBIN_DESK]);
-  assert.deepEqual([view.mine, view.body, view.problem, view.hasHtml], [true, text, null, false]);
+  assert.deepEqual([view.mine, view.body, view.problem, view.hasHtml, view.attachments], [true, text, null, true, []]);
 
   const t = { ...db.prepare("SELECT * FROM threads WHERE id = 't1'").get() };
   assert.equal(t.date, view.date);
   assert.deepEqual([t.from_email, t.snippet, t.status, t.unread], ['robin@example.org', 'Thursday?', 'inbox', 1]);
-  assert.deepEqual(calls.threads, [['u1', ['t1']]]);
 
   // The exact bytes that went out are queued for Sent.
   const copy = db.prepare('SELECT message_id, raw, due_at FROM sent_copies').all() as { message_id: string; raw: Uint8Array; due_at: number }[];
@@ -164,27 +204,28 @@ test('sendReply sends a proper reply over STARTTLS, to and cc as drafted, and st
 });
 
 test('attachments: uploads go out with the email, are listed on it, and are deleted once sent', async () => {
-  const { db, engine } = setup();
+  const { db, ctx } = setup();
   received.length = 0;
   const pdf = Buffer.from('%PDF-1.4 not really a pdf');
   db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('up1', 'u1', 'quote.pdf', 'application/pdf', ?, ?, 0)").run(pdf.length, pdf);
   db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('up2', 'u1', 'notes.txt', 'text/plain', 5, ?, 0)").run(Buffer.from('notes'));
-  const view = await engine.sendReply('u1', 't1', draft('Both attached.', { attachments: ['up2', 'up1'] }));
+  const { view } = await sendReply(ctx, 'u1', 't1', draft('Both attached.', { attachments: ['up2', 'up1'] }));
   const mail = await simpleParser(received[0]!.raw);
-  assert.deepEqual(mail.attachments.map(a => [a.filename, a.contentType, a.content.toString()]), [['notes.txt', 'text/plain', 'notes'], ['quote.pdf', 'application/pdf', pdf.toString()]]);
+  assert.deepEqual(mail.attachments.filter(a => !a.related).map(a => [a.filename, a.contentType, a.content.toString()]), [['notes.txt', 'text/plain', 'notes'], ['quote.pdf', 'application/pdf', pdf.toString()]]);
   assert.deepEqual(view.attachments, [{ filename: 'notes.txt', contentType: 'text/plain', size: 5, opens: true }, { filename: 'quote.pdf', contentType: 'application/pdf', size: pdf.length, opens: true }]);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM uploads').get() as { n: number }).n, 0);
 });
 
 test('attachments: someone else\'s or a missing upload is refused, and so is more than 18 MB, before anything is sent', async () => {
-  const { db, engine } = setup();
+  const { db, ctx, fetched } = setup();
   received.length = 0;
   db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u2', 'jo@example.com', 'Jo', 'x', 0)").run();
   db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('theirs', 'u2', 'x.txt', 'text/plain', 1, ?, 0)").run(Buffer.from('x'));
-  await assert.rejects(engine.sendReply('u1', 't1', draft('hi', { attachments: ['theirs'] })), (err: Error & { statusCode?: number }) => err.statusCode === 404);
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('hi', { attachments: ['theirs'] })), (err: Error & { statusCode?: number }) => err.statusCode === 404);
+  assert.deepEqual(fetched, [], 'a missing upload is found before the mail server is asked for anything');
   const big = Buffer.alloc(10 * 1024 * 1024, 1);
   for (const id of ['b1', 'b2']) db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES (?, 'u1', 'big.bin', 'application/octet-stream', ?, ?, 0)").run(id, big.length, big);
-  await assert.rejects(engine.sendReply('u1', 't1', draft('hi', { attachments: ['b1', 'b2'] })), (err: Error & { statusCode?: number }) => {
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('hi', { attachments: ['b1', 'b2'] })), (err: Error & { statusCode?: number }) => {
     assert.equal(err.statusCode, 413);
     assert.match(err.message, /20\.0 MB, more than the 18 MB/);
     return true;
@@ -194,9 +235,9 @@ test('attachments: someone else\'s or a missing upload is refused, and so is mor
 });
 
 test('a reply needs someone to go to and some text', async () => {
-  const { engine } = setup();
-  await assert.rejects(engine.sendReply('u1', 't1', draft('hi', { to: [] })), (err: Error & { statusCode?: number }) => err.statusCode === 400);
-  await assert.rejects(engine.sendReply('u1', 't1', draft('  \n ')), (err: Error & { statusCode?: number }) => err.statusCode === 400);
+  const { ctx } = setup();
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('hi', { to: [] })), (err: Error & { statusCode?: number }) => err.statusCode === 400);
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('  \n ')), (err: Error & { statusCode?: number }) => err.statusCode === 400);
 });
 
 test('compose: a new email starts its own thread, filed as Done when it went only to others', async () => {
@@ -222,13 +263,18 @@ test('compose: a new email starts its own thread, filed as Done when it went onl
   await assert.rejects(engine.compose('u2', 'a1', 'x', draft('hi')), (err: Error & { statusCode?: number }) => err.statusCode === 404);
 });
 
-test('forward: the text, then the original email as written, with its attachments; stored in the same thread', async () => {
+test('forward: the text, then the original email as written and as it looked, with its attachments; stored in the same thread', async () => {
   const { db } = setup();
   received.length = 0;
   const original = await new MailComposer({
     from: { name: 'Robin Vale', address: 'robin@example.org' }, to: 'sam@example.com', subject: 'Shelf order', messageId: '<q1@example.org>',
-    date: new Date(1000), html: '<p>Order attached.</p><p>On Mon, Jo wrote:</p><blockquote>earlier</blockquote><p><a href="https://shop.example/o/42">Track it</a></p>',
-    attachments: [{ filename: 'order.pdf', content: Buffer.from('ORDER'), contentType: 'application/pdf' }],
+    date: new Date(1000),
+    html: '<html><head><style>p{margin:0}</style></head><body bgcolor="#eeeeee"><p>Order attached.</p><p>On Mon, Jo wrote:</p><blockquote>earlier</blockquote>' +
+      '<p><a href="https://shop.example/o/42">Track it</a> <img src="cid:logo@example.org"></p></body></html>',
+    attachments: [
+      { filename: 'order.pdf', content: Buffer.from('ORDER'), contentType: 'application/pdf' },
+      { filename: 'logo.png', content: LOGO, contentType: 'image/png', cid: 'logo@example.org' },
+    ],
   }).compile().build();
   const fetched: string[] = [];
   const ctx: SendContext = {
@@ -237,19 +283,67 @@ test('forward: the text, then the original email as written, with its attachment
   };
   const sentFwd = await forward(ctx, 'u1', 't1', draft('FYI, see below.', { to: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
   assert.deepEqual(fetched, ['u1/m1']);
-  const mail = await simpleParser(received[0]!.raw);
+  const mail = await simpleParser(received[0]!.raw, { keepCidLinks: true });
   assert.equal(mail.subject, 'Fwd: Shelf order');
   assert.equal(mail.inReplyTo, undefined);
   assert.deepEqual(mail.references, ['<r0@example.org>', '<q1@example.org>']);
   const text = mail.text ?? '';
-  assert.match(text, /^FYI, see below\.\n\n---------- Forwarded message ---------\nFrom: Robin Vale <robin@example\.org>\nDate: Thu, 01 Jan 1970 00:00:01 GMT\nSubject: Shelf order\n/);
+  // The thread's copy of m1 (its date and people) names it, the date in the writer's time zone as Gmail writes it.
+  assert.match(text, /^FYI, see below\.\n\n---------- Forwarded message ---------\nFrom: Robin Vale <robin@example\.org>\nDate: Mon, 30 Nov 2026 at 09:41\nSubject: Shelf order\nTo: Sam Ortega <sam@example\.com>\n\n/);
   assert.match(text, /Order attached\./);
   assert.match(text, /earlier/, 'nothing of the original is cut');
   assert.match(text, /Track it <https:\/\/shop\.example\/o\/42>/);
   assert.doesNotMatch(text, /[-]/);
-  assert.deepEqual(mail.attachments.map(a => [a.filename, a.content.toString()]), [['order.pdf', 'ORDER']]);
+  const html = mail.html || '';
+  assert.ok(html.startsWith('<div dir="ltr">FYI, see below.</div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">' +
+    '---------- Forwarded message ---------<br>' +
+    'From: <b class="gmail_sendername" dir="auto">Robin Vale</b> <span dir="auto">&lt;<a href="mailto:robin@example.org">robin@example.org</a>&gt;</span><br>' +
+    'Date: Mon, 30 Nov 2026 at 09:41<br>Subject: Shelf order<br>' +
+    'To: Sam Ortega &lt;<a href="mailto:sam@example.com">sam@example.com</a>&gt;<br></div><br><br>' +
+    '<style>p{margin:0}</style><div bgcolor="#eeeeee"><p>Order attached.</p><p>On Mon, Jo wrote:</p><blockquote>earlier</blockquote>'), html);
+  assert.ok(html.endsWith('<img src="cid:logo@example.org"></p></div></div>'), html);
+  assert.doesNotMatch(html, /<\/?(html|head|body)\b/i);
+  // The PDF as an attachment, the logo with the HTML that shows it; only the PDF is listed on the stored forward.
+  assert.deepEqual(mail.attachments.map(a => [a.filename, a.content.toString('hex'), a.cid ?? null, a.related ?? false]),
+    [['logo.png', LOGO.toString('hex'), 'logo@example.org', true], ['order.pdf', Buffer.from('ORDER').toString('hex'), null, false]]);
+  assert.deepEqual(sentFwd.view.attachments.map(a => a.filename), ['order.pdf']);
   assert.equal(sentFwd.threadId, 't1');
-  assert.equal(({ ...db.prepare('SELECT thread_id FROM messages WHERE id = ?').get(sentFwd.view.id) }).thread_id, 't1');
+  const stored = { ...db.prepare('SELECT thread_id, body_text, has_html FROM messages WHERE id = ?').get(sentFwd.view.id) };
+  assert.equal(stored.thread_id, 't1');
+  assert.equal(stored.has_html, 1);
+  assert.match(stored.body_text as string, /^FYI, see below\.\n\n---------- Forwarded message ---------\n[\s\S]*Order attached\./, 'a forward is stored with what it forwards');
+});
+
+test('a reply to a plain-text email quotes it line by line, its links as links', async () => {
+  const { db } = setup();
+  received.length = 0;
+  db.prepare("UPDATE messages SET from_name = 'robin', to_json = '[]' WHERE id = 'm1'").run();
+  const plain = await new MailComposer({
+    from: 'robin@example.org', to: 'sam@example.com', subject: 'Shelf order', messageId: '<q1@example.org>',
+    text: 'Thursday?\n\nThe list: https://shop.example/l?a=1&b=2.',
+  }).compile().build();
+  const ctx: SendContext = { db, secretKey: KEY, tls: { rejectUnauthorized: false }, sentCopyDelayMs: 10_000, fetchSource: async () => plain };
+  await sendReply(ctx, 'u1', 't1', draft('Yes.', { timeZone: 'America/New_York' }));
+  const mail = await simpleParser(received[0]!.raw);
+  // No display name of its own: the address alone. 08:41 UTC is 03:41 in New York.
+  assert.equal(mail.text, 'Yes.\n\nOn Mon, 30 Nov 2026 at 03:41, robin@example.org wrote:\n\n> Thursday?\n>\n> The list: https://shop.example/l?a=1&b=2.\n');
+  assert.ok((mail.html || '').endsWith('On Mon, 30 Nov 2026 at 03:41, <a href="mailto:robin@example.org">robin@example.org</a> wrote:<br></div>' +
+    '<blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">' +
+    'Thursday?<br>\n<br>\nThe list: <a href="https://shop.example/l?a=1&amp;b=2">https://shop.example/l?a=1&amp;b=2</a>.</blockquote></div>'), mail.html || '');
+  assert.equal(mail.attachments.length, 0);
+});
+
+test('a reply or forward with a time zone that does not exist is refused before anything is fetched or sent', async () => {
+  const { ctx, fetched } = setup();
+  received.length = 0;
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('hi', { timeZone: 'Mars/Olympus_Mons' })), (err: Error & { statusCode?: number }) => {
+    assert.equal(err.statusCode, 400);
+    assert.equal(err.message, 'Mars/Olympus_Mons is not a time zone.');
+    return true;
+  });
+  await assert.rejects(forward(ctx, 'u1', 't1', draft('hi', { timeZone: '' })), statusIs(400));
+  assert.deepEqual(fetched, []);
+  assert.equal(received.length, 0);
 });
 
 test('plainLinks writes link markers as text <url>', () => {
@@ -258,9 +352,9 @@ test('plainLinks writes link markers as text <url>', () => {
 });
 
 test('an SMTP refusal throws with the server\'s words and stores nothing', async () => {
-  const { db, engine, calls } = setup();
+  const { db, ctx } = setup();
   db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('up1', 'u1', 'a.txt', 'text/plain', 1, ?, 0)").run(Buffer.from('a'));
-  await assert.rejects(engine.sendReply('u1', 't1', draft('hello', { to: [{ name: '', email: 'refuse@example.org' }], attachments: ['up1'] })), (err: Error & { statusCode?: number }) => {
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('hello', { to: [{ name: '', email: 'refuse@example.org' }], attachments: ['up1'] })), (err: Error & { statusCode?: number }) => {
     assert.equal(err.statusCode, 502);
     assert.match(err.message, /^Your reply was not sent\./);
     assert.match(err.message, /no such user here/);
@@ -269,17 +363,28 @@ test('an SMTP refusal throws with the server\'s words and stores nothing', async
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM messages').get() as { n: number }).n, 2);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM sent_copies').get() as { n: number }).n, 0);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM uploads').get() as { n: number }).n, 1, 'the attachment stays for another try');
-  assert.deepEqual(calls.threads, []);
+});
+
+test('a reply when the account is not connected says so, and sends nothing', async () => {
+  const { engine } = setup();
+  received.length = 0;
+  // The engine has no connection to the mail server here, so the email to quote cannot be fetched.
+  await assert.rejects(engine.sendReply('u1', 't1', draft('hello')), (err: Error & { statusCode?: number }) => {
+    assert.equal(err.statusCode, 503);
+    assert.match(err.message, /^sam@example\.com isn't connected right now/);
+    return true;
+  });
+  assert.equal(received.length, 0);
 });
 
 test('a wrong SMTP password is reported as such', async () => {
-  const { engine } = setup('not-the-password');
-  await assert.rejects(engine.sendReply('u1', 't1', draft('hello')), /did not accept the username or password/);
+  const { ctx } = setup('not-the-password');
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('hello')), /did not accept the username or password/);
 });
 
 test('someone else\'s thread is not found', async () => {
-  const { engine } = setup();
-  await assert.rejects(engine.sendReply('u2', 't1', draft('hello')), (err: Error & { statusCode?: number }) => err.statusCode === 404);
+  const { ctx } = setup();
+  await assert.rejects(sendReply(ctx, 'u2', 't1', draft('hello')), (err: Error & { statusCode?: number }) => err.statusCode === 404);
 });
 
 test('testConnection: a working SMTP login, and an IMAP port nobody answers on', async () => {

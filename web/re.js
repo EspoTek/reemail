@@ -1294,6 +1294,11 @@
     emit({ type: 'change', label: null });
   };
 
+  /** The browser's time zone: a reply or forward writes the quoted email's date in it, as Gmail does. */
+  function timeZone() {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+
   /**
    * Send a reply for real: { text, to, cc, attachments }. Resolves with the sent MessageView;
    * rejects with the server's reason (ApiError), and nothing is changed here then. Not undoable.
@@ -1301,8 +1306,8 @@
   RE.reply = function (threadId, opts) {
     RE.thread(threadId);
     var body = typeof opts === 'string'
-      ? { text: opts, to: [], cc: [], attachments: [] }
-      : { text: opts.text, to: opts.to || [], cc: opts.cc || [], attachments: opts.attachments || [] };
+      ? { text: opts, to: [], cc: [], attachments: [], timeZone: timeZone() }
+      : { text: opts.text, to: opts.to || [], cc: opts.cc || [], attachments: opts.attachments || [], timeZone: timeZone() };
     return api('POST', '/api/threads/' + encodeURIComponent(threadId) + '/reply', body).then(function (message) {
       if (!S) return message;
       var t = threadById(threadId);
@@ -1318,7 +1323,7 @@
   /** Forward the latest email from someone else in the thread (or your own, when there is none): { text, to, cc, attachments }. */
   RE.forward = function (threadId, opts) {
     RE.thread(threadId);
-    var body = { text: opts.text || '', to: opts.to || [], cc: opts.cc || [], attachments: opts.attachments || [] };
+    var body = { text: opts.text || '', to: opts.to || [], cc: opts.cc || [], attachments: opts.attachments || [], timeZone: timeZone() };
     return api('POST', '/api/threads/' + encodeURIComponent(threadId) + '/forward', body).then(function (message) {
       if (!S) return message;
       var t = threadById(threadId);
