@@ -172,6 +172,13 @@
   .flow a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
   .flow a:hover { background: var(--ink); color: var(--paper); text-decoration: none; }
   .flow a:focus-visible, .att a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  /* Find in this email (mod+F): a line under the page while it is open. Every match is shaded; the one you are on is
+     printed in reverse, as a selection is. Highlights mark the text without changing it, so the pages break as before. */
+  .find { flex: none; width: min(100%, var(--measure)); display: flex; align-items: baseline; gap: 1.2ch; padding-top: .45rem; border-top: 1px solid var(--ink); }
+  .find input { flex: 1 1 0; min-width: 0; }
+  .find .fc { flex: none; font: 400 .74rem/1 var(--mono); color: var(--grey); white-space: nowrap; }
+  ::highlight(find) { background-color: color-mix(in srgb, var(--ink) 16%, transparent); }
+  ::highlight(find-now) { background-color: var(--ink); color: var(--paper); }
   .prob {
     font: 400 .78rem/1.5 var(--mono); color: var(--grey);
     padding-left: .9rem; border-left: 1px solid var(--grey);
@@ -755,6 +762,7 @@
     pwOut: 0,                // pwchanged: how many other sign-ins the password change ended
     ts: null,                // tssetup, tsconfirm, tscodes: { secret, uri, err, showKey, copied, copyErr, codes, downloaded, confirmLeave }
     asSent: null,            // { id }: the email (a message id) open as it was sent, over whatever screen is under it
+    find: null,              // { key, q, at, go, sel }: find in the email being read, whose pager key is key (readingKey)
     step: 'pick',            // sort: pick | due      list, walk, read, todos: act | due | move
     homePage: 0,             // pagination for home/move grids when there are many buckets
     movePage: 0,
@@ -1123,6 +1131,7 @@
       });
     }
     return '<section class="reader"><div class="pg" id="pg" data-key="' + esc(o.key) + '"><div class="flow" id="flow">' + h + '</div></div>' +
+      (V.find && V.find.key === o.key ? findLineHtml() : '') +
       '<div class="folio" id="folio"></div>' + (o.slot ? '<div class="slot">' + o.slot + '</div>' : '') + '</section>';
   }
 
@@ -2093,7 +2102,8 @@
     var redoKey = MAC ? MOD + '+shift+z' : MOD + '+shift+z  ctrl+y';
     var secs = [
       ['anywhere', [['a', 'accounts'], ['n', 'night or day'], ['+  -', 'text size, four steps'], [MOD + '+z', 'undo the last thing'], [redoKey, 'redo'], ['esc', 'back'], ['?', 'this page']]],
-      ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view the email as sent (HTML)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details']]],
+      ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view the email as sent (HTML)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details'],
+        [MOD + '+f', 'find in this email; enter for the next match']]],
       ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets'], ['s', 'check spam'], ['drag', 'move a bucket to a new place']]],
       ['sorting', [[letters, 'file it there, then:'], ['enter', 'no date'], ['1 2 3 4', 'today, tomorrow, later'], ['p', 'pick any date'],
         ['r', 'reply straight away'], ['f', 'forward'], ['t', 'make a to-do from this email'], ['x', 'done, nothing to do'], ['s', 'skip for now'], [DEL, 'bin'], ['b', 'new bucket']]],
@@ -2128,9 +2138,10 @@
    * per: columns shown at once (1 for reading; the keys page shows up to three).
    *
    * It also keeps your place: when the window or the text size changes, the block that was at the
-   * top of the page is found again and its page is shown.
+   * top of the page is found again and its page is shown. aim, when given, picks the page instead (find turns to the
+   * match it is on): aim(colOf, page, per) gets the column of anything in the flow, and the page that would be shown.
    */
-  function paginate(pg, key, box, flow, folio, per) {
+  function paginate(pg, key, box, flow, folio, per, aim) {
     var lh = SIZES[P.size].lh;
     var W = box.clientWidth;
     var H = Math.max(lh * 2, Math.floor(box.clientHeight / lh) * lh);
@@ -2146,9 +2157,10 @@
     var total = Math.ceil(cols / per);
     var base = flow.getBoundingClientRect().left;
     var blocks = flow.children;
+    /** The column an element (or a Range) in the flow starts in. */
     function colOf(el) {
       var r = el.getClientRects()[0];
-      if (!r) throw new Error('ink: a block in the page flow has no box to measure');
+      if (!r) throw new Error('ink: something in the page flow has no box to measure');
       return Math.round((r.left - base) / step);
     }
 
@@ -2159,6 +2171,7 @@
       pg.page = Math.floor((colOf(el) + Math.round(pg.anchor.f * (el.getClientRects().length - 1))) / per);
     }
     pg.page = clamp(pg.page, 0, total - 1);
+    if (aim) pg.page = clamp(aim(colOf, pg.page, per), 0, total - 1);
     pg.total = total; pg.geo = geo;
 
     var first = pg.page * per, hit = 0;
@@ -2188,6 +2201,97 @@
     if (to === pg.page) return;
     pg.page = to;
     measure();
+  }
+
+  // ───────── find in this email ─────────
+  /**
+   * mod+F while reading an email opens a find line under the page, with the focus in it. Typing shades every match
+   * and turns to the first one from this page on; enter and shift+enter go to the next and previous match, turning
+   * the page. It closes with esc, with a click elsewhere on the page, and when the screen moves on from that email.
+   * Anywhere else mod+F is left to the browser (an email as it was sent has the browser's own find).
+   */
+  var findHits = [];   // the matches in the email on screen, as Ranges in reading order
+
+  /** The pager key of the email being read, where find works; null on any other screen or step. */
+  function readingKey() {
+    if (V.asSent || V.help || V.side) return null;
+    var a = arrival(), t;
+    if (a) return V.ainfo ? null : 'arr:' + a.wait.id;
+    if (V.info) return null;
+    if (V.name === 'sort') { t = sortThread(); return t && V.step === 'pick' ? 'sort:' + t.id : null; }
+    if (V.name === 'walk') { t = RE.threadOrNull(V.wid); return t && V.step === 'act' ? 'walk:' + t.id : null; }
+    if (V.name === 'read') {
+      t = V.read.loading || V.read.err ? null : RE.threadOrNull(V.read.id);
+      return t && (V.step === 'act' || t.status === 'spam') ? 'read:' + t.id : null;
+    }
+    return null;
+  }
+  function findLineHtml() {
+    return '<div class="find"><input id="fq" autocomplete="off" spellcheck="false" placeholder="Find in this email" aria-label="Find in this email">' +
+      '<span class="fc" id="fcount" role="status"></span></div>';
+  }
+  function openFind() {
+    var key = readingKey();
+    if (key === null) throw new Error('ink: find was opened where no email is being read');
+    V.find = { key: key, q: '', at: 0, go: null, sel: null };
+    render();
+  }
+  /** Closes it; the page stays where it is. */
+  function closeFind() {
+    V.find = null;
+    render();
+  }
+  function findStep(d) {
+    var n = findHits.length;
+    if (!n) return;
+    V.find.at = (V.find.at + d + n) % n;
+    V.find.go = 'at';
+    measure();
+  }
+  /** Every match of q in the flow, ignoring case, as Ranges. The app's own words in it (its buttons, the divider before the rest of a conversation) are not searched. */
+  function findHitsIn(flow, q) {
+    if (q.trim() === '') return [];
+    var re = new RegExp(q.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'), 'giu');
+    var hits = [], walker = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT), node, m;
+    while ((node = walker.nextNode())) {
+      if (node.parentElement.closest('button, .divider')) continue;
+      re.lastIndex = 0;
+      while ((m = re.exec(node.data))) {
+        var r = document.createRange();
+        r.setStart(node, m.index);
+        r.setEnd(node, m.index + m[0].length);
+        hits.push(r);
+      }
+    }
+    return hits;
+  }
+  /** For paginate: the page with the match to show, after typing (the first from this page on) or enter (the one at f.at). */
+  function findAim(f) {
+    var go = f.go;
+    f.go = null;
+    return function (colOf, page, per) {
+      if (!findHits.length) return page;
+      if (go === 'here') {
+        f.at = 0;
+        for (var i = 0; i < findHits.length; i++) if (colOf(findHits[i]) >= page * per) { f.at = i; break; }
+      }
+      return Math.floor(colOf(findHits[f.at]) / per);
+    };
+  }
+  /** Shades the matches, the one you are on in reverse, and says which of them it is. */
+  function drawFind() {
+    var count = $('fcount');
+    if (!V.find || !count) {
+      CSS.highlights.delete('find');
+      CSS.highlights.delete('find-now');
+      return;
+    }
+    var n = findHits.length, all = new Highlight(), now = new Highlight();
+    V.find.at = clamp(V.find.at, 0, Math.max(0, n - 1));
+    findHits.forEach(function (r, i) { (i === V.find.at ? now : all).add(r); });
+    CSS.highlights.set('find', all);
+    CSS.highlights.set('find-now', now);
+    count.textContent = V.find.q.trim() === '' ? '' : n ? (V.find.at + 1) + ' of ' + n : 'no match';
   }
 
   // ───────── the keymap for this step (the legend is drawn from it) ─────────
@@ -2340,6 +2444,11 @@
       sep();
       add('esc', 'close', function () { toggleSide(false); }, { keys: ['Escape', 'a'] });
       common(false, false);
+    } else if (V.find) {
+      // Its field has the focus and takes these keys itself; the legend shows them, and a click on one works too.
+      add('enter', 'next match', function () { findStep(1); }, { keys: [], hide: findHits.length < 2 });
+      add('shift+enter', 'previous match', function () { findStep(-1); }, { keys: [], hide: findHits.length < 2, pri: 2 });
+      add('esc', 'close find', closeFind, { keys: [] });
     } else if (V.name === 'reply') {
       if (V.sending) add('', 'sending', null, { note: true, keys: [] });
       else {
@@ -2860,6 +2969,7 @@
       add('enter', 'home', goHome, { keys: ['Enter', 'Escape'] });
       common(true, false);
     }
+    if (!V.find && readingKey() !== null) add(MOD + '+f', 'find in this email', openFind, { keys: ['mod+f'], hide: true });
     return { q: q, items: items };
   }
   /** What Enter does in a form: on to the next field, or, in the last one, the form's own action. */
@@ -2906,6 +3016,8 @@
       V.search.q = sq.value;
       if (el === sq) V.search.sel = [sq.selectionStart, sq.selectionEnd];
     }
+    var fq = $('fq');
+    if (fq && V.find && el === fq) V.find.sel = [fq.selectionStart, fq.selectionEnd];
     var td = $('td-text');
     if (td && V.name === 'addtodo' && V.tform) {
       V.tform.text = td.value;
@@ -3064,6 +3176,13 @@
         if (V.search.sel) sq.setSelectionRange(V.search.sel[0], V.search.sel[1]);
       }
     }
+    // Find is open only while its field has the focus (a click elsewhere closes it).
+    var fq = $('fq');
+    if (fq && V.find) {
+      fq.value = V.find.q;
+      fq.focus({ preventScroll: true });
+      if (V.find.sel) fq.setSelectionRange(V.find.sel[0], V.find.sel[1]);
+    }
     var td = $('td-text');
     if (td && V.name === 'addtodo' && V.tform) {
       td.value = V.tform.text || '';
@@ -3105,7 +3224,12 @@
    */
   function measure() {
     var box = $('pg');
-    if (box) paginate(box.dataset.key.indexOf('arr:') === 0 ? PG.arr : PG.main, box.dataset.key, box, $('flow'), $('folio'), 1);
+    if (box) {
+      var key = box.dataset.key, flow = $('flow'), f = V.find && V.find.key === key ? V.find : null;
+      findHits = f ? findHitsIn(flow, f.q) : [];
+      paginate(key.indexOf('arr:') === 0 ? PG.arr : PG.main, key, box, flow, $('folio'), 1, f && f.go ? findAim(f) : null);
+    } else findHits = [];
+    drawFind();
     var hbox = $('hpg');
     if (hbox) paginate(PG.help, 'help', hbox, $('hflow'), $('hfolio'), clamp(Math.floor((hbox.clientWidth + GAP) / (17 * rem() + GAP)), 1, 3));
     if (V.name === 'list') fillList();
@@ -3256,6 +3380,8 @@
     if (a) {
       if (V.shown !== a.wait.id) { V.shown = a.wait.id; V.ainfo = false; PG.arr.key = null; }
     } else V.shown = null;
+    // Find belongs to the email it was opened on, as it was being read: another email, step or screen closes it.
+    if (V.find && V.find.key !== readingKey()) V.find = null;
 
     var html = a ? arrivalHtml(a) : views[V.name]();   // the view settles which email is on screen; the top line reads it
     renderTop(a);
@@ -5539,6 +5665,15 @@
       renderSugs();
     }
   });
+  // Find closes when the focus goes elsewhere on the page (a click in the email, a link). Looked at a moment later: a
+  // redraw has by then put the focus back in its new field, and a switch to another window leaves it in the field.
+  document.addEventListener('focusout', function (e) {
+    if (e.target.id !== 'fq') return;
+    setTimeout(function () {
+      var fq = $('fq');
+      if (V.find && fq && document.activeElement !== fq && document.hasFocus()) closeFind();
+    }, 0);
+  });
   document.addEventListener('focusout', function (e) {
     var ctx = e.target && chipCtx(e.target.id);
     if (!ctx) return;
@@ -5564,6 +5699,11 @@
     if (id === 'q' && V.name === 'search') {
       V.search.q = e.target.value;
       searchTyped();
+    }
+    if (id === 'fq' && V.find) {
+      V.find.q = e.target.value;
+      V.find.go = 'here';
+      measure();
     }
     var ctx = chipCtx(id);
     if (ctx) {
@@ -5646,6 +5786,10 @@
       if (dr) { V.comp.focus = 'draft'; dr.focus(); }
     } else if (id === 'q') {
       if ((e.key === 'Enter' || e.key === 'ArrowDown') && !e.isComposing) { e.preventDefault(); searchToResults(); }
+    } else if (id === 'fq') {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); }
+      // mod+F again, as in a browser, selects what is in the field (and keeps the browser's own find shut).
+      else if ((MAC ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); e.target.select(); }
     } else if (id === 'td-text') {
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); todoTextEnter(); }
     } else if (id === 'who' || id === 'note') {
@@ -5659,12 +5803,15 @@
 
   RE.keys(function (key, e) {
     var isHistoryKey = key === 'mod+z' || key === 'mod+shift+z' || (!MAC && key === 'mod+y');
-    if (/^(mod|alt)\+/.test(key) && !isHistoryKey) return;
+    // mod+F is find while an email is being read; anywhere else it stays the browser's.
+    var isFindKey = key === 'mod+f' && readingKey() !== null;
+    if (/^(mod|alt)\+/.test(key) && !isHistoryKey && !isFindKey) return;
     var k = key.length === 1 ? key.toLowerCase() : key;
     if (key === ' ' && e.shiftKey) k = 'shift+space';
     if (V.sending) return true;
     dismissErr();
     if (isField(e.target) && e.target !== datePick) {     // only Escape gets this far from a field
+      if (e.target.id === 'fq') { closeFind(); return true; }
       var ctx = chipCtx(e.target.id);
       if (ctx && currentSuggestions(ctx).length) {
         ctx.obj.sugClosed = true; renderSugs(); return true;
