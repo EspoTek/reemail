@@ -259,6 +259,7 @@ async function serve(): Promise<void> {
   const engine = createMailEngineWith({ db, config, events }, {
     tls: { rejectUnauthorized: false },   // the local test SMTP server's own certificate
     sentCopyDelayMs: 10_000,
+    imapSilenceMs: 60_000,
     log: (line) => console.log(`[mail] ${line}`),
   });
   const resolver = new Resolver({ timeout: 8_000, tries: 1 });
