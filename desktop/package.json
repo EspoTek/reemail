@@ -33,6 +33,9 @@
       "package.json"
     ],
     "asar": true,
+    "publish": {
+      "provider": "custom"
+    },
     "mac": {
       "category": "public.app-category.productivity",
       "icon": "build/icon-mac.png",
@@ -58,7 +61,8 @@
       ]
     },
     "dmg": {
-      "title": "reemail"
+      "title": "reemail",
+      "writeUpdateInfo": false
     },
     "win": {
       "icon": "build/icon.png",
@@ -112,5 +116,9 @@
       "packageName": "reemail",
       "artifactName": "reemail-linux-${arch}.${ext}"
     }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11",
+    "js-yaml": "4.3.2"
   }
 }

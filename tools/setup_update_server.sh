@@ -42,7 +42,8 @@ echo "  public key $public matches desktop/src/updater.js"
 
 echo "[2/4] box"
 ssh "$HOST" "mkdir -p $REMOTE_DIR"
-scp -q "$here/packaging/update-server/install.sh" "$here/packaging/update-server/reemail.conf.in" "$HOST:$REMOTE_DIR/"
+scp -q "$here/packaging/update-server/"{install.sh,reemail.conf.in,join.sh,reemail-update-join.service,reemail-update-join.path} \
+    "$HOST:$REMOTE_DIR/"
 if [ -n "${SUDO_PASSWORD_FILE:-}" ]; then
     ssh "$HOST" "sudo -S -p '' bash $REMOTE_DIR/install.sh '$DOMAIN' '$OWNER'" < "$SUDO_PASSWORD_FILE"
 elif [ -t 0 ]; then

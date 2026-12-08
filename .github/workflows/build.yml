@@ -6,11 +6,26 @@ name: build
 on:
   push:
     branches: [master]
+    # Only a push that changes what the desktop apps are built from makes a new build. A push that changes only the
+    # server or the web app (which the desktop app loads from the server) leaves the published build alone, so
+    # installed apps are not offered a 100 MB download that changes nothing. package-lock.json is shared with the
+    # server workspace, so a server dependency change still makes a build. workflow_dispatch builds on demand.
+    paths:
+      - desktop/**
+      - package.json
+      - package-lock.json
+      - tools/notarize_dmg.sh
+      - .github/workflows/build.yml
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  # The version every build gets. The app's updater (electron-updater) offers a build only when its version is
+  # higher than its own, and the run number only goes up.
+  VERSION: 0.1.${{ github.run_number }}
 
 jobs:
   build:
@@ -51,7 +66,7 @@ jobs:
             echo "UPDATE_READ_KEY or UPDATE_BASE_URL is not set: run tools/setup_update_server.sh" >&2
             exit 1
           fi
-          node -e 'require("fs").writeFileSync("desktop/src/build-info.json", JSON.stringify({ sha: process.env.GITHUB_SHA, updateUrl: process.env.UPDATE_BASE_URL, updateKey: process.env.UPDATE_READ_KEY }) + "\n")'
+          node -e 'require("fs").writeFileSync("desktop/src/build-info.json", JSON.stringify({ updateUrl: process.env.UPDATE_BASE_URL, updateKey: process.env.UPDATE_READ_KEY }) + "\n")'
 
       - name: Import the Developer ID certificate
         if: runner.os == 'macOS' && env.SHIPPING == 'true'
@@ -95,9 +110,9 @@ jobs:
             for v in APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
               [ -n "${!v}" ] || { echo "$v is not set: run tools/setup_macos_signing.sh" >&2; exit 1; }
             done
-            npx electron-builder --mac --publish never -c.forceCodeSigning=true
+            npx electron-builder --mac --publish never -c.extraMetadata.version="$VERSION" -c.forceCodeSigning=true
           else
-            npx electron-builder --mac --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
+            npx electron-builder --mac --publish never -c.extraMetadata.version="$VERSION" -c.mac.identity=- -c.mac.hardenedRuntime=false
           fi
 
       - name: Notarize and check the disk images
@@ -111,12 +126,12 @@ jobs:
       - name: Build (Windows)
         if: runner.os == 'Windows'
         working-directory: desktop
-        run: npx electron-builder --win --publish never
+        run: npx electron-builder --win --publish never -c.extraMetadata.version="$VERSION"
 
       - name: Build (Linux)
         if: runner.os == 'Linux'
         working-directory: desktop
-        run: npx electron-builder --linux --publish never
+        run: npx electron-builder --linux --publish never -c.extraMetadata.version="$VERSION"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -127,6 +142,8 @@ jobs:
             desktop/out/reemail-*.exe
             desktop/out/reemail-*.AppImage
             desktop/out/reemail-*.deb
+            desktop/out/reemail-*.blockmap
+            desktop/out/latest*.yml
           if-no-files-found: error
 
   continuous-release:
@@ -153,7 +170,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete continuous --yes --cleanup-tag || true
-          gh release create continuous artifacts/* \
+          gh release create continuous artifacts/reemail-*.{dmg,zip,exe,AppImage,deb} \
             --latest \
             --title "Continuous build" \
             --notes "Automated build of master @ ${GITHUB_SHA}.
@@ -164,23 +181,97 @@ jobs:
 
           The .zip files for macOS are what the app updates itself from."
 
-      # The in-app updater reads from here (desktop/src/updater.js). latest.txt is the signed manifest updater.js
-      # describes: the app trusts the signature, not the server. Each asset goes up in parts under Cloudflare's
-      # 100 MB upload cap, and latest.txt goes last, so an app never sees a build whose files are still uploading.
+      # The in-app updater reads from here (desktop/src/updater.js, which describes the layout). Each build goes in a
+      # folder of its own, <version>/: its files go up in parts under Cloudflare's 100 MB upload cap, with their
+      # .blockmap, then a request join/<version>, and the server joins the parts (packaging/update-server/join.sh).
+      # The channel files (latest-mac.yml, latest.yml, latest-linux.yml), signed, go up last, so an app never sees a
+      # build whose files are not all in place. The app trusts the signature, not the server.
       - name: Publish to the update server
         env:
           UPDATE_UPLOAD_KEY: ${{ secrets.UPDATE_UPLOAD_KEY }}
+          UPDATE_READ_KEY: ${{ secrets.UPDATE_READ_KEY }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
         run: |
           set -euo pipefail
           [ -n "$UPDATE_BASE_URL" ] || { echo "UPDATE_BASE_URL is not set: run tools/setup_update_server.sh" >&2; exit 1; }
           base=${UPDATE_BASE_URL%/}
+          put() {
+            echo "uploading $2 ($(du -h "$1" | cut -f1))"
+            curl -fsS --retry 3 -T "$1" -H "X-Api-Key: $UPDATE_UPLOAD_KEY" "$base/$2"
+          }
+          status() { curl -s -o /dev/null -w '%{http_code}' -I -H "X-Api-Key: $UPDATE_READ_KEY" "$base/$1"; }
+          files=(reemail-macos-arm64.zip reemail-macos-x64.zip reemail-windows-x64-setup.exe reemail-linux-x86_64.AppImage)
+          # The AppImage carries its blockmap inside it.
+          blockmaps=(reemail-macos-arm64.zip.blockmap reemail-macos-x64.zip.blockmap reemail-windows-x64-setup.exe.blockmap)
+          channels=(latest-mac.yml latest.yml latest-linux.yml)
+
+          # Every file a channel file lists must have the SHA-512 it gives, and each file the apps update from must
+          # be listed.
+          for c in "${channels[@]}"; do
+            grep -qx "version: $VERSION" "artifacts/$c"
+            awk '/^  - url: /{url=$3} /^    sha512: /{print url, $2}' "artifacts/$c" > listed
+            test -s listed
+            while read -r url sha; do
+              [ "$(openssl dgst -sha512 -binary "artifacts/$url" | base64 -w0)" = "$sha" ] \
+                || { echo "$c: $url does not match its SHA-512" >&2; exit 1; }
+            done < listed
+          done
+          for f in "${files[@]}"; do
+            cat artifacts/latest*.yml | grep -qx "  - url: $f" || { echo "no channel file lists $f" >&2; exit 1; }
+          done
+
           mkdir parts
-          for f in reemail-macos-arm64.zip reemail-macos-x64.zip reemail-windows-x64-setup.exe reemail-linux-x86_64.AppImage; do
-            test -s "artifacts/$f"
+          for f in "${files[@]}"; do
             split -b 90M -d -a 3 "artifacts/$f" "parts/$f."
           done
+          for p in parts/*; do put "$p" "$VERSION/$(basename "$p")"; done
+          for b in "${blockmaps[@]}"; do put "artifacts/$b" "$VERSION/$b"; done
+          (cd artifacts && sha512sum "${files[@]}") > JOIN
+          put JOIN "join/$VERSION"
+
+          deadline=$((SECONDS + 600))
+          for f in "${files[@]}"; do
+            until [ "$(status "$VERSION/$f")" = 200 ]; do
+              if [ "$(status "$VERSION/JOIN.failed")" = 200 ]; then
+                echo "the update server could not join $VERSION: see journalctl -u reemail-update-join there" >&2
+                exit 1
+              fi
+              [ $SECONDS -lt $deadline ] || { echo "the update server did not join $VERSION/$f within 10 minutes" >&2; exit 1; }
+              echo "waiting for the update server to join $VERSION/$f"
+              sleep 5
+            done
+            echo "joined $VERSION/$f"
+          done
+
+          umask 077
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > signing_key.pem
+          for c in "${channels[@]}"; do
+            # The signature covers every byte before its line, which must start a line of its own.
+            [ "$(tail -c 1 "artifacts/$c" | od -An -c | tr -d ' ')" = '\n' ]
+            sig=$(openssl pkeyutl -sign -rawin -inkey signing_key.pem -in "artifacts/$c" | xxd -p -c 128)
+            [ ${#sig} -eq 128 ]
+            { cat "artifacts/$c"; echo "# signature $sig"; } > "$c"
+          done
+          rm signing_key.pem
+          for c in "${channels[@]}"; do
+            cat "$c"
+            put "$c" "$c"
+          done
+          echo "published $VERSION ($GITHUB_SHA)"
+
+      # One-time bridge, taken out again by the next commit. Apps built before this change update with the old
+      # updater, which reads latest.txt and <file>.000, .001, ... at the top of the update server. This puts this
+      # build there in that layout, so they update to it and from there on with electron-updater. Nothing writes
+      # there after this run, so it keeps pointing at this build for any old app that has yet to update.
+      - name: Bridge for apps on the old updater
+        env:
+          UPDATE_UPLOAD_KEY: ${{ secrets.UPDATE_UPLOAD_KEY }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
+        run: |
+          set -euo pipefail
+          base=${UPDATE_BASE_URL%/}
           echo "$GITHUB_SHA" > body.txt
           (cd artifacts && sha512sum reemail-macos-arm64.zip reemail-macos-x64.zip reemail-windows-x64-setup.exe reemail-linux-x86_64.AppImage) >> body.txt
           (cd parts && sha512sum *) >> body.txt
@@ -193,7 +284,6 @@ jobs:
           cat latest.txt
           for f in parts/* latest.txt; do
             echo "uploading $(basename "$f") ($(du -h "$f" | cut -f1))"
-            curl -fsS --retry 3 -T "$f" -H "X-Api-Key: $UPDATE_UPLOAD_KEY" \
-              "$base/$(basename "$f")"
+            curl -fsS --retry 3 -T "$f" -H "X-Api-Key: $UPDATE_UPLOAD_KEY" "$base/$(basename "$f")"
           done
-          echo "published $GITHUB_SHA"
+          echo "bridged $GITHUB_SHA"

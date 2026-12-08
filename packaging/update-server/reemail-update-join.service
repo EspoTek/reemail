@@ -1,0 +1,21 @@
+# Joins the parts of reemail desktop builds (join.sh), started by reemail-update-join.path. Installed by install.sh.
+[Unit]
+Description=Join the parts of reemail desktop builds on the update server
+
+[Service]
+Type=oneshot
+# The web server's user, which owns what CI uploads.
+User=www-data
+Group=www-data
+ExecStart=/usr/local/lib/reemail-updates/join.sh /var/www/updates/reemail
+ProtectSystem=strict
+ReadWritePaths=/var/www/updates/reemail
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

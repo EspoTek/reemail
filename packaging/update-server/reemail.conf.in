@@ -15,5 +15,6 @@ location /reemail/ {
     root /var/www/updates;
     dav_methods PUT;
     dav_access user:rw group:r all:r;
-    client_max_body_size 100m;   # Cloudflare's proxied upload cap: CI uploads in parts under it
+    create_full_put_path on;     # each build goes in a folder of its own, <version>/
+    client_max_body_size 100m;   # Cloudflare's proxied upload cap: CI uploads in parts under it, and join.sh joins them
 }

@@ -1,0 +1,10 @@
+# Starts reemail-update-join.service whenever CI has asked for a build to be joined (see join.sh). Installed by
+# install.sh.
+[Unit]
+Description=Join the parts of reemail desktop builds on the update server
+
+[Path]
+PathExistsGlob=/var/www/updates/reemail/join/*
+
+[Install]
+WantedBy=multi-user.target

@@ -1,55 +1,60 @@
-// Self-update from the update server named in build-info.json (updateUrl). CI uploads every
-// master build there with latest.txt, a manifest it signs with an Ed25519 key whose public half is below. Nothing the
-// server sends is trusted until it is checked: the manifest's signature first, then the SHA-512 of the download
-// against the manifest. So the update server and its upload key can withhold an update but never ship code.
+// Self-update from the update server named in build-info.json (updateUrl), with electron-updater, which downloads only
+// the parts of a new build that changed (a few MB instead of the whole 110 MB app; macOS zips and the Windows installer
+// carry a .blockmap beside them, the AppImage one inside it). Nothing the server sends is trusted until it is checked.
 //
-// Manifest (written by .github/workflows/build.yml):
+// The server, as CI publishes it (.github/workflows/build.yml):
 //
-//     <40-hex commit SHA>\n
-//     <128-hex SHA-512>  <asset file name>\n      (sha512sum output, one line per asset)
-//     signature <128-hex Ed25519 signature>\n
+//     latest-mac.yml, latest.yml (Windows), latest-linux.yml   electron-builder's update info for the newest build:
+//                                                               its version and the SHA-512 and size of each file.
+//                                                               CI signs each with an Ed25519 key whose public half is
+//                                                               below, as a last line "# signature <128 hex>".
+//     <version>/<file>, <version>/<file>.blockmap              the build's files, one folder per version. Old
+//                                                               folders keep their .blockmap for the next diff.
 //
-// The signature covers every byte before the "signature " line. Each asset is uploaded in parts of under 95 MB
-// (<asset>.000, <asset>.001, ...), because Cloudflare, in front of the update server, takes no upload over 100 MB.
-// The manifest lists the whole asset and each of its parts; the app downloads the parts in order into one file and
-// checks that file's hash.
+// SignedProvider reads the channel file, checks its signature, and only then hands it to electron-updater, which
+// checks every file it downloads (or rebuilds from the old one) against the SHA-512 in it. So the update server and
+// its upload key can withhold an update but never ship code. On macOS, Squirrel.Mac also refuses an app not signed
+// by the same Developer ID as this one.
 //
-// CI writes build-info.json beside this file for master builds: the commit it was built from, the update server's
-// address (the repository variable UPDATE_BASE_URL) and the read key that server wants. Development and pull-request builds have no build-info.json, and their updater stays off, as does a
-// Linux install from the .deb (the package manager owns those files; only the AppImage can replace itself).
+// CI writes build-info.json beside this file for master builds: the update server's address (the repository
+// variable UPDATE_BASE_URL) and the read key that server wants. Development and pull-request builds have no
+// build-info.json, and their updater stays off, as does a Linux install from the .deb (the package manager owns
+// those files; only the AppImage can replace itself). Versions are 0.1.<CI run number>, so a newer build always
+// has a higher version.
 //
 // The app checks at launch, every 30 minutes, and soon after the computer wakes. It offers an update only when the
-// newest build is a different commit; one click downloads it, checks it and installs it (update-install.js), and
-// the new build starts in this one's place.
-import { app, net, powerMonitor } from 'electron';
-import { createHash, createPublicKey, verify } from 'node:crypto';
-import { createReadStream, createWriteStream, readFileSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+// newest build has a higher version; one click downloads it, checks it and installs it, and the new build starts in
+// this one's place.
+import { app, powerMonitor } from 'electron';
+import electronUpdater from 'electron-updater';
+import yaml from 'js-yaml';
+import { createPublicKey, verify } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { checkReplaceable, installUpdate, removeLeftovers } from './update-install.js';
+// Electron's own fs reads .asar files as folders, so removing an app bundle with it stops at its app.asar. The
+// original fs sees them as the plain files they are.
+import originalFs from 'original-fs';
+
+const { AppImageUpdater, MacUpdater, NsisUpdater, Provider } = electronUpdater;
 
 // The public half of the CI secret UPDATE_SIGNING_KEY (raw Ed25519, hex). Changing the key pair strands every build
 // already out there, which would reject the new signatures; tools/setup_update_server.sh refuses a mismatch.
 const PUBLIC_KEY_HEX = '991ae117f7c4218e69bae92db38ecd8b62bac860ad28c47ff46f4c9b7c8949a5';
 const CHECK_EVERY_MS = 30 * 60 * 1000;
 const AFTER_WAKE_MS = 60 * 1000;
-const MANIFEST_TIMEOUT_MS = 20 * 1000;
-const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-// The asset this copy updates from, or null when it cannot update itself.
-function assetName() {
-  if (process.platform === 'darwin') return `reemail-macos-${process.arch === 'arm64' ? 'arm64' : 'x64'}.zip`;
-  if (process.platform === 'win32') return 'reemail-windows-x64-setup.exe';
-  if (process.platform === 'linux' && process.env.APPIMAGE) return 'reemail-linux-x86_64.AppImage';
+// The updater and channel file for this copy, or null when it cannot update itself.
+function platformUpdater() {
+  if (process.platform === 'darwin') return { Updater: MacUpdater, channel: 'latest-mac.yml' };
+  if (process.platform === 'win32') return { Updater: NsisUpdater, channel: 'latest.yml' };
+  if (process.platform === 'linux' && process.env.APPIMAGE) return { Updater: AppImageUpdater, channel: 'latest-linux.yml' };
   return null;
 }
 
-// { sha, updateUrl, updateKey } for a master build, or null for a development or pull-request build, which has no file.
+// { updateUrl, updateKey } for a master build, or null for a development or pull-request build, which has no file.
 function readBuildInfo() {
   let text;
   try {
@@ -59,7 +64,6 @@ function readBuildInfo() {
     throw err;
   }
   const info = JSON.parse(text);
-  if (!/^[0-9a-f]{40}$/.test(info.sha)) throw new Error(`build-info.json: "sha" is not a commit: ${info.sha}`);
   if (typeof info.updateUrl !== 'string' || !/^https:\/\/[^/]+\/(?:.*\/)?$/.test(info.updateUrl)) {
     throw new Error(`build-info.json: "updateUrl" is not an https address ending in /: ${info.updateUrl}`);
   }
@@ -74,45 +78,74 @@ function publicKey() {
   return createPublicKey({ key: der, format: 'der', type: 'spki' });
 }
 
-// Checks the signature and reads the manifest: { commit, sha512: Map(asset -> hex) }. Throws on anything else.
-export function parseManifest(text, key) {
-  const m = /^([\s\S]*\n)signature ([0-9a-f]{128})\n?$/.exec(text);
-  if (!m) throw new Error('the update manifest has no signature line');
+// Checks a channel file's signature and reads it as electron-updater's UpdateInfo. Throws on anything else.
+export function parseChannelFile(text, key) {
+  const m = /^([\s\S]*\n)# signature ([0-9a-f]{128})\n$/.exec(text);
+  if (!m) throw new Error('the update info has no signature line');
   const [, body, signature] = m;
   if (!verify(null, Buffer.from(body, 'utf8'), key, Buffer.from(signature, 'hex'))) {
-    throw new Error('the update manifest is not signed by the reemail build key');
+    throw new Error('the update info is not signed by the reemail build key');
   }
-  const lines = body.slice(0, -1).split('\n');
-  const commit = lines.shift();
-  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`the update manifest does not start with a commit: ${commit}`);
-  const sha512 = new Map();
-  for (const line of lines) {
-    const row = /^([0-9a-f]{128}) [ *](\S.*)$/.exec(line);
-    if (!row) throw new Error(`the update manifest has a line it should not: ${line}`);
-    sha512.set(row[2], row[1]);
+  const info = yaml.load(body);
+  if (!/^\d+\.\d+\.\d+$/.test(info.version)) throw new Error(`the update info has no version: ${info.version}`);
+  if (!Array.isArray(info.files) || !info.files.length) throw new Error('the update info lists no files');
+  for (const file of info.files) {
+    // A plain file name, so it can only point into this version's folder.
+    if (typeof file.url !== 'string' || !/^[A-Za-z0-9._-]+$/.test(file.url)) {
+      throw new Error(`the update info lists a file it should not: ${file.url}`);
+    }
+    if (typeof file.sha512 !== 'string' || !file.sha512) throw new Error(`the update info has no SHA-512 for ${file.url}`);
   }
-  return { commit, sha512 };
+  return info;
 }
 
-async function fileSha512(path) {
-  const hash = createHash('sha512');
-  await pipeline(createReadStream(path), hash);
-  return hash.digest('hex');
+// electron-updater's way in for an update server of our own: where the update info is and what it says, and where a
+// version's files are. The .blockmap of the version this copy has comes from that version's folder (the default:
+// electron-updater swaps the version in the new file's address for the old one).
+class SignedProvider extends Provider {
+  constructor(options, _updater, runtimeOptions) {
+    super(runtimeOptions);
+    this.base = new URL(options.url);
+    this.channel = options.channel;
+    this.key = options.key;
+  }
+
+  async getLatestVersion() {
+    const url = new URL(this.channel, this.base);
+    const text = await this.httpRequest(url);
+    if (text === null) throw new Error(`the update server sent nothing for ${url.pathname}`);
+    return parseChannelFile(text, this.key);
+  }
+
+  resolveFiles(updateInfo) {
+    const folder = new URL(`${updateInfo.version}/`, this.base);
+    return updateInfo.files.map((info) => ({ url: new URL(info.url, folder), info }));
+  }
+}
+
+// The updater before this one (up to 0.1.0) left the copy it replaced, and any download it stopped, behind. A build
+// it installed removes them at its first start. One-time: the next commit takes this out again, once the update
+// server's latest.txt (which only that updater reads) points at this build for good.
+async function removeOldUpdaterLeftovers() {
+  await originalFs.promises.rm(join(app.getPath('temp'), 'reemail-update'), { recursive: true, force: true });
+  if (process.platform === 'darwin') {
+    // /Applications/reemail.app from /Applications/reemail.app/Contents/MacOS/reemail.
+    const bundle = dirname(dirname(dirname(process.execPath)));
+    await originalFs.promises.rm(join(dirname(bundle), '.reemail-update'), { recursive: true, force: true });
+  }
 }
 
 // What the window shows comes from status(): phase is one of
 //   off          no updater in this build (development, pull request, .deb)
 //   current      the newest build, or not checked yet
 //   available    a newer build is on the server
-//   downloading  bytes and total (total is 0 until the server says)
-//   installing   verified, being put in place; the new build starts next
+//   downloading  bytes and total (total is 0 until known)
+//   installing   downloaded and checked, being put in place; the new build starts next
 //   failed       an update the person asked for did not happen: error says why
 export function createUpdater({ onChange }) {
   const info = readBuildInfo();
-  const asset = assetName();
-  const enabled = info !== null && asset !== null;
-  const key = enabled ? publicKey() : null;
-  const work = join(app.getPath('temp'), 'reemail-update', String(process.pid));
+  const platform = platformUpdater();
+  const enabled = info !== null && platform !== null;
 
   let state = { phase: enabled ? 'current' : 'off', latest: null, error: null, bytes: 0, total: 0 };
   let busy = false;
@@ -123,30 +156,32 @@ export function createUpdater({ onChange }) {
     onChange(state);
   }
 
-  async function get(name, timeoutMs, method = 'GET') {
-    const res = await net.fetch(new URL(name, info.updateUrl).href, {
-      method,
-      headers: { 'X-Api-Key': info.updateKey },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(timeoutMs),
+  let updater = null;
+  if (enabled) {
+    updater = new platform.Updater({
+      provider: 'custom',
+      updateProvider: SignedProvider,
+      url: info.updateUrl,
+      channel: platform.channel,
+      key: publicKey(),
     });
-    if (!res.ok) throw new Error(`the update server answered ${res.status} for ${name}`);
-    return res;
+    updater.requestHeaders = { 'X-Api-Key': info.updateKey };
+    updater.autoDownload = false;
+    updater.autoInstallOnAppQuit = false;
+    updater.on('download-progress', (progress) => set({ bytes: progress.transferred, total: progress.total }));
+    // electron-updater reports every failure here as well as through the promise it rejects (which install() and
+    // check() handle). Only one after quitAndInstall() comes here alone: Squirrel.Mac refusing the new app.
+    updater.on('error', (err) => {
+      if (state.phase !== 'installing') return;
+      console.warn(`reemail: update failed: ${err.stack}`);
+      set({ phase: 'failed', error: err.message });
+    });
   }
 
-  // The asset's parts, in order, from the manifest.
-  function partsOf(manifest) {
-    const parts = [...manifest.sha512.keys()].filter((name) => /^\.\d{3}$/.test(name.slice(asset.length)) && name.startsWith(asset)).sort();
-    if (!parts.length) throw new Error(`the update manifest lists no parts of ${asset}`);
-    return parts;
-  }
-
-  async function fetchManifest() {
-    const res = await get('latest.txt', MANIFEST_TIMEOUT_MS);
-    const manifest = parseManifest(await res.text(), key);
-    if (!manifest.sha512.has(asset)) throw new Error(`the update manifest does not list ${asset}`);
-    partsOf(manifest);
-    return manifest;
+  async function newest() {
+    const result = await updater.checkForUpdates();
+    if (result === null) throw new Error('the updater is not active in this copy of reemail');
+    return result;
   }
 
   // A check nobody asked for: a failure is logged and the last good state stays.
@@ -154,9 +189,8 @@ export function createUpdater({ onChange }) {
     if (busy || !['current', 'available'].includes(state.phase)) return;
     busy = true;
     try {
-      const manifest = await fetchManifest();
-      if (manifest.commit === info.sha) set({ phase: 'current', latest: manifest.commit });
-      else set({ phase: 'available', latest: manifest.commit });
+      const result = await newest();
+      set({ phase: result.isUpdateAvailable ? 'available' : 'current', latest: result.updateInfo.version });
     } catch (err) {
       console.warn(`reemail: update check failed: ${err.message} (trying again in ${CHECK_EVERY_MS / 60000} minutes)`);
     } finally {
@@ -164,62 +198,22 @@ export function createUpdater({ onChange }) {
     }
   }
 
-  async function download(manifest) {
-    await rm(work, { recursive: true, force: true });
-    await mkdir(work, { recursive: true });
-    const path = join(work, asset);
-    const parts = partsOf(manifest);
-    const sizes = await Promise.all(parts.map(async (part) => {
-      const length = (await get(part, MANIFEST_TIMEOUT_MS, 'HEAD')).headers.get('content-length');
-      if (length === null) throw new Error(`the update server did not say how big ${part} is`);
-      return Number(length);
-    }));
-    set({ phase: 'downloading', bytes: 0, total: sizes.reduce((a, b) => a + b, 0) });
-    let bytes = 0;
-    let shown = 0;
-    const out = createWriteStream(path);
-    for (const part of parts) {
-      const body = Readable.fromWeb((await get(part, DOWNLOAD_TIMEOUT_MS)).body);
-      body.on('data', (chunk) => {
-        bytes += chunk.length;
-        // A few updates a second is plenty for a progress line.
-        if (bytes - shown > 512 * 1024) {
-          shown = bytes;
-          set({ bytes });
-        }
-      });
-      await pipeline(body, out, { end: false });
-    }
-    out.end();
-    await new Promise((resolve, reject) => {
-      out.once('finish', resolve);
-      out.once('error', reject);
-    });
-    set({ bytes });
-    const want = manifest.sha512.get(asset);
-    const got = await fileSha512(path);
-    if (got !== want) throw new Error(`the download of ${asset} does not match the signed manifest`);
-    return path;
-  }
-
-  // The one click: always against the newest manifest, since the server keeps only the newest build.
+  // The one click: always against the newest update info.
   async function install() {
     if (busy || !['current', 'available', 'failed'].includes(state.phase)) return;
     busy = true;
     try {
       set({ phase: 'downloading', error: null, bytes: 0, total: 0 });
-      // Before anything is downloaded: can this copy be replaced at all?
-      await checkReplaceable();
-      const manifest = await fetchManifest();
-      if (manifest.commit === info.sha) {
-        set({ phase: 'current', latest: manifest.commit });
+      const result = await newest();
+      if (!result.isUpdateAvailable) {
+        set({ phase: 'current', latest: result.updateInfo.version });
         return;
       }
-      set({ latest: manifest.commit });
-      const path = await download(manifest);
+      set({ latest: result.updateInfo.version });
+      await updater.downloadUpdate();
       set({ phase: 'installing' });
-      await installUpdate(path);
-      // installUpdate has started the new build, or the Windows installer, and this one is quitting.
+      // Silently, and start the new build afterwards.
+      updater.quitAndInstall(true, true);
     } catch (err) {
       console.warn(`reemail: update failed: ${err.stack}`);
       set({ phase: 'failed', error: err.message });
@@ -230,7 +224,7 @@ export function createUpdater({ onChange }) {
 
   function start() {
     if (!enabled) return;
-    removeLeftovers().catch((err) => console.warn(`reemail: could not remove what the last update left: ${err.message}`));
+    removeOldUpdaterLeftovers().catch((err) => console.warn(`reemail: could not remove what the old updater left: ${err.message}`));
     check();
     timer = setInterval(check, CHECK_EVERY_MS);
     powerMonitor.on('resume', () => setTimeout(check, AFTER_WAKE_MS));

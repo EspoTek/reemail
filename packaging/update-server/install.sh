@@ -7,7 +7,8 @@
 # <domain> is the update server's public name; <owner> is the account on this host whose ~/.config holds the keys.
 #
 # Idempotent: the keys are made once and reused on every later run, so re-running re-renders the snippet and
-# reloads nginx without cutting off builds already out there (the read key is baked into them).
+# reloads nginx without cutting off builds already out there (the read key is baked into them). It also installs
+# join.sh and its systemd units, which join the parts CI uploads into whole files (see join.sh).
 set -euo pipefail
 
 [ $# -eq 2 ] || { echo "usage: $0 <domain> <owner>" >&2; exit 2; }
@@ -26,7 +27,7 @@ grep -q "include /etc/nginx/$DOMAIN.d/\*.conf;" "$VHOST" || {
     exit 1
 }
 
-echo "[1/4] keys"
+echo "[1/5] keys"
 if [ -s "$KEYS" ]; then
     echo "  reusing $KEYS"
 else
@@ -40,7 +41,7 @@ fi
 # shellcheck disable=SC1090
 . "$KEYS"
 
-echo "[2/4] nginx snippet"
+echo "[2/5] nginx snippet"
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 sed -e "s/@READ_KEY@/$UPDATE_READ_KEY/g" -e "s/@UPLOAD_KEY@/$UPDATE_UPLOAD_KEY/g" \
@@ -48,10 +49,19 @@ sed -e "s/@READ_KEY@/$UPDATE_READ_KEY/g" -e "s/@UPLOAD_KEY@/$UPDATE_UPLOAD_KEY/g
 install -d -m 755 "$(dirname "$CONF")"
 install -m 640 -o root -g root "$tmp" "$CONF"
 
-echo "[3/4] web root"
-install -d -o www-data -g www-data "$ROOT"
+echo "[3/5] web root"
+install -d -o www-data -g www-data "$ROOT" "$ROOT/join"
 
-echo "[4/4] reload"
+echo "[4/5] joining uploaded parts"
+install -D -m 755 -o root -g root "$here/join.sh" /usr/local/lib/reemail-updates/join.sh
+install -m 644 -o root -g root "$here/reemail-update-join.service" "$here/reemail-update-join.path" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable reemail-update-join.path
+# Restarted, not just started, so a re-run takes up a changed unit.
+systemctl restart reemail-update-join.path
+systemctl is-active --quiet reemail-update-join.path || { echo "reemail-update-join.path is not active" >&2; exit 1; }
+
+echo "[5/5] reload"
 # A snippet that fails here must not stay: nginx keeps serving the old config, but its next restart would take
 # every app on the box down with it.
 if ! nginx -t; then
