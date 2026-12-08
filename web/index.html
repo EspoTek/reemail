@@ -2357,7 +2357,9 @@
         add('i', 'back to the email', toggle, { keys: ['i', 'Escape'] });
       } else {
         var nAtt = t ? threadAttachments(t).length : 0;
-        add('i', 'details', toggle, { pri: 5, extra: nAtt ? fmt.count(nAtt, 'file') : '' });
+        // "1 file" is the only sign on the page that an email has files, so with files this entry never steps aside
+        // for room (pri 0, note included): an email saying "attached" with no file in sight is what this prevents.
+        add('i', 'details', toggle, nAtt ? { extra: fmt.count(nAtt, 'file'), extraPri: 0 } : { pri: 5 });
       }
     }
     /** One key per bucket, shown as one entry: the squares on the page carry the names. */
