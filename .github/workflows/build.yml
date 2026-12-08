@@ -259,31 +259,3 @@ jobs:
             put "$c" "$c"
           done
           echo "published $VERSION ($GITHUB_SHA)"
-
-      # One-time bridge, taken out again by the next commit. Apps built before this change update with the old
-      # updater, which reads latest.txt and <file>.000, .001, ... at the top of the update server. This puts this
-      # build there in that layout, so they update to it and from there on with electron-updater. Nothing writes
-      # there after this run, so it keeps pointing at this build for any old app that has yet to update.
-      - name: Bridge for apps on the old updater
-        env:
-          UPDATE_UPLOAD_KEY: ${{ secrets.UPDATE_UPLOAD_KEY }}
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-          UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
-        run: |
-          set -euo pipefail
-          base=${UPDATE_BASE_URL%/}
-          echo "$GITHUB_SHA" > body.txt
-          (cd artifacts && sha512sum reemail-macos-arm64.zip reemail-macos-x64.zip reemail-windows-x64-setup.exe reemail-linux-x86_64.AppImage) >> body.txt
-          (cd parts && sha512sum *) >> body.txt
-          umask 077
-          printf '%s\n' "$UPDATE_SIGNING_KEY" > signing_key.pem
-          sig=$(openssl pkeyutl -sign -rawin -inkey signing_key.pem -in body.txt | xxd -p -c 128)
-          rm signing_key.pem
-          [ ${#sig} -eq 128 ]
-          { cat body.txt; echo "signature $sig"; } > latest.txt
-          cat latest.txt
-          for f in parts/* latest.txt; do
-            echo "uploading $(basename "$f") ($(du -h "$f" | cut -f1))"
-            curl -fsS --retry 3 -T "$f" -H "X-Api-Key: $UPDATE_UPLOAD_KEY" "$base/$(basename "$f")"
-          done
-          echo "bridged $GITHUB_SHA"

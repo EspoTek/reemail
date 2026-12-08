@@ -25,16 +25,13 @@
 // The app checks at launch, every 30 minutes, and soon after the computer wakes. It offers an update only when the
 // newest build has a higher version; one click downloads it, checks it and installs it, and the new build starts in
 // this one's place.
-import { app, powerMonitor } from 'electron';
+import { powerMonitor } from 'electron';
 import electronUpdater from 'electron-updater';
 import yaml from 'js-yaml';
 import { createPublicKey, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-// Electron's own fs reads .asar files as folders, so removing an app bundle with it stops at its app.asar. The
-// original fs sees them as the plain files they are.
-import originalFs from 'original-fs';
 
 const { AppImageUpdater, MacUpdater, NsisUpdater, Provider } = electronUpdater;
 
@@ -120,18 +117,6 @@ class SignedProvider extends Provider {
   resolveFiles(updateInfo) {
     const folder = new URL(`${updateInfo.version}/`, this.base);
     return updateInfo.files.map((info) => ({ url: new URL(info.url, folder), info }));
-  }
-}
-
-// The updater before this one (up to 0.1.0) left the copy it replaced, and any download it stopped, behind. A build
-// it installed removes them at its first start. One-time: the next commit takes this out again, once the update
-// server's latest.txt (which only that updater reads) points at this build for good.
-async function removeOldUpdaterLeftovers() {
-  await originalFs.promises.rm(join(app.getPath('temp'), 'reemail-update'), { recursive: true, force: true });
-  if (process.platform === 'darwin') {
-    // /Applications/reemail.app from /Applications/reemail.app/Contents/MacOS/reemail.
-    const bundle = dirname(dirname(dirname(process.execPath)));
-    await originalFs.promises.rm(join(dirname(bundle), '.reemail-update'), { recursive: true, force: true });
   }
 }
 
@@ -224,7 +209,6 @@ export function createUpdater({ onChange }) {
 
   function start() {
     if (!enabled) return;
-    removeOldUpdaterLeftovers().catch((err) => console.warn(`reemail: could not remove what the old updater left: ${err.message}`));
     check();
     timer = setInterval(check, CHECK_EVERY_MS);
     powerMonitor.on('resume', () => setTimeout(check, AFTER_WAKE_MS));

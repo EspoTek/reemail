@@ -75,7 +75,7 @@ systemctl reload nginx
 # Straight at nginx, bypassing the tunnel, so a failure here is ours.
 code() {
     curl -ks -o /dev/null -w '%{http_code}' --resolve "$DOMAIN:443:127.0.0.1" \
-        "$@" "https://$DOMAIN/reemail/latest.txt"
+        "$@" "https://$DOMAIN/reemail/latest-mac.yml"
 }
 # `systemctl reload` returns before the new workers take over.
 for i in 1 2 3 4 5 6 7 8 9 10; do

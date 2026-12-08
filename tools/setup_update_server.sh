@@ -61,7 +61,7 @@ if [ ${#read_key} -ne 48 ] || [ ${#upload_key} -ne 48 ]; then
 fi
 
 echo "[3/4] verifying key enforcement through the tunnel"
-code() { curl -s -o /dev/null -w '%{http_code}' "$@" "https://$DOMAIN/reemail/latest.txt"; }
+code() { curl -s -o /dev/null -w '%{http_code}' "$@" "https://$DOMAIN/reemail/latest-mac.yml"; }
 no_key=$(code)
 with_key=$(code -H "X-Api-Key: $read_key")
 upload_as_reader=$(curl -s -o /dev/null -w '%{http_code}' -X PUT --data-binary probe -H "X-Api-Key: $read_key" "https://$DOMAIN/reemail/probe.txt")

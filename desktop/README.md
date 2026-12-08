@@ -106,7 +106,9 @@ Development and pull-request builds have no updater.
 key lives in `~/.config/reemail/update_signing_key.pem` on the owner's Mac (back it up: builds already
 out there accept no other). CI uploads each build to a folder of its own in parts, under Cloudflare's
 100 MB upload cap, and `packaging/update-server/join.sh` joins them on the server, so that the updater
-can fetch byte ranges of each whole file.
+can fetch byte ranges of each whole file. `latest.txt` and the parts beside it at the top of the server
+are for apps from before electron-updater (version 0.1.0): they point at 0.1.24, the first build with
+it, and nothing changes them, so an old app updates to that and carries on from there.
 
 **Server compatibility.** Before it opens the server, the app asks it for `GET /api/compat` and opens it
 only when both were built for the same level (`src/compat.json`, logged in the repo's `CLAUDE.md`).
