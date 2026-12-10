@@ -69,6 +69,9 @@ export function messageRoutes(app: FastifyInstance, ctx: Ctx): void {
       .header('content-security-policy', AS_SENT_CSP)
       .header('x-content-type-options', 'nosniff')
       .header('referrer-policy', 'no-referrer')
+      // A proxy must send the email as it is. Cloudflare's Email Address Obfuscation otherwise swaps every address in
+      // it for "[email protected]" and a script to put it back, which the sandbox above never runs.
+      .header('cache-control', 'no-transform')
       .send(asSentPage(full.html, full.attachments));
   });
 }

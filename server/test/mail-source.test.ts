@@ -253,6 +253,7 @@ test('the attachment and "view as sent" routes: types, headers, inline images, a
   assert.equal(AS_SENT_CSP, "sandbox allow-popups allow-popups-to-escape-sandbox; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'");
   assert.equal(html.headers['x-content-type-options'], 'nosniff');
   assert.equal(html.headers['referrer-policy'], 'no-referrer');
+  assert.equal(html.headers['cache-control'], 'no-transform', 'Cloudflare leaves the addresses in it alone');
   assert.ok(html.body.startsWith(`<!doctype html>\n<html><head><meta charset="utf-8"><base target="_blank"><style>${AS_SENT_STYLE}</style></head><body>\n`), html.body);
   assert.match(AS_SENT_STYLE, /^:where\(body\)\{[^}]*font:14px\/1\.45 Arial/, 'mail-client defaults, under whatever the email sets');
   assert.ok(!/(^|\})[^:]/.test(AS_SENT_STYLE), 'every rule is in :where(), so the email\'s own styles always win');
