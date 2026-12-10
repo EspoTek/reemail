@@ -11,7 +11,7 @@ import { encryptSecret } from '../src/crypto.ts';
 import type { Config } from '../src/config.ts';
 import type { MailEngine } from '../src/types.ts';
 import { createMailEngineWith } from '../src/mail/index.ts';
-import { AS_SENT_CSP, AS_SENT_STYLE } from '../src/api/messages.ts';
+import { AS_SENT_CSP, AS_SENT_STYLE, authResults } from '../src/api/messages.ts';
 import { FakeImap, PASSWORD, eml, waitFor } from './mail-fake-imap.ts';
 import { call, makeApp, owner } from './core-helpers.ts';
 
@@ -204,6 +204,7 @@ test('the attachment and "view as sent" routes: types, headers, inline images, a
   const rich = rowOf(app.db, 'rich-1@example.org').id;
   const plain = rowOf(app.db, 'plain-1@example.net').id;
   const get = (url: string) => call(app, cookie, 'GET', url);
+  const fetches = () => imap.commands.filter(c => c === 'UID FETCH').length;
 
   // The stored message lists the four attachments in this order (the inline logo is not one of them).
   const view = (await get(`/api/threads/${(app.db.prepare('SELECT thread_id FROM messages WHERE id = ?').get(rich) as { thread_id: string }).thread_id}`)).json();
@@ -213,6 +214,7 @@ test('the attachment and "view as sent" routes: types, headers, inline images, a
   assert.deepEqual(view.attachments.map((a: { opens: boolean }) => a.opens), [true, true, false, true]);
   assert.equal(view.messages[0].hasHtml, true);
 
+  const fetchesBefore = fetches();
   const pdf = await get(`/api/messages/${rich}/attachments/0`);
   assert.equal(pdf.statusCode, 200);
   assert.equal(pdf.headers['content-type'], 'application/pdf');
@@ -250,7 +252,7 @@ test('the attachment and "view as sent" routes: types, headers, inline images, a
   assert.equal(html.statusCode, 200);
   assert.equal(html.headers['content-type'], 'text/html; charset=utf-8');
   assert.equal(html.headers['content-security-policy'], AS_SENT_CSP);
-  assert.equal(AS_SENT_CSP, "sandbox allow-popups allow-popups-to-escape-sandbox; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'");
+  assert.equal(AS_SENT_CSP, "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'");
   assert.equal(html.headers['x-content-type-options'], 'nosniff');
   assert.equal(html.headers['referrer-policy'], 'no-referrer');
   assert.equal(html.headers['cache-control'], 'no-transform', 'Cloudflare leaves the addresses in it alone');
@@ -261,12 +263,14 @@ test('the attachment and "view as sent" routes: types, headers, inline images, a
   assert.ok(!html.body.includes('cid:'));
   assert.ok(html.body.includes('<img src="https://example.org/remote.png">'), 'remote images load');
   assert.ok(html.body.includes('<body bgcolor="#ffffff">'), "the email's own document is kept for the browser to merge");
+  // Its files and its page within a minute (thumbnails load together): one fetch from the mail server, not one each.
+  assert.equal(fetches() - fetchesBefore, 1);
 
   const noHtml = await get(`/api/messages/${plain}/html`);
   assert.equal(noHtml.statusCode, 404);
   assert.deepEqual(noHtml.json(), { error: 'This email has no HTML version.' });
 
-  // Not connected: a JSON sentence with 503.
+  // Not connected: a JSON sentence with 503 (for an email other than the one fetched last, which is kept a minute).
   await engine.stop();
   const offline = await get(`/api/messages/${rich}/html`);
   assert.equal(offline.statusCode, 503);
@@ -276,4 +280,70 @@ test('the attachment and "view as sent" routes: types, headers, inline images, a
 
   // Signed out: refused.
   assert.equal((await app.app.inject({ method: 'GET', url: `/api/messages/${rich}/html` })).statusCode, 401);
+});
+
+// An invented delivery: the mail server's own results on top, folded, and an older header from further back (it could
+// have been written by anyone) below the Received line.
+const CHECKED = `Authentication-Results: mx.example.com;
+ spf=pass (sender ok) smtp.mailfrom=robin@example.org;
+ dkim=pass header.d=example.org header.s=s1;
+ dkim=fail header.d=lists.example.net;
+ dmarc=pass (p=REJECT) header.from=example.org
+Received: from mail.example.org by mx.example.com; Tue, 02 Dec 2025 09:30:01 +1100
+Authentication-Results: elsewhere.example; spf=fail smtp.mailfrom=robin@example.org
+From: Robin Vale <robin@example.org>
+To: Sam Ortega <sam@example.com>
+Subject: Shelves <b>now</b>
+Date: Tue, 02 Dec 2025 09:30:00 +1100
+Message-ID: <checked-1@example.org>
+Content-Type: text/plain; charset=utf-8
+
+Twelve shelves & a café.
+`;
+
+test('an email\'s original: its source under the SPF, DKIM and DMARC results of its topmost Authentication-Results header', async (t) => {
+  fresh();
+  imap.add('INBOX', CHECKED);
+  imap.add('INBOX', eml({ id: 'unchecked-1@example.net', from: 'Jo Park <jo@example.net>', subject: 'Plain', date: new Date(), body: 'Just text.' }));
+  const app = await makeApp();
+  t.after(() => app.app.close());
+  const { cookie, userId } = await owner(app);
+  const { engine } = engineFor(t, app.db, userId, app.ctx.config.secretKey);
+  app.ctx.engine = engine;
+  await engine.start();
+  await waitFor('the first sync', () => syncState(app.db) === 'ok');
+  const get = (url: string) => call(app, cookie, 'GET', url);
+
+  const source = Buffer.from(CHECKED.replace(/\r?\n/g, '\r\n'));
+  assert.deepEqual(authResults(source), {
+    checkedBy: 'mx.example.com',
+    checks: [
+      { method: 'SPF', result: 'pass', about: 'robin@example.org' },
+      { method: 'DKIM', result: 'pass', about: 'example.org' },
+      { method: 'DKIM', result: 'fail', about: 'lists.example.net' },
+      { method: 'DMARC', result: 'pass', about: 'example.org' },
+    ],
+  });
+
+  const page = await get(`/api/messages/${rowOf(app.db, 'checked-1@example.org').id}/original`);
+  assert.equal(page.statusCode, 200);
+  assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
+  assert.equal(page.headers['content-security-policy'], AS_SENT_CSP);
+  assert.equal(page.headers['x-content-type-options'], 'nosniff');
+  assert.equal(page.headers['cache-control'], 'no-transform');
+  assert.ok(page.body.includes('<tr><th>SPF</th><td><b>PASS</b> robin@example.org</td></tr>'), page.body);
+  assert.ok(page.body.includes('<tr><th>DKIM</th><td><b>FAIL</b> lists.example.net</td></tr>'));
+  assert.ok(page.body.includes('<tr><th>checked by</th><td>mx.example.com</td></tr>'));
+  assert.ok(!page.body.includes('elsewhere.example</td>'), 'only the topmost header is read');
+  // Every byte, escaped: the subject's tags are text, not markup.
+  assert.ok(page.body.includes('Subject: Shelves &lt;b&gt;now&lt;/b&gt;\r\n'));
+  assert.ok(page.body.includes('Twelve shelves &amp; a café.'));
+
+  const unchecked = await get(`/api/messages/${rowOf(app.db, 'unchecked-1@example.net').id}/original`);
+  assert.equal(unchecked.statusCode, 200);
+  assert.ok(unchecked.body.includes('<p>Its mail server recorded no SPF, DKIM or DMARC results for this email.</p>'));
+  assert.ok(!unchecked.body.includes('<table>'));
+
+  assert.equal((await get('/api/messages/nope/original')).statusCode, 404);
+  assert.equal((await app.app.inject({ method: 'GET', url: `/api/messages/${rowOf(app.db, 'checked-1@example.org').id}/original` })).statusCode, 401);
 });

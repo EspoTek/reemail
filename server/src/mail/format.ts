@@ -195,6 +195,7 @@ function mailto(email: string): string {
 
 const LINK = /([^-]*)([^-]*)/g;
 
-function esc(s: string): string {
+/** Text made safe to put in HTML, attribute values included. */
+export function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }

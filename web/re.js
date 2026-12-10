@@ -242,6 +242,7 @@
    * 'ArrowLeft', ' ', and with modifiers 'mod+z', 'mod+shift+z', 'alt+c'. Typing in a field is ignored
    * (except Escape). Return true from the handler to preventDefault. Returns an unbind function.
    */
+  var keyListeners = [];
   RE.keys = function (handler) {
     function onKey(e) {
       var t = e.target;
@@ -254,8 +255,19 @@
       else if (e.altKey) key = 'alt+' + (e.shiftKey ? 'shift+' : '') + key.toLowerCase();
       if (handler(key, e) === true) e.preventDefault();
     }
+    keyListeners.push(onKey);
     document.addEventListener('keydown', onKey);
-    return function () { document.removeEventListener('keydown', onKey); };
+    return function () {
+      document.removeEventListener('keydown', onKey);
+      keyListeners.splice(keyListeners.indexOf(onKey), 1);
+    };
+  };
+  /**
+   * Keys pressed in another document go to the same handlers: a same-origin frame (an email as it was sent) that has
+   * the focus once it is clicked. The frame's document goes when the frame does, and its listeners with it.
+   */
+  RE.keysFrom = function (doc) {
+    keyListeners.forEach(function (onKey) { doc.addEventListener('keydown', onKey); });
   };
 
   // ───────────────────────── talking to the server ─────────────────────────
@@ -924,6 +936,15 @@
     var t = threadById(id);
     if (!t) throw new Error('reemail: no thread ' + id);
     return t;
+  };
+
+  /** One email by its message id, and the stored thread that holds it: { thread, message }. */
+  RE.messageAt = function (id) {
+    for (var i = 0; i < S.threads.length; i++) {
+      var ms = S.threads[i].messages;
+      for (var j = 0; j < ms.length; j++) if (ms[j].id === id) return { thread: S.threads[i], message: ms[j] };
+    }
+    throw new Error('reemail: no message ' + id);
   };
 
   /** Fetch one thread from the server (e.g. a Done email linked from a to-do) and store it in state. */

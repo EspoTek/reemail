@@ -613,7 +613,10 @@
   body.as-sent-open #app, body.as-sent-open #top { visibility: hidden; }
   .as-sent { position: fixed; inset: 0 0 var(--bar) 0; z-index: 33; display: flex; justify-content: center; padding: clamp(.5rem, 3vh, 2rem) 2rem; }
   .as-sent-in { width: min(100%, 52rem); display: flex; flex-direction: column; border: 1px solid var(--ink); background: var(--paper); }
-  .as-sent-hd { flex: none; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .55rem .9rem .5rem; border-bottom: 1px solid var(--ink); }
+  .as-sent-hd { flex: none; display: flex; align-items: baseline; gap: 1rem; padding: .55rem .9rem .5rem; border-bottom: 1px solid var(--ink); }
+  /* Who sent it, with their real address, as on every other screen. */
+  .as-sent-hd .from { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: .8ch; flex-wrap: wrap; }
+  .as-sent-hd .lbl { flex: none; }
   .as-sent-pg { position: relative; flex: 1 1 0; min-height: 0; }
   .as-sent-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ink); }
   /* Eight dots in a ring, one dark with a fading tail, stepping round an eighth at a time like a page turning. */
@@ -623,6 +626,12 @@
   /* Mail is written for white paper, by day and by night. It shows once it has loaded, over the line that waits for it. */
   .as-sent iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; visibility: hidden; }
   .as-sent iframe.ready { visibility: visible; }
+  /* The email's files, under it as Gmail lists them, in reemail's own ink. Many files scroll here, not over the email. */
+  .as-sent-ft { flex: none; max-height: 30%; overflow-y: auto; display: flex; gap: 1rem; align-items: baseline; padding: .6rem .9rem .65rem; border-top: 1px solid var(--ink); }
+  .as-sent-ft .lbl { flex: none; }
+  .as-sent-ft .atts { min-width: 0; }
+  /* A picture's small copy, beside its name: the picture itself, never cropped. */
+  .att .ath { height: 2.6rem; max-width: 5rem; object-fit: contain; vertical-align: middle; margin-right: .8ch; border: 1px solid var(--grey); background: #fff; }
 
   /* A bucket's colour: style="--h: <hue>; --print: url(#hue-<hue>)" (hueStyle). What is inside goes through --print;
      the element's own border is drawn here, last, over each part's own border colour. On an inked row (.on) a swatch
@@ -1008,24 +1017,43 @@
   }
   /** All attachments across a thread's messages (lead message first), each carrying messageId and index n. */
   function threadAttachments(t) {
-    var out = [];
     var ld = lead(t);
     var msgs = [ld].concat(t.messages.filter(function (m) { return m !== ld; }).reverse());
-    msgs.forEach(function (m) {
-      (m.attachments || []).forEach(function (att, idx) {
-        out.push({
-          messageId: m.id,
-          index: idx,
-          filename: att.filename || 'attachment',
-          contentType: att.contentType || '',
-          size: att.size || 0,
-          opens: att.opens
-        });
-      });
+    return [].concat.apply([], msgs.map(messageAttachments));
+  }
+  /** One email's attachments, each carrying messageId and index n. */
+  function messageAttachments(m) {
+    return (m.attachments || []).map(function (att, idx) {
+      return {
+        messageId: m.id,
+        index: idx,
+        filename: att.filename || 'attachment',
+        contentType: att.contentType || '',
+        size: att.size || 0,
+        opens: att.opens
+      };
     });
-    return out;
+  }
+  /**
+   * The files as rows to open or download, keys 1 to 9 on the first nine. A file the browser shows opens in a new tab
+   * (a window of the desktop app); any other file is saved, and so is every file by "download". A download never opens
+   * a tab: the desktop app would leave that window empty. thumbs: a picture the browser shows comes with a small copy
+   * of itself, as under an email as it was sent.
+   */
+  function attsHtml(atts, thumbs) {
+    return '<div class="atts">' + atts.map(function (f, i) {
+      var k = i < 9 ? '<span class="ak">' + (i + 1) + '</span>' : '';
+      var sz = fmtSize(f.size), url = attUrl(f.messageId, f.index, false);
+      var thumb = thumbs && f.opens && /^image\//i.test(f.contentType) ? '<img class="ath" src="' + url + '" alt="" loading="lazy">' : '';
+      return '<div class="att">' + k +
+        '<a class="an" data-att="' + i + '" href="' + url + '"' +
+          (f.opens ? ' target="_blank" rel="noopener noreferrer"' : ' download') + '>' + thumb + esc(f.filename) + '</a>' +
+        (sz ? '<span class="asz">' + esc(sz) + '</span>' : '') +
+        '<a class="ad" href="' + attUrl(f.messageId, f.index, true) + '" download>download</a></div>';
+    }).join('') + '</div>';
   }
   function htmlUrl(msgId) { return '/api/messages/' + encodeURIComponent(msgId) + '/html'; }
+  function originalUrl(msgId) { return '/api/messages/' + encodeURIComponent(msgId) + '/original'; }
   function attUrl(msgId, idx, download) {
     return '/api/messages/' + encodeURIComponent(msgId) + '/attachments/' + idx + (download ? '?download=1' : '');
   }
@@ -1146,21 +1174,12 @@
     if (to.length) rows.push(['to', esc(to.join(', '))]);
     if (cc.length) rows.push(['cc', esc(cc.join(', '))]);
     rows.push(['sent', esc(fmt.full(ld.date))]);
-    if (atts.length) {
-      // A file the browser shows opens in a new tab (a window of the desktop app); any other file is saved, and so is
-      // every file by "download". A download never opens a tab: the desktop app would leave that window empty.
-      rows.push(['attached', '<div class="atts">' + atts.map(function (f, i) {
-        var k = i < 9 ? '<span class="ak">' + (i + 1) + '</span>' : '';
-        var sz = fmtSize(f.size);
-        return '<div class="att">' + k +
-          '<a class="an" data-att="' + i + '" href="' + attUrl(f.messageId, f.index, false) + '"' +
-            (f.opens ? ' target="_blank" rel="noopener noreferrer"' : ' download') + '>' + esc(f.filename) + '</a>' +
-          (sz ? '<span class="asz">' + esc(sz) + '</span>' : '') +
-          '<a class="ad" href="' + attUrl(f.messageId, f.index, true) + '" download>download</a></div>';
-      }).join('') + '</div>']);
-    }
+    if (atts.length) rows.push(['attached', attsHtml(atts)]);
     if (t.status !== 'spam' && ld.hasHtml) {
       rows.push(['html', '<button class="mact" data-act="as-sent" data-arg="' + esc(ld.id) + '">view as sent</button>']);
+    }
+    if (t.status !== 'spam') {
+      rows.push(['source', '<button class="mact" data-act="original" data-arg="' + esc(ld.id) + '">original</button>']);
     }
     if (t.messages.length > 1) rows.push(['conversation', esc(fmt.count(t.messages.length, 'message'))]);
     rows.push(['account', esc(acct.email)]);
@@ -2102,7 +2121,8 @@
     var redoKey = MAC ? MOD + '+shift+z' : MOD + '+shift+z  ctrl+y';
     var secs = [
       ['anywhere', [['a', 'accounts'], ['n', 'night or day'], ['+  -', 'text size, four steps'], [MOD + '+z', 'undo the last thing'], [redoKey, 'redo'], ['esc', 'back'], ['?', 'this page']]],
-      ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view the email as sent (HTML)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details'],
+      ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view the email as sent (HTML)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details or the email as sent'],
+        ['o', 'the original from details: its source, with SPF, DKIM and DMARC'],
         [MOD + '+f', 'find in this email; enter for the next match']]],
       ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets'], ['s', 'check spam'], ['drag', 'move a bucket to a new place']]],
       ['sorting', [[letters, 'file it there, then:'], ['enter', 'no date'], ['1 2 3 4', 'today, tomorrow, later'], ['p', 'pick any date'],
@@ -2111,6 +2131,8 @@
         ['r', 'reply'], ['f', 'forward'], ['t', 'make a to-do'], ['x', 'done'], ['d', 'date'], ['m', 'move, then a letter'], [KICK, 'kick to the bottom of the list'], [DEL, 'bin'],
         ['o', 'sort: action date, newest, oldest'], ['e', 'rename the bucket (or click its name)'], ['esc', 'home']]],
       ['an open email', [['r f t x d m ' + KICK + ' ' + DEL, 'as in the list'], ['v', 'view as sent'], ['j  k', 'next email, previous email'], ['esc', 'back to the list']]],
+      ['an email as sent', [['space  ←', 'scroll a page down, up'], ['↓ ↑', 'scroll a little'], ['1 2 ...', 'open a file'], ['r  f', 'reply, forward'],
+        ['o', 'its original: source, SPF, DKIM, DMARC'], ['esc', 'close']]],
       ['writing mail', [[MOD + '+enter', 'send'], [ALT + '+c', 'show Cc'], [ALT + '+a', 'reply all (when replying)'], [ALT + '+e', 'edit recipients (when replying)'], [ALT + '+f', 'attach a file'], ['esc', 'back (the draft is kept)']]],
       ['search', [['type', 'results come up as you type'], ['enter  ↓', 'go from the search box to the results'], ['enter', 'open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail, or not spam (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
       ['check spam', [['↓ ↑  j k', 'choose'], ['enter', 'open'], ['u', 'not spam, move to new mail'], ['esc', 'back']]],
@@ -2343,16 +2365,29 @@
       if (!ld || !ld.hasHtml) return;
       add('v', 'view as sent', function () { openAsSent(ld.id); }, { pri: 3 });
     }
+    /** The keys of the screen under the email modal, as they would be with it shut. */
+    function underneath() {
+      var keep = V.asSent;
+      V.asSent = null;
+      try { return bindings().items; } finally { V.asSent = keep; }
+    }
+    function original(t) {
+      if (!t || t.status === 'spam') return;
+      var ld = lead(t);
+      if (!ld) return;
+      add('o', 'original', function () { openOriginal(ld.id); }, { pri: 4 });
+    }
+    /** 1 to 9 open the first nine files listed on screen (attsHtml). */
+    function fileKeys(atts) {
+      atts.slice(0, 9).forEach(function (f, idx) {
+        add(String(idx + 1), f.filename, function () { openAttLink(idx); }, { set: 'open file' });
+      });
+    }
     function details(on, toggle, t) {
       if (on) {
         pages();
-        var atts = t ? threadAttachments(t) : [];
-        for (var ai = 0; ai < Math.min(9, atts.length); ai++) {
-          (function (idx, f) {
-            add(String(idx + 1), f.filename, function () { openAttLink(idx); }, { set: 'open file' });
-          })(ai, atts[ai]);
-        }
-        if (t) viewAsSent(t);
+        fileKeys(t ? threadAttachments(t) : []);
+        if (t) { viewAsSent(t); original(t); }
         sep();
         add('i', 'back to the email', toggle, { keys: ['i', 'Escape'] });
       } else {
@@ -2383,8 +2418,8 @@
     }
     /** What can be done to a filed email, from the list or with it open. */
     function bucketKeys(t) {
-      add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); });
-      add('f', 'forward', function () { openForward(t.id); }, { pri: 3 });
+      add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); }, { onEmail: true });
+      add('f', 'forward', function () { openForward(t.id); }, { pri: 3, onEmail: true });
       add('t', 'to-do', function () { startEmailTodo(t.id, V.name); }, { pri: 2 });
       add('x', 'done', listDone);
       add('d', 'date', function () { V.step = 'due'; render(); });
@@ -2426,7 +2461,24 @@
     var bs = RE.buckets(), hk = hotkeys(bs), a = arrival(), t, list;
 
     if (V.asSent) {
-      add('esc', 'close', closeAsSent, { keys: ['Escape', 'v', 'q'] });
+      var ms = V.asSent, ends = mailEnds();
+      add('space', 'next page', function () { scrollMail(1, 'page'); }, { keys: [' ', 'ArrowRight', 'PageDown'], repeat: true, hide: ends.bottom, pri: 2 });
+      add('←', 'previous page', function () { scrollMail(-1, 'page'); }, { keys: ['ArrowLeft', 'shift+space', 'PageUp'], repeat: true, hide: ends.top, pri: 4 });
+      add('↓', 'scroll down', function () { scrollMail(1, 'line'); }, { keys: ['ArrowDown'], repeat: true, hide: true });
+      add('↑', 'scroll up', function () { scrollMail(-1, 'line'); }, { keys: ['ArrowUp'], repeat: true, hide: true });
+      add('end', 'to the end', function () { scrollMail(1, 'end'); }, { keys: ['End'], hide: true });
+      add('home', 'to the top', function () { scrollMail(-1, 'end'); }, { keys: ['Home'], hide: true });
+      sep();
+      fileKeys(ms.atts);
+      sep();
+      // Reply and forward as on the screen under it, which knows what they act on (an arrival's reply also settles it).
+      underneath().forEach(function (it) {
+        if (it.onEmail) add(it.k, it.label, function () { V.asSent = null; it.run(); }, { pri: it.pri });
+      });
+      if (ms.view === 'sent') add('o', 'original', function () { switchMailModal('original'); }, { pri: 4 });
+      else if (ms.hasHtml) add('v', 'as sent', function () { switchMailModal('sent'); }, { pri: 4 });
+      sep();
+      add('esc', 'close', closeAsSent, { keys: ['Escape', ms.view === 'sent' ? 'v' : 'o', 'q'] });
     } else if (V.help) {
       pages();
       add('esc', 'close', closeHelp, { keys: ['Escape', '?', 'Enter', 'q'] });
@@ -2523,8 +2575,8 @@
       else {
         pages(PG.arr.page === 0 ? 'read it' : '');
         sep();
-        add('r', V.drafts[a.thread.id] ? 'reply (draft)' : 'reply', function () { arrReply(a); });
-        add('f', 'forward', function () { arrForward(a); }, { pri: 3 });
+        add('r', V.drafts[a.thread.id] ? 'reply (draft)' : 'reply', function () { arrReply(a); }, { onEmail: true });
+        add('f', 'forward', function () { arrForward(a); }, { pri: 3, onEmail: true });
         if (a.thread.status === 'inbox') add('enter', 'sort it', function () { arrSort(a); });
         else if (a.thread.status === 'bucket') add('enter', 'open it', function () { arrOpen(a); });
         add('esc', 'got it', function () { arrAck(a); });
@@ -2571,8 +2623,8 @@
         var sbs = RE.buckets(t.accountId), shk = hotkeys(sbs);
         if (sbs.length) letters('file it', pickBucket, null, sbs, shk);
         sep();
-        add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); });
-        add('f', 'forward', function () { openForward(t.id); }, { pri: 3 });
+        add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); }, { onEmail: true });
+        add('f', 'forward', function () { openForward(t.id); }, { pri: 3, onEmail: true });
         add('t', 'to-do', function () { startEmailTodo(t.id, 'sort'); }, { pri: 2 });
         add('x', 'done', function () { sortOut('done'); });
         add('s', 'skip', sortSkip, { pri: 2 });
@@ -2761,8 +2813,8 @@
         add('a', '', function () { toggleSide(true); }, { hide: true });
         common(true, true);
       } else {
-        add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); });
-        add('f', 'forward', function () { openForward(t.id); }, { pri: 3 });
+        add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); }, { onEmail: true });
+        add('f', 'forward', function () { openForward(t.id); }, { pri: 3, onEmail: true });
         add('t', 'to-do', function () { startEmailTodo(t.id, 'read'); }, { pri: 3 });
         if (t.status !== 'inbox') add('u', 'back to new', readUntriage, { pri: 1 });
         add('m', 'move', function () { V.step = 'move'; V.movePage = 0; render(); }, { pri: 2 });
@@ -3474,27 +3526,77 @@
     var a = (i * 45 - 90) * Math.PI / 180;
     return '<circle cx="' + (16 + 11 * Math.cos(a)).toFixed(2) + '" cy="' + (16 + 11 * Math.sin(a)).toFixed(2) + '" r="2.4" fill="currentColor" opacity="' + o + '"/>';
   }).join('') + '</svg>';
-  function openAsSent(msgId) { V.asSent = { id: msgId }; render(); }
+  /**
+   * One email in a modal: as it was sent (view 'sent', its HTML) or its original (view 'original': its source, under
+   * its mail server's SPF, DKIM and DMARC results). Its sender is on top with their real address; atts, its files, are
+   * listed under it as a mail client lists them under the email it shows.
+   */
+  function openAsSent(msgId) { openMailModal(msgId, 'sent'); }
+  function openOriginal(msgId) { openMailModal(msgId, 'original'); }
+  function openMailModal(msgId, view) {
+    var m = RE.messageAt(msgId).message;
+    V.asSent = { id: msgId, view: view, from: m.from, hasHtml: m.hasHtml, atts: messageAttachments(m) };
+    render();
+  }
+  function switchMailModal(view) { V.asSent.view = view; render(); }
   function closeAsSent() { V.asSent = null; render(); }
-  /** Draws the modal when it opens, and only then: drawing it again would load the email again. */
+  /** The scrolling element of the email on show, once it has loaded; null before. */
+  function mailScroller() {
+    var frame = $('as-sent').querySelector('iframe.ready');
+    return frame ? frame.contentDocument.scrollingElement : null;
+  }
+  /** Whether the email is scrolled to its top and to its bottom (both before it loads). */
+  function mailEnds() {
+    var s = mailScroller();
+    if (!s) return { top: true, bottom: true };
+    return { top: s.scrollTop <= 0, bottom: s.scrollTop + s.clientHeight >= s.scrollHeight - 1 };
+  }
+  /** d: 1 down, -1 up. by: 'page' (a screen less a few lines, as space does in a browser), 'line', or 'end' (to the top or bottom). */
+  function scrollMail(d, by) {
+    var s = mailScroller();
+    if (!s) return;
+    if (by === 'end') { s.scrollTo({ top: d > 0 ? s.scrollHeight : 0 }); return; }
+    var step = by === 'page' ? Math.max(40, s.clientHeight - 60) : 40;
+    s.scrollBy({ top: d * step, behavior: by === 'page' && !REDUCED_MOTION.matches ? 'smooth' : 'auto' });
+  }
+  /** Draws the modal when it opens or changes view, and only then: drawing it again would load the email again. */
   function drawAsSent() {
-    var box = $('as-sent'), url = V.asSent ? htmlUrl(V.asSent.id) : '';
+    var box = $('as-sent'), m = V.asSent;
+    var url = m ? (m.view === 'sent' ? htmlUrl(m.id) : originalUrl(m.id)) : '';
     document.body.classList.toggle('as-sent-open', url !== '');
     if ((box.dataset.url || '') === url) return;
     box.dataset.url = url;
     if (url === '') { box.innerHTML = ''; return; }
-    // The server sends it sandboxed (no scripts, forms or plugins; links open a new tab); the frame says the same.
-    box.innerHTML = '<div class="as-sent" role="dialog" aria-modal="true" aria-label="The email as it was sent"><div class="as-sent-in">' +
-      '<div class="as-sent-hd"><span class="lbl">as it was sent</span><button class="mact" data-act="as-sent-close">close</button></div>' +
+    var title = m.view === 'sent' ? 'The email as it was sent' : 'The email\'s original';
+    // The server sends it sandboxed (no scripts, forms or plugins; links open a new tab); the frame says the same. It
+    // is same-origin, so the keys here scroll it and keys pressed in it (once it is clicked) still work.
+    // The files are reemail's own, outside the frame: the sandbox would stop their downloads.
+    box.innerHTML = '<div class="as-sent" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><div class="as-sent-in">' +
+      '<div class="as-sent-hd"><span class="from">' + senderHtml(m.from) + '</span>' +
+        '<span class="lbl">' + (m.view === 'sent' ? 'as it was sent' : 'original') + '</span>' +
+        '<button class="mact" data-act="as-sent-close">close</button></div>' +
       '<div class="as-sent-pg"><div class="as-sent-wait" role="status" aria-label="Getting the email from the mail server">' + SPINNER + '</div>' +
-      '<iframe src="' + esc(url) + '" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="The email as it was sent"></iframe></div></div></div>';
-    var frame = box.querySelector('iframe');
-    frame.addEventListener('load', function () { frame.classList.add('ready'); });
+      '<iframe src="' + esc(url) + '" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="' + esc(title) + '"></iframe></div>' +
+      (m.atts.length ? '<div class="as-sent-ft"><div class="lbl">' + esc(fmt.count(m.atts.length, 'file')) + '</div>' + attsHtml(m.atts, true) + '</div>' : '') +
+      '</div></div>';
+    var frame = box.querySelector('iframe'), ends = '';
+    frame.addEventListener('load', function () {
+      frame.classList.add('ready');
+      RE.keysFrom(frame.contentDocument);
+      // The legend offers the next and previous page only where there is one.
+      var track = function () {
+        var e = mailEnds(), now = e.top + ',' + e.bottom;
+        if (now !== ends) { ends = now; renderLegend(); }
+      };
+      frame.contentWindow.addEventListener('scroll', track);
+      frame.contentWindow.addEventListener('resize', track);
+      track();
+    });
     // A click on the paper around it closes it too.
     box.firstChild.addEventListener('click', function (e) { if (e.target === box.firstChild) closeAsSent(); });
   }
   function openAttLink(idx) {
-    var el = app.querySelector('[data-att="' + idx + '"]');
+    var el = (V.asSent ? $('as-sent') : app).querySelector('[data-att="' + idx + '"]');
     if (el) el.click();
   }
   /** Snapshot of the screen and item in front of the owner, sent with every undoable action. */
@@ -5602,7 +5704,7 @@
     add: startAdd,
     home: goHome,
     'sent-wait': sentWait, 'sent-done': sentDone, 'sent-keep': sentKeep,
-    'as-sent': openAsSent, 'as-sent-close': closeAsSent
+    'as-sent': openAsSent, 'as-sent-close': closeAsSent, original: openOriginal
   };
 
   function isField(el) { return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'); }
