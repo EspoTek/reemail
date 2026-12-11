@@ -16,6 +16,8 @@ import type { PassProgress } from './sync.ts';
 import { reparseBatch } from './reparse.ts';
 import { readSource } from './source.ts';
 import type { StoredLocation } from './source.ts';
+import { searchFolders } from './found.ts';
+import type { FoundHit } from './found.ts';
 
 const SENT_CHECK_MS = 10 * 60_000;
 /** How often the folders the owner switched on, and Junk, are checked: a server rule files mail there without INBOX hearing of it. */
@@ -95,24 +97,36 @@ export class AccountRunner {
   }
 
   /**
-   * A stored message's source, read over this account's live connection (read-only): 'gone' when it is no longer on
-   * the server where it was stored, 'offline' when the account is not connected right now. When the connection dies
-   * under the read (the server stopped answering, see imapClient), it is read once more over the next connection.
+   * A message's source, read over this account's live connection (read-only): 'gone' when it is no longer on the
+   * server where it was seen, 'offline' when the account is not connected right now.
    */
-  async fetchSource(at: StoredLocation): Promise<Buffer | 'gone' | 'offline'> {
+  fetchSource(at: StoredLocation): Promise<Buffer | 'gone' | 'offline'> {
+    return this.onConnection(client => readSource(client, at));
+  }
+
+  /** Older mail on the server that holds every word, over this account's live connection (read-only); see searchFolders. */
+  searchFolders(words: string[]): Promise<FoundHit[] | 'offline'> {
+    return this.onConnection(client => searchFolders(client, loadAccount(this.ctx.db, this.accountId), words));
+  }
+
+  /**
+   * Runs a read on this account's live connection: 'offline' when the account is not connected right now. When the
+   * connection dies under the read (the server stopped answering, see imapClient), it runs once more over the next
+   * connection. Afterwards the connection goes back to INBOX, to idle there.
+   */
+  private async onConnection<T>(read: (client: ImapFlow) => Promise<T>): Promise<T | 'offline'> {
     const client = this.client;
     if (client === null || !client.usable) return 'offline';
     try {
       try {
-        return await readSource(client, at);
+        return await read(client);
       } catch (err) {
         if (client.usable) throw err;
         const next = await this.nextClient();
         if (next === null) return 'offline';
-        return await readSource(next, at);
+        return await read(next);
       }
     } finally {
-      // Reading may have left the connection on another folder: back to INBOX, to idle there.
       this.request('inbox');
     }
   }

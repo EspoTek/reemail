@@ -60,6 +60,36 @@ export interface ThreadView {
   messages: MessageView[];
 }
 
+/**
+ * Older mail found on a mail server (GET /api/search/server): in the account's Sent, Archive or All Mail folder, and
+ * not held by reemail. ref opens it (GET /api/found/:ref) and is its messages' id for attachments, the email as sent
+ * and the original. from: its sender; for mail you sent, the first person it went to (as a thread of your own mail
+ * shows). where: 'sent' when found in Sent, else 'archive'.
+ */
+export interface FoundView {
+  ref: string;
+  accountId: string;
+  subject: string;
+  from: Person;
+  date: number;
+  where: 'sent' | 'archive';
+}
+
+/** A search of older mail on the mail servers. notConnected: the addresses of accounts not searched, as they are not connected right now. */
+export interface FoundSearch {
+  found: FoundView[];
+  notConnected: string[];
+}
+
+/** One email found on a mail server, read from there: message.id is its ref. */
+export interface FoundMessage {
+  ref: string;
+  accountId: string;
+  subject: string;
+  where: 'sent' | 'archive';
+  message: MessageView;
+}
+
 export interface AttachmentView {
   filename: string;
   contentType: string;
@@ -207,11 +237,24 @@ export interface MailEngine {
   /** Send a new email from an account. It starts a thread of its own. */
   compose(userId: string, accountId: string, subject: string, draft: Draft): Promise<{ threadId: string; message: MessageView }>;
   /**
-   * The raw source of a stored message, fetched from the mail server read-only (BODY.PEEK) over the account's
-   * connection. HTTP errors: 404 when the message is not this user's or no longer on the server, 503 when the
-   * account is not connected right now.
+   * The raw source of a stored message (its id) or of one found on a mail server (its ref, FoundView), fetched from
+   * the mail server read-only (BODY.PEEK) over the account's connection. HTTP errors: 404 when the message is not this
+   * user's or no longer on the server, 503 when the account is not connected right now.
    */
   fetchSource(userId: string, messageId: string): Promise<Buffer>;
+  /**
+   * Older mail on the mail servers: every word in the subject, sender, To, Cc or text of an email in an account's
+   * Sent, Archive or All Mail folder that reemail does not hold. Every account of this user's, or one (a 404 when it
+   * is not theirs). Newest first, at most 50. Read-only (IMAP SEARCH in folders opened with EXAMINE).
+   */
+  searchServer(userId: string, q: string, accountId: string | undefined): Promise<FoundSearch>;
+  /** An email found on a mail server, read from there and not stored. HTTP errors as fetchSource. */
+  openFound(userId: string, ref: string): Promise<FoundMessage>;
+  /**
+   * Stores an email found on a mail server, so it can be replied to or forwarded: in the conversation it belongs to,
+   * or as a thread of its own, filed as Done. Changes nothing on the mail server. Returns the thread's id.
+   */
+  keepFound(userId: string, ref: string): Promise<string>;
   /** An action or undo queued changes in this account's mail_changes: work through them now (also done on every connect). */
   changesQueued(accountId: string): void;
   /** The folders that can be switched on for an account, from the mail server now. HTTP error 503 when the account is not connected right now. */

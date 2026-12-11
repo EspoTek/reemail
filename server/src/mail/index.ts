@@ -8,6 +8,7 @@ import { describeError, imapClient, smtpTransport, withTimeout } from './connect
 import { compose, forward, httpError, sendReply } from './send.ts';
 import type { Sent, SendContext } from './send.ts';
 import { fetchSource } from './source.ts';
+import { keepFound, openFound, searchServer } from './found.ts';
 
 const TEST_TIMEOUT_MS = 20_000;
 
@@ -48,6 +49,8 @@ export function createMailEngineWith(deps: MailEngineDeps, options: EngineOption
     db, secretKey: config.secretKey, tls: options.tls, sentCopyDelayMs: options.sentCopyDelayMs,
     fetchSource: (userId, messageId) => fetchSource({ db, runners }, userId, messageId),
   };
+
+  const foundCtx = { db, runners, log: options.log };
 
   /** After sending: tell clients about the thread, and look for the copy in Sent when it is due. */
   function sent(userId: string, s: Sent): Sent {
@@ -102,6 +105,20 @@ export function createMailEngineWith(deps: MailEngineDeps, options: EngineOption
 
     fetchSource(userId, messageId) {
       return sendCtx.fetchSource(userId, messageId);
+    },
+
+    searchServer(userId, q, accountId) {
+      return searchServer(foundCtx, userId, q, accountId);
+    },
+
+    openFound(userId, ref) {
+      return openFound(foundCtx, userId, ref);
+    },
+
+    async keepFound(userId, ref) {
+      const threadId = await keepFound(foundCtx, userId, ref, Date.now());
+      events.threadsChanged(userId, [threadId]);
+      return threadId;
     },
 
     changesQueued(accountId) {

@@ -7,7 +7,7 @@ import { call, makeApp, owner, seedAccount, type TestApp } from './core-helpers.
 
 let uid = 1000;
 
-interface Mail { from?: Person; to?: Person[]; cc?: Person[]; body?: string; date: number; mine?: boolean }
+interface Mail { from?: Person; to?: Person[]; cc?: Person[]; subject?: string; body?: string; files?: string[]; date: number; mine?: boolean }
 
 /** A thread with these messages, as the mail engine stores them. Returns the thread id. */
 function thread(t: TestApp, userId: string, accountId: string, subject: string, status: string, mails: Mail[]): string {
@@ -22,9 +22,10 @@ function thread(t: TestApp, userId: string, accountId: string, subject: string, 
     const sender = m.from ?? { name: 'Sam', email: 'work@example.test' };
     t.db.prepare(`INSERT INTO messages (id, account_id, thread_id, folder_path, uidvalidity, uid, message_id, in_reply_to, references_json,
         subject, from_name, from_email, to_json, cc_json, date, body_text, snippet, attachments_json, mine, created_at)
-      VALUES (?, ?, ?, 'INBOX', 1, ?, ?, NULL, '[]', ?, ?, ?, ?, ?, ?, ?, '', '[]', ?, ?)`).run(
-      newId(), accountId, id, uid, `${uid}@example.test`, subject, sender.name, sender.email,
-      JSON.stringify(m.to ?? []), JSON.stringify(m.cc ?? []), m.date, m.body ?? '', m.mine ? 1 : 0, m.date);
+      VALUES (?, ?, ?, 'INBOX', 1, ?, ?, NULL, '[]', ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`).run(
+      newId(), accountId, id, uid, `${uid}@example.test`, m.subject ?? subject, sender.name, sender.email,
+      JSON.stringify(m.to ?? []), JSON.stringify(m.cc ?? []), m.date, m.body ?? '',
+      JSON.stringify((m.files ?? []).map((filename) => ({ filename, contentType: 'application/pdf', size: 1234 }))), m.mine ? 1 : 0, m.date);
   }
   return id;
 }
@@ -81,6 +82,41 @@ test('search: every word, in subject, sender or text, any status, newest first',
   }
   assert.equal((await call(t, cookie, 'GET', '/api/search')).statusCode, 400);
   assert.equal((await call(t, cookie, 'GET', `/api/search?q=oak&accountId=${theirs}`)).statusCode, 404);
+});
+
+test('search: recipients, file names and each email\'s own subject, field by field', async () => {
+  const { t, cookie, userId, work } = await setup();
+  const kim = { name: 'Kim "KJ" Lee', email: 'kim@lee.example' };
+  const me = { name: 'Sam', email: 'work@example.test' };
+  // Mail you sent to Kim only, never answered: filed as Done, and Kim is only in To.
+  const toKim = thread(t, userId, work, 'Quote for the deck', 'done', [{ mine: true, from: me, to: [kim], body: 'Here it is.', date: T0 }]);
+  // Robin wrote, with Jo in Cc and a file.
+  const withFile = thread(t, userId, work, 'Plans', 'bucket', [
+    { from: robin, to: [me], cc: [jo], body: 'Attached.', files: ['Floor-plan_v2.pdf'], date: T0 + DAY },
+  ]);
+  // A reply that changed the subject: the thread keeps its first one.
+  const renamed = thread(t, userId, work, 'Lunch', 'inbox', [
+    { from: robin, to: [me], body: 'Thursday?', date: T0 + 2 * DAY },
+    { from: robin, to: [me], subject: 'Re: Lunch (moved to Friday)', body: 'Sorry.', date: T0 + 3 * DAY },
+  ]);
+
+  const search = async (q: string) => {
+    const res = await call(t, cookie, 'GET', `/api/search?${new URLSearchParams({ q })}`);
+    assert.equal(res.statusCode, 200, res.body);
+    return (res.json().threads as ThreadView[]).map((x) => x.id);
+  };
+  assert.deepEqual(await search('kim'), [toKim], 'a name in To, on mail you sent');
+  assert.deepEqual(await search('lee.example'), [toKim], 'an address in To');
+  assert.deepEqual(await search('"KJ"'), [toKim], 'a quote, which the stored JSON escapes');
+  assert.deepEqual(await search('Jo Park'), [withFile], 'a name in Cc');
+  assert.deepEqual(await search('park.example'), [withFile], 'an address in Cc');
+  assert.deepEqual(await search('floor-plan_v2'), [withFile], 'a file name');
+  assert.deepEqual(await search('plan pdf'), [withFile]);
+  assert.deepEqual(await search('kim deck'), [toKim], 'words can match different fields');
+  assert.deepEqual(await search('moved friday'), [renamed], 'an email\'s own subject');
+  for (const q of ['email', 'filename', 'contentType', 'size', 'application/pdf', '1234']) {
+    assert.deepEqual(await search(q), [], `"${q}" is in the stored JSON but not in any field searched`);
+  }
 });
 
 test('search returns at most 50 threads', async () => {

@@ -40,6 +40,9 @@ export function fakeEngine(): FakeEngine {
     async forward() { throw new Error('the fake engine does not send'); },
     async compose() { throw new Error('the fake engine does not send'); },
     async fetchSource() { throw new Error('the fake engine has no mail server'); },
+    async searchServer() { throw new Error('the fake engine has no mail server'); },
+    async openFound() { throw new Error('the fake engine has no mail server'); },
+    async keepFound() { throw new Error('the fake engine has no mail server'); },
     changesQueued(id) { engine.calls.push(`changes:${id}`); },
     async listFolders() {
       if (engine.folders === 'offline') throw Object.assign(new Error('offline'), { statusCode: 503 });

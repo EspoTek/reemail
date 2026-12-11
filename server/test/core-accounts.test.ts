@@ -127,10 +127,10 @@ test('the OpenAPI document lists every API route', async () => {
     .flatMap(([path, ops]) => Object.keys(ops).map((m) => `${m.toUpperCase()} ${path}`)).sort();
   assert.deepEqual(listed, [
     'DELETE /api/accounts/{id}', 'DELETE /api/auth/two-step', 'DELETE /api/buckets/{id}', 'DELETE /api/uploads/{id}', 'GET /api/accounts', 'GET /api/accounts/{id}/folders', 'GET /api/accounts/{id}/spam', 'GET /api/auth/me', 'GET /api/buckets', 'GET /api/compat', 'GET /api/contacts',
-    'GET /api/events', 'GET /api/messages/{id}/attachments/{n}', 'GET /api/messages/{id}/html', 'GET /api/messages/{id}/original', 'GET /api/search', 'GET /api/setup/discover', 'GET /api/state', 'GET /api/status', 'GET /api/threads/{id}', 'GET /api/threads/{id}/recipients',
+    'GET /api/events', 'GET /api/found/{ref}', 'GET /api/messages/{id}/attachments/{n}', 'GET /api/messages/{id}/html', 'GET /api/messages/{id}/original', 'GET /api/search', 'GET /api/search/server', 'GET /api/setup/discover', 'GET /api/state', 'GET /api/status', 'GET /api/threads/{id}', 'GET /api/threads/{id}/recipients',
     'PATCH /api/accounts/{id}', 'PATCH /api/auth/me', 'PATCH /api/buckets/{id}', 'POST /api/accounts', 'POST /api/accounts/test', 'POST /api/actions',
     'POST /api/auth/login', 'POST /api/auth/logout', 'POST /api/auth/owner', 'POST /api/auth/password', 'POST /api/auth/two-step', 'POST /api/auth/two-step/secret',
-    'POST /api/buckets', 'POST /api/compose', 'POST /api/redo', 'POST /api/threads/{id}/forward', 'POST /api/threads/{id}/open', 'POST /api/threads/{id}/reply',
+    'POST /api/buckets', 'POST /api/compose', 'POST /api/found/{ref}/keep', 'POST /api/redo', 'POST /api/threads/{id}/forward', 'POST /api/threads/{id}/open', 'POST /api/threads/{id}/reply',
     'POST /api/undo', 'POST /api/uploads', 'PUT /api/accounts/{id}/folders',
   ]);
   for (const ops of Object.values(doc.paths as Record<string, Record<string, { summary?: string }>>)) {

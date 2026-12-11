@@ -216,6 +216,7 @@ export class FakeImap {
                 const d = m.internalDate;
                 parts.push(` INTERNALDATE "${String(d.getUTCDate()).padStart(2, '0')}-${MONTHS[d.getUTCMonth()]}-${d.getUTCFullYear()} ${d.toISOString().slice(11, 19)} +0000"`);
               }
+              if (items.includes('ENVELOPE')) parts.push(` ENVELOPE ${this.envelope(m)}`);
               if (items.includes('BODY.PEEK[]')) parts.push(` BODY[] {${m.raw.length}}\r\n`, m.raw);
               parts.push(')\r\n');
               write(Buffer.concat(parts.map(p => (Buffer.isBuffer(p) ? p : Buffer.from(p)))));
@@ -287,26 +288,62 @@ export class FakeImap {
     return uid => ranges.some(([lo, hi]) => uid >= lo && uid <= hi);
   }
 
+  /** Whether the message meets every criterion (RFC 3501 6.4.4): keys in a row are ANDed, OR and NOT take the next one or two. */
   private matches(box: FakeBox, m: FakeMessage, criteria: string[]): boolean {
-    for (let i = 0; i < criteria.length; i++) {
-      const key = criteria[i]!.toUpperCase();
-      if (key === 'ALL') continue;
-      if (key === 'UID') { if (!this.uidSet(box, criteria[++i]!)(m.uid)) return false; continue; }
-      if (key === 'SINCE') {
-        const [d, mon, y] = criteria[++i]!.split('-');
-        if (m.internalDate.getTime() < Date.UTC(Number(y), MONTHS.indexOf(mon!), Number(d))) return false;
-        continue;
+    const text = m.raw.toString('utf8');
+    const split = text.indexOf('\r\n\r\n');
+    const head = (split < 0 ? text : text.slice(0, split)).replace(/\r\n(?=[ \t])/g, '');
+    const body = split < 0 ? '' : text.slice(split + 4);
+    const field = (name: string) => head.split('\r\n').filter(l => l.toLowerCase().startsWith(name + ':')).map(l => l.slice(name.length + 1)).join('\n');
+    let i = 0;
+    const one = (): boolean => {
+      const tok = criteria[i++]!;
+      if (tok.startsWith('(')) return this.matches(box, m, tokens(tok.slice(1, -1)));
+      const key = tok.toUpperCase();
+      switch (key) {
+        case 'ALL': return true;
+        case 'UID': return this.uidSet(box, criteria[i++]!)(m.uid);
+        case 'SINCE': {
+          const [d, mon, y] = criteria[i++]!.split('-');
+          return m.internalDate.getTime() >= Date.UTC(Number(y), MONTHS.indexOf(mon!), Number(d));
+        }
+        case 'HEADER': {
+          const name = criteria[i++]!.toLowerCase();
+          const value = criteria[i++]!.toLowerCase();
+          return head.toLowerCase().split('\r\n').some(l => l.startsWith(name + ':') && l.includes(value));
+        }
+        case 'SUBJECT': case 'FROM': case 'TO': case 'CC': return field(key.toLowerCase()).toLowerCase().includes(criteria[i++]!.toLowerCase());
+        case 'BODY': return body.toLowerCase().includes(criteria[i++]!.toLowerCase());
+        // Both sides are read before either is used, so the criteria after them line up.
+        case 'OR': { const a = one(); const b = one(); return a || b; }
+        case 'NOT': return !one();
+        default: throw new Error(`fake IMAP: search key ${key} not supported`);
       }
-      if (key === 'HEADER') {
-        const field = criteria[++i]!.toLowerCase();
-        const value = criteria[++i]!.toLowerCase();
-        const head = m.raw.toString('utf8').split('\r\n\r\n')[0]!.toLowerCase();
-        if (!head.split('\r\n').some(l => l.startsWith(field + ':') && l.includes(value))) return false;
-        continue;
-      }
-      throw new Error(`fake IMAP: search key ${key} not supported`);
-    }
-    return true;
+    };
+    let all = true;
+    while (i < criteria.length) if (!one()) all = false;
+    return all;
+  }
+
+  /** The message's ENVELOPE (RFC 3501 7.4.2), from its header fields. */
+  envelope(m: FakeMessage): string {
+    const text = m.raw.toString('utf8');
+    const head = text.slice(0, Math.max(0, text.indexOf('\r\n\r\n'))).replace(/\r\n(?=[ \t])/g, '');
+    const value = (name: string) => head.split('\r\n').find(l => l.toLowerCase().startsWith(name + ':'))?.slice(name.length + 1).trim();
+    const str = (v: string | undefined) => (v === undefined ? 'NIL' : `"${v.replace(/[\\"]/g, c => '\\' + c)}"`);
+    const addrs = (v: string | undefined) => {
+      if (v === undefined) return 'NIL';
+      return '(' + v.split(',').map(a => {
+        const angle = /^\s*(.*?)\s*<([^@>]+)@([^>]+)>\s*$/.exec(a);
+        const bare = /^\s*([^@\s]+)@(\S+)\s*$/.exec(a);
+        if (angle) return `(${str(angle[1] || undefined)} NIL ${str(angle[2])} ${str(angle[3])})`;
+        if (bare) return `(NIL NIL ${str(bare[1])} ${str(bare[2])})`;
+        throw new Error(`fake IMAP: can't read the address ${a}`);
+      }).join('') + ')';
+    };
+    const from = addrs(value('from'));
+    return `(${str(value('date'))} ${str(value('subject'))} ${from} ${from} ${value('reply-to') === undefined ? from : addrs(value('reply-to'))} ` +
+      `${addrs(value('to'))} ${addrs(value('cc'))} NIL ${str(value('in-reply-to'))} ${str(value('message-id'))})`;
   }
 }
 

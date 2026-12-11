@@ -975,6 +975,36 @@
   };
 
   /**
+   * Older mail on the mail servers: emails in each account's Sent, Archive or All Mail folder that reemail does not
+   * hold, newest first. Resolves { found, notConnected }: found are FoundView rows ({ ref, accountId, subject, from,
+   * date, where }), not threads, and are not kept in state; notConnected lists the addresses of accounts not searched.
+   */
+  RE.searchServer = function (query, accountId) {
+    var qs = 'q=' + encodeURIComponent(query);
+    if (accountId && accountId !== 'all') qs += '&accountId=' + encodeURIComponent(accountId);
+    return api('GET', '/api/search/server?' + qs);
+  };
+
+  /** One email found on a mail server, read from there and not stored: { ref, accountId, subject, where, message }. */
+  RE.openFound = function (ref) {
+    return api('GET', '/api/found/' + encodeURIComponent(ref));
+  };
+
+  /**
+   * Keeps an email found on a mail server so it can be replied to or forwarded: the server stores it (in its
+   * conversation, or filed as Done) and the thread is remembered in state. Resolves with the thread.
+   */
+  RE.keepFound = function (ref) {
+    return api('POST', '/api/found/' + encodeURIComponent(ref) + '/keep').then(function (t) {
+      if (!S) return t;
+      upsertThread(t);
+      replay();
+      emitSoon();
+      return RE.thread(t.id);
+    });
+  };
+
+  /**
    * Check spam for one mail account, newest first. Returns { junkPath, threads }; junkPath is null when the
    * mail server has no spam folder. Returned threads are remembered in state so notSpam and undo work on them.
    */

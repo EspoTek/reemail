@@ -13,7 +13,8 @@ import type { FullAttachment, FullMessage } from '../mail/parse.ts';
 import { OPENS_IN_BROWSER } from '../state/views.ts';
 import { ErrorSchema, jsonSchema } from './schemas.ts';
 
-const MessageParam = z.strictObject({ id: z.string().min(1).max(128) });
+/** A stored message's id, or the ref of one found on a mail server (FoundView), which is longer. */
+const MessageParam = z.strictObject({ id: z.string().min(1).max(4096) });
 const AttachmentParams = MessageParam.extend({ n: z.string().regex(/^\d{1,4}$/).describe('The attachment\'s index in the message\'s `attachments`.') });
 const AttachmentQuery = z.strictObject({ download: z.literal('1').optional().describe('Always download, even a file the browser could show.') });
 
