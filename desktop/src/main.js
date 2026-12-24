@@ -4,7 +4,7 @@
 // The window holds two views: the page (the server, or one of the app's own pages) and, only while an update is
 // on offer or under way over the server's pages, a one-line strip beneath it (pages/update.html). The strip takes
 // its height from the page rather than covering it, so the page's own legend stays in view.
-import { app, BaseWindow, Menu, WebContentsView, ipcMain, nativeTheme, screen, session, shell } from 'electron';
+import { app, BaseWindow, clipboard, Menu, WebContentsView, ipcMain, nativeTheme, screen, session, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkCompat, checkServer, serverUrlFrom } from './check.js';
@@ -200,8 +200,15 @@ function start() {
         { type: 'separator' },
         { role: 'selectAll' },
       );
-    } else if (params.selectionText) {
-      items.push({ role: 'copy' });
+    } else {
+      if (params.selectionText) items.push({ role: 'copy' });
+      if (params.mediaType === 'image' && params.hasImageContents) {
+        items.push({ label: 'Copy Image', click: () => contents.copyImageAt(params.x, params.y) });
+      }
+      // A link to the server itself is one of reemail's own controls (a file to open), not something to pass on.
+      if (params.linkURL && !isServer(params.linkURL)) {
+        items.push({ label: 'Copy Link', click: () => clipboard.writeText(params.linkURL) });
+      }
     }
     if (items.length) Menu.buildFromTemplate(items).popup();
   }
