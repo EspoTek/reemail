@@ -601,14 +601,42 @@
     .lh, .lr { column-gap: .7rem; padding: 0 .4rem; }
     .sugs { left: 0; }
   }
-  /* ── the email as it was sent: a modal over the page, the mail's own HTML in a sandboxed frame. It is the one place
-     mail keeps its own colours, so it sits outside every grey filter. The page behind is put away while it is open. ── */
+  /* ── the email as it was sent & Gmail-style reply: a modal over the page, outside every grey filter, on white paper ── */
   body.as-sent-open #app, body.as-sent-open #top { visibility: hidden; }
-  .as-sent { position: fixed; inset: 0 0 var(--bar) 0; z-index: 33; display: flex; justify-content: center; padding: clamp(.5rem, 3vh, 2rem) 2rem; }
-  .as-sent-in { width: min(100%, 52rem); display: flex; flex-direction: column; border: 1px solid var(--ink); background: var(--paper); }
-  .as-sent-hd { flex: none; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .55rem .9rem .5rem; border-bottom: 1px solid var(--ink); }
-  .as-sent-pg { position: relative; flex: 1 1 0; min-height: 0; }
-  .as-sent-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ink); }
+  .as-sent {
+    position: fixed; inset: 0 0 var(--bar) 0; z-index: 33; display: flex; justify-content: center;
+    padding: clamp(.4rem, 2vh, 1.4rem) 1.5rem; background: rgba(0, 0, 0, .18);
+  }
+  .as-sent-in {
+    width: min(100%, 60rem); display: flex; flex-direction: column; overflow: hidden;
+    background: #ffffff; color: #202124; border-radius: 12px; border: 1px solid #dadce0;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, .18);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 14px; line-height: 1.45;
+  }
+  .as-sent-in svg { display: block; fill: currentColor; }
+  .as-sent-in button { font-family: inherit; }
+  .as-sent-top {
+    flex: none; padding: 14px 20px 12px; border-bottom: 1px solid #eceff1; background: #fff;
+  }
+  .as-sent-subj-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .as-sent-subj { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 400; color: #1f1f1f; overflow-wrap: anywhere; }
+  .as-sent-meta { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .as-sent-av {
+    flex: none; width: 38px; height: 38px; border-radius: 50%; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 500;
+  }
+  .as-sent-who { flex: 1 1 0; min-width: 0; }
+  .as-sent-from { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
+  .as-sent-fn { font-size: 14px; font-weight: 600; color: #1f1f1f; }
+  .as-sent-fa { font-size: 12px; color: #5e5e5e; overflow-wrap: anywhere; }
+  .as-sent-to { font-size: 12px; color: #5e5e5e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .as-sent-rgt { flex: none; display: flex; align-items: center; gap: 4px; color: #5e5e5e; }
+  .as-sent-dt { font-size: 12px; color: #5e5e5e; white-space: nowrap; margin-right: 6px; }
+  .as-sent-pg { position: relative; flex: 1 1 0; min-height: 140px; background: #fff; }
+  .as-sent-in.has-reply .as-sent-pg { flex: 1 1 38%; min-height: 110px; border-bottom: 1px solid #eceff1; }
+  .as-sent-in.has-reply.gm-is-exp .as-sent-pg { flex: 0 0 0; min-height: 0; overflow: hidden; border-bottom: 0; }
+  .as-sent-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #5f6368; }
   /* Eight dots in a ring, one dark with a fading tail, stepping round an eighth at a time like a page turning. */
   .spin { width: 2rem; height: 2rem; animation: spin 1s steps(8) infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -616,6 +644,251 @@
   /* Mail is written for white paper, by day and by night. It shows once it has loaded, over the line that waits for it. */
   .as-sent iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; visibility: hidden; }
   .as-sent iframe.ready { visibility: visible; }
+  .as-sent-actions {
+    flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 12px 20px 16px; border-top: 1px solid #eceff1; background: #fff;
+  }
+  .as-sent-in.has-reply .as-sent-actions { display: none; }
+  .gm-apill {
+    display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 20px;
+    border: 1px solid #747775; border-radius: 18px; background: #fff; color: #444746;
+    font-size: 14px; font-weight: 500;
+  }
+  .gm-apill svg { width: 18px; height: 18px; }
+  .gm-apill:hover { background: #f2f2f2; color: #1f1f1f; }
+  .gm-reply-host { flex: none; display: none; flex-direction: column; min-height: 0; background: #f6f8fc; }
+  .as-sent-in.has-reply .gm-reply-host { display: flex; flex: 1 1 62%; }
+  .as-sent-in.has-reply.gm-is-exp .gm-reply-host { flex: 1 1 100%; }
+
+  /* ── Gmail reply card (Material 3) ── */
+  .gm-card {
+    flex: 1 1 0; min-height: 0; margin: 10px 16px 12px; display: flex; flex-direction: column;
+    background: #fff; border: 1px solid #dadce0; border-radius: 12px; color: #222;
+    box-shadow: 0 1px 2px 0 rgba(60, 64, 67, .3), 0 2px 6px 2px rgba(60, 64, 67, .15);
+    font-family: Arial, Helvetica, sans-serif; font-size: 14px;
+  }
+  .gm-card.gm-drag { outline: 2px dashed #1a73e8; outline-offset: -4px; background: #f8fbff; }
+  .gm-card.gm-sending { opacity: .8; }
+  .gm-recips { flex: none; border-bottom: 1px solid #eceff1; padding: 6px 10px; }
+  .gm-rrow { display: flex; align-items: flex-start; gap: 6px; }
+  .gm-mode-wrap { position: relative; flex: none; padding-top: 2px; }
+  .gm-mode-btn {
+    display: inline-flex; align-items: center; gap: 1px; height: 30px; padding: 0 6px;
+    border-radius: 4px; color: #444746;
+  }
+  .gm-mode-btn:hover { background: #f1f3f4; }
+  .gm-mode-btn svg { width: 18px; height: 18px; }
+  .gm-mode-btn svg:last-child { width: 16px; height: 16px; }
+  .gm-mode-menu {
+    position: absolute; left: 0; top: calc(100% + 4px); z-index: 40; min-width: 170px;
+    background: #fff; border-radius: 6px; padding: 6px 0;
+    box-shadow: 0 2px 10px rgba(60, 64, 67, .3), 0 1px 3px rgba(60, 64, 67, .15);
+  }
+  .gm-mopt {
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 16px;
+    color: #202124; font-size: 14px;
+  }
+  .gm-mopt:hover { background: #f1f3f4; }
+  .gm-mopt.on { background: #e8f0fe; color: #1967d2; font-weight: 500; }
+  .gm-mico svg { width: 18px; height: 18px; }
+  .gm-rfields { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .gm-rline { position: relative; display: flex; align-items: center; gap: 6px; min-height: 30px; }
+  .gm-rline-cc { border-top: 1px solid #f1f3f4; padding-top: 4px; }
+  .gm-rlbl { flex: none; font-size: 13px; color: #5f6368; width: 22px; }
+  .gm-pills { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .gm-pill {
+    display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 26px;
+    padding: 0 6px 0 3px; border: 1px solid #dadce0; border-radius: 13px; background: #fff;
+    font-size: 13px; color: #3c4043;
+  }
+  .gm-pav {
+    flex: none; width: 20px; height: 20px; border-radius: 50%; color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600;
+  }
+  .gm-plbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+  .gm-px {
+    width: 18px; height: 18px; border-radius: 50%; color: #5f6368; font-size: 15px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .gm-px:hover { background: #e8eaed; color: #202124; }
+  .gm-rin {
+    flex: 1 1 90px; min-width: 70px; height: 26px; font-size: 13px; color: #202124; caret-color: #202124;
+  }
+  .gm-rin::placeholder { color: #80868b; }
+  .gm-racts { flex: none; display: flex; align-items: center; gap: 2px; padding-top: 2px; }
+  .gm-cc-btn { font-size: 13px; color: #5f6368; padding: 4px 8px; border-radius: 4px; }
+  .gm-cc-btn:hover { background: #f1f3f4; color: #202124; text-decoration: underline; }
+  .gm-sugs {
+    position: absolute; left: 26px; right: 0; top: calc(100% + 2px); z-index: 42;
+    background: #fff; border-radius: 6px; padding: 4px 0;
+    box-shadow: 0 2px 10px rgba(60, 64, 67, .3), 0 1px 3px rgba(60, 64, 67, .15);
+  }
+  .gm-sug {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 12px; color: #202124;
+  }
+  .gm-sug:hover, .gm-sug.on { background: #e8f0fe; }
+  .gm-sug-txt { display: flex; flex-direction: column; min-width: 0; }
+  .gm-sug-n { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gm-sug-e { font-size: 12px; color: #5f6368; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .gm-err {
+    flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 14px; background: #fce8e6; color: #c5221f; font-size: 13px; border-bottom: 1px solid #f6aea9;
+  }
+  .gm-err-x { font-size: 16px; color: #c5221f; padding: 0 4px; }
+
+  .gm-body-wrap { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+  .gm-draft {
+    flex: 1 0 auto; min-height: 120px; padding: 12px 16px 8px; outline: none; caret-color: #202124;
+    font: 14px/1.5 Arial, Helvetica, sans-serif; color: #222; background: #fff; overflow-wrap: anywhere;
+  }
+  .gm-draft[data-empty="1"]::before { content: attr(data-placeholder); color: #80868b; pointer-events: none; float: left; height: 0; }
+  .gm-draft a { color: #1155cc; text-decoration: underline; }
+  .gm-draft blockquote { margin: 4px 0 4px 0.8ex; padding-left: 1ex; border-left: 1px solid #ccc; color: #500050; }
+  .gm-draft ul, .gm-draft ol { margin: 4px 0; padding-left: 28px; }
+  .gm-draft p { margin: 0 0 8px; }
+  .gm-draft table { border-collapse: collapse; margin: 6px 0; max-width: 100%; }
+  .gm-draft td, .gm-draft th { border: 1px solid #ccc; padding: 4px 8px; }
+  .gm-draft img { max-width: 100%; height: auto; vertical-align: middle; cursor: pointer; }
+  .gm-draft img[data-uploading="1"] { opacity: .45; outline: 1px dashed #1a73e8; }
+  .gm-draft img.gm-img-sel { outline: 2px solid #1a73e8; outline-offset: 2px; }
+  .gm-draft .gm-img-err {
+    display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px;
+    border-radius: 4px; background: #fce8e6; color: #c5221f; font-size: 12px;
+  }
+  .gm-draft .gm-img-err button { color: #c5221f; font-weight: 700; font-size: 14px; }
+  .gm-draft ::selection { background: #b4d5fe; color: #222; }
+
+  .gm-bubble {
+    flex: none; align-self: flex-start; margin: 0 16px 6px; padding: 5px 10px;
+    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    background: #fff; border: 1px solid #dadce0; border-radius: 6px; font-size: 12px; color: #3c4043;
+    box-shadow: 0 1px 4px rgba(60, 64, 67, .2);
+  }
+  .gm-blbl { color: #5f6368; }
+  .gm-blink { color: #1155cc; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline; }
+  .gm-bsep { color: #dadce0; }
+  .gm-bbtn { color: #1155cc; font-size: 12px; padding: 1px 2px; }
+  .gm-bbtn:hover { text-decoration: underline; }
+  .gm-bbtn.on { font-weight: 700; color: #202124; }
+
+  .gm-trim-wrap { flex: none; padding: 2px 16px 10px; }
+  .gm-trim-btn {
+    display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 14px;
+    border-radius: 7px; background: #e8eaed; color: #5f6368;
+  }
+  .gm-trim-btn:hover { background: #dadce0; color: #202124; }
+  .gm-trim-btn svg { width: 16px; height: 16px; }
+  .gm-trim-box { margin-top: 8px; font-size: 13px; color: #5f6368; }
+  .gm-trim-attr { margin-bottom: 4px; }
+  .gm-trim-q { margin: 0 0 0 .8ex; padding-left: 1ex; border-left: 1px solid #ccc; color: #5f6368; }
+
+  .gm-atts { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 16px 4px; }
+  .gm-att {
+    display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+    padding: 5px 10px; background: #f5f5f5; border: 1px solid #e0e0e0; border-radius: 4px; font-size: 13px;
+  }
+  .gm-att.err { background: #fce8e6; border-color: #f6aea9; }
+  .gm-att-nm { color: #1155cc; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+  .gm-att.err .gm-att-nm { color: #c5221f; }
+  .gm-att-sz { color: #5f6368; font-size: 12px; white-space: nowrap; }
+  .gm-att-bar { width: 48px; height: 4px; background: #dadce0; border-radius: 2px; overflow: hidden; }
+  .gm-att-bar span { display: block; height: 100%; background: #1a73e8; }
+  .gm-att-x { color: #5f6368; font-size: 16px; line-height: 1; padding: 0 2px; }
+  .gm-att-x:hover { color: #202124; }
+
+  /* ── Gmail floating formatting toolbar ── */
+  .gm-fmt-wrap { position: relative; flex: none; padding: 2px 12px 2px; }
+  .gm-fmt {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 1px; padding: 3px 6px;
+    background: #fff; border-radius: 4px;
+    box-shadow: 0 1px 2px rgba(60, 64, 67, .3), 0 1px 3px 1px rgba(60, 64, 67, .15);
+  }
+  .gm-ib {
+    display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+    border-radius: 4px; color: #444746;
+  }
+  .gm-ib svg { width: 18px; height: 18px; }
+  .gm-ib:hover { background: #f1f3f4; color: #1f1f1f; }
+  .gm-ib.on, .gm-tb-dd.on { background: #d3e3fd; color: #041e49; }
+  .gm-tb-dd {
+    display: inline-flex; align-items: center; gap: 1px; height: 28px; padding: 0 4px 0 7px;
+    border-radius: 4px; color: #444746; font-size: 13px; font-weight: 500; white-space: nowrap;
+  }
+  .gm-tb-dd:hover { background: #f1f3f4; color: #1f1f1f; }
+  .gm-tb-dd svg { width: 17px; height: 17px; }
+  .gm-font-dd { min-width: 96px; justify-content: space-between; }
+  .gm-col-a { font-weight: 700; font-size: 14px; line-height: 1; padding: 0 2px; border-bottom: 3px solid #202124; }
+  .gm-sep { display: inline-block; width: 1px; height: 18px; background: #dadce0; margin: 0 3px; }
+
+  /* Popovers open UPWARD above the formatting bar so they never clip off-screen */
+  .gm-pop {
+    position: absolute; left: 12px; bottom: calc(100% + 6px); z-index: 50; max-width: calc(100% - 24px);
+    background: #fff; border-radius: 6px; color: #202124;
+    box-shadow: 0 2px 12px rgba(60, 64, 67, .3), 0 1px 4px rgba(60, 64, 67, .15);
+  }
+  .gm-pop-menu { padding: 6px 0; min-width: 180px; max-height: 300px; overflow-y: auto; }
+  .gm-popt {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 16px 6px 10px; color: #202124; font-size: 14px;
+  }
+  .gm-popt:hover { background: #f1f3f4; }
+  .gm-pchk { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; color: #1f1f1f; }
+  .gm-pchk svg { width: 16px; height: 16px; }
+  .gm-pop-align { display: flex; gap: 2px; padding: 4px; }
+  .gm-pop-color { padding: 10px 12px; }
+  .gm-cwrap { display: flex; flex-wrap: wrap; gap: 16px; }
+  .gm-ccol { display: flex; flex-direction: column; gap: 6px; }
+  .gm-cttl { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 600; color: #3c4043; }
+  .gm-crst { font-size: 11px; color: #1a73e8; font-weight: 500; }
+  .gm-crst:hover { text-decoration: underline; }
+  .gm-cgrid { display: grid; grid-template-columns: repeat(8, 18px); gap: 2px; }
+  .gm-csw { width: 18px; height: 18px; border: 1px solid rgba(0, 0, 0, .14); border-radius: 1px; }
+  .gm-csw:hover { outline: 2px solid #1a73e8; outline-offset: 0; position: relative; z-index: 1; }
+  .gm-pop-link { padding: 14px 16px; width: min(360px, 84vw); }
+  .gm-ltitle { font-size: 15px; font-weight: 500; margin-bottom: 10px; color: #202124; }
+  .gm-lf { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 12px; color: #5f6368; }
+  .gm-lf input {
+    height: 32px; padding: 0 8px; border: 1px solid #dadce0; border-radius: 4px;
+    font-size: 13px; color: #202124; caret-color: #202124;
+  }
+  .gm-lf input:focus { border-color: #1a73e8; outline: 1px solid #1a73e8; }
+  .gm-lacts { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .gm-lbtn { padding: 6px 14px; border-radius: 4px; font-size: 13px; font-weight: 500; color: #444746; }
+  .gm-lbtn:hover { background: #f1f3f4; }
+  .gm-lbtn-ok { background: #0b57d0; color: #fff; }
+  .gm-lbtn-ok:hover { background: #0842a0; }
+  .gm-lbtn-rm { color: #c5221f; }
+  .gm-lbtn-rm:hover { background: #fce8e6; }
+
+  .gm-pop-emoji { width: min(320px, 84vw); padding: 8px; }
+  .gm-em-top { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+  .gm-em-q {
+    height: 30px; padding: 0 10px; border: 1px solid #dadce0; border-radius: 15px;
+    font-size: 13px; color: #202124; caret-color: #202124; background: #f1f3f4;
+  }
+  .gm-em-q:focus { background: #fff; border-color: #1a73e8; }
+  .gm-em-tabs { display: flex; gap: 4px; border-bottom: 1px solid #eceff1; padding-bottom: 4px; overflow-x: auto; }
+  .gm-em-tab { font-size: 11px; font-weight: 500; color: #5f6368; padding: 4px 8px; border-radius: 12px; white-space: nowrap; }
+  .gm-em-tab:hover { background: #f1f3f4; }
+  .gm-em-tab.on { background: #d3e3fd; color: #041e49; }
+  .gm-em-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; max-height: 180px; overflow-y: auto; }
+  .gm-em-b { height: 32px; font-size: 20px; line-height: 1; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
+  .gm-em-b:hover { background: #f1f3f4; }
+  .gm-em-empty { grid-column: 1 / -1; text-align: center; padding: 16px 0; color: #5f6368; font-size: 13px; }
+
+  /* ── Gmail bottom action bar ── */
+  .gm-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 14px 12px; }
+  .gm-send {
+    display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 24px;
+    margin-right: 6px; border-radius: 18px; background: #0b57d0; color: #fff;
+    font-size: 14px; font-weight: 500; letter-spacing: .01em;
+  }
+  .gm-send:hover { background: #0842a0; box-shadow: 0 1px 3px rgba(11, 87, 208, .35); }
+  .gm-send[disabled] { background: #9aa0a6; cursor: default; box-shadow: none; }
+  .gm-fbtn { width: 32px; height: 32px; }
+  .gm-fbtn svg { width: 20px; height: 20px; }
+  .gm-foot-sp { flex: 1 1 auto; }
+  .gm-trash:hover { background: #fce8e6; color: #c5221f; }
 
   /* A bucket's colour: style="--h: <hue>; --print: url(#hue-<hue>)" (hueStyle). What is inside goes through --print;
      the element's own border is drawn here, last, over each part's own border colour. On an inked row (.on) a swatch
@@ -639,6 +912,7 @@
 <script src="vendor/sortablejs/Sortable.min.js"></script>
 <script src="vendor/qrcode-generator/qrcode.js"></script>
 <script src="re.js"></script>
+<script src="gmail-reply.js"></script>
 <script>
 (function () {
   'use strict';
@@ -654,7 +928,7 @@
   var DEL = MAC ? 'del' : 'bksp';   // what the key that bins is called on this keyboard (both keys work)
   var NIGHT_KEY = 'reemail:ink:night', SIZE_KEY = 'reemail:ink:size', SORT_KEY = 'reemail:ink:sort';
   // Letters that mean a command on the same screens where bucket letters are live. Buckets never get these.
-  var RESERVED = 'anwbxsirftcv';
+  var RESERVED = 'anwbxsirftcvg';
   // The four text sizes: the root size everything is set in, and one line of reading text (a whole
   // number of pixels, so a page is a whole number of lines).
   var SIZES = [{ px: 16, lh: 26 }, { px: 18, lh: 29 }, { px: 21, lh: 34 }, { px: 24, lh: 38 }];
@@ -1115,7 +1389,7 @@
           ? '<span class="fn">You</span>' + (m.from && m.from.email ? '<span class="fa">' + esc(m.from.email) + '</span>' : '')
           : senderHtml(m.from);
         var mright = '<span class="mright">' +
-          (t.status !== 'spam' && m.hasHtml ? '<button class="mact" data-act="as-sent" data-arg="' + esc(m.id) + '">view as sent</button>' : '') +
+          (t.status !== 'spam' ? '<button class="mact" data-act="as-sent" data-arg="' + esc(m.id + ':' + t.id) + '">view as sent</button>' : '') +
           '<span class="when">' + esc(whenText(m.date)) + '</span></span>';
         h += '<div class="mh"><span class="from">' + who + '</span>' + mright + '</div>' +
           (m.problem ? '<p class="prob">' + esc(m.problem) + '</p>' : '') +
@@ -1150,8 +1424,8 @@
           '<a class="ad" href="' + attUrl(f.messageId, f.index, true) + '" download>download</a></div>';
       }).join('') + '</div>']);
     }
-    if (t.status !== 'spam' && ld.hasHtml) {
-      rows.push(['html', '<button class="mact" data-act="as-sent" data-arg="' + esc(ld.id) + '">view as sent</button>']);
+    if (t.status !== 'spam') {
+      rows.push(['original', '<button class="mact" data-act="as-sent" data-arg="' + esc(ld.id + ':' + t.id) + '">view as sent</button>']);
     }
     if (t.messages.length > 1) rows.push(['conversation', esc(fmt.count(t.messages.length, 'message'))]);
     rows.push(['account', esc(acct.email)]);
@@ -2093,15 +2367,15 @@
     var redoKey = MAC ? MOD + '+shift+z' : MOD + '+shift+z  ctrl+y';
     var secs = [
       ['anywhere', [['a', 'accounts'], ['n', 'night or day'], ['+  -', 'text size, four steps'], [MOD + '+z', 'undo the last thing'], [redoKey, 'redo'], ['esc', 'back'], ['?', 'this page']]],
-      ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view the email as sent (HTML)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details']]],
+      ['pages', [['space  →', 'next page'], ['←  shift+space', 'previous page'], ['v', 'view as sent (press r there for Gmail-style reply)'], ['i', 'details: addresses, times, attachments'], ['1 2 ...', 'open an attachment from details']]],
       ['home', [['enter', 'sort new mail, or see what is due'], [letters, 'open that bucket'], ['c', 'new email'], ['/', 'search old mail'], ['t', 'to-do list'], ['w', 'who you are waiting on'], ['b', 'manage or create buckets'], ['s', 'check spam'], ['drag', 'move a bucket to a new place']]],
       ['sorting', [[letters, 'file it there, then:'], ['enter', 'no date'], ['1 2 3 4', 'today, tomorrow, later'], ['p', 'pick any date'],
         ['r', 'reply straight away'], ['f', 'forward'], ['t', 'make a to-do from this email'], ['x', 'done, nothing to do'], ['s', 'skip for now'], [DEL, 'bin'], ['b', 'new bucket']]],
       ['a bucket: the list', [['↓ ↑  j k', 'choose'], ['space  ←', 'next page, previous page'], ['enter', 'open it'],
         ['r', 'reply'], ['f', 'forward'], ['t', 'make a to-do'], ['x', 'done'], ['d', 'date'], ['m', 'move, then a letter'], [KICK, 'kick to the bottom of the list'], [DEL, 'bin'],
         ['o', 'sort: action date, newest, oldest'], ['e', 'rename the bucket (or click its name)'], ['esc', 'home']]],
-      ['an open email', [['r f t x d m ' + KICK + ' ' + DEL, 'as in the list'], ['v', 'view as sent'], ['j  k', 'next email, previous email'], ['esc', 'back to the list']]],
-      ['writing mail', [[MOD + '+enter', 'send'], [ALT + '+c', 'show Cc'], [ALT + '+a', 'reply all (when replying)'], [ALT + '+e', 'edit recipients (when replying)'], [ALT + '+f', 'attach a file'], ['esc', 'back (the draft is kept)']]],
+      ['an open email', [['r f t x d m ' + KICK + ' ' + DEL, 'as in the list'], ['g', 'Gmail-style reply'], ['v', 'view as sent'], ['j  k', 'next email, previous email'], ['esc', 'back to the list']]],
+      ['writing mail', [[MOD + '+enter', 'send'], [MOD + '+g', 'switch to Gmail-style reply (or paste a picture)'], [ALT + '+c', 'show Cc'], [ALT + '+a', 'reply all (when replying)'], [ALT + '+e', 'edit recipients (when replying)'], [ALT + '+f', 'attach a file'], ['esc', 'back (the draft is kept)']]],
       ['search', [['type', 'results come up as you type'], ['enter  ↓', 'go from the search box to the results'], ['enter', 'open the highlighted email'], ['/', 'edit your search'], ['↓ ↑  j k', 'choose'], ['u', 'back to new mail, or not spam (when open)'], ['r f t m x ' + DEL, 'act on the opened email'], ['esc', 'back']]],
       ['check spam', [['↓ ↑  j k', 'choose'], ['enter', 'open'], ['u', 'not spam, move to new mail'], ['esc', 'back']]],
       ['to-dos', [['t', 'add a to-do'], ['x', 'tick off'], ['e', 'edit text'], ['d', 'set or clear date'], ['enter', 'open linked email, or edit'], [DEL, 'delete'], ['esc', 'home']]],
@@ -2236,8 +2510,8 @@
     function viewAsSent(t) {
       if (!t || t.status === 'spam') return;
       var ld = lead(t);
-      if (!ld || !ld.hasHtml) return;
-      add('v', 'view as sent', function () { openAsSent(ld.id); }, { pri: 3 });
+      if (!ld) return;
+      add('v', 'view as sent', function () { openAsSent(ld.id, t.id); }, { pri: 3 });
     }
     function details(on, toggle, t) {
       if (on) {
@@ -2278,6 +2552,7 @@
     /** What can be done to a filed email, from the list or with it open. */
     function bucketKeys(t) {
       add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); });
+      add('g', 'gmail reply', function () { openRichReply(t.id, null); }, { keys: ['g', 'mod+g'], pri: 4 });
       add('f', 'forward', function () { openForward(t.id); }, { pri: 3 });
       add('t', 'to-do', function () { startEmailTodo(t.id, V.name); }, { pri: 2 });
       add('x', 'done', listDone);
@@ -2320,7 +2595,23 @@
     var bs = RE.buckets(), hk = hotkeys(bs), a = arrival(), t, list;
 
     if (V.asSent) {
-      add('esc', 'close', closeAsSent, { keys: ['Escape', 'v', 'q'] });
+      if (GmailReply.isOpen()) {
+        if (GmailReply.isSending()) add('', 'sending', null, { note: true, keys: [] });
+        else {
+          add(MOD + '+enter', 'send', function () { GmailReply.send(); }, { keys: [] });
+          add('esc', 'close reply (draft kept)', function () { GmailReply.handleEscape(); }, { keys: ['Escape'] });
+          add('', 'sent mail cannot be undone', null, { note: true, keys: [], right: true, pri: 5 });
+        }
+      } else {
+        var asTid = V.asSent.threadId;
+        if (asTid) {
+          add('r', GmailReply.hasDraft(asTid) ? 'reply (draft)' : 'reply', function () { openGmailReply('reply'); });
+          add('a', 'reply all', function () { openGmailReply('all'); }, { pri: 2 });
+          add('f', 'forward', function () { openGmailReply('forward'); }, { pri: 3 });
+          sep();
+        }
+        add('esc', 'close', closeAsSent, { keys: ['Escape', 'v', 'q'] });
+      }
     } else if (V.help) {
       pages();
       add('esc', 'close', closeHelp, { keys: ['Escape', '?', 'Enter', 'q'] });
@@ -2348,6 +2639,7 @@
           add(ALT + '+a', V.rep.mode === 'all' ? 'reply to sender only' : 'reply all', toggleReplyAll, { keys: [], pri: 2 });
         }
         add(ALT + '+e', V.rep.editRecips ? 'hide recipients' : 'edit recipients', toggleEditRecips, { keys: [], pri: 3 });
+        add(MOD + '+g', 'gmail reply', function () { switchReplyToGmail(null); }, { keys: [], pri: 2 });
         add(ALT + '+f', 'attach', openAttachPicker, { keys: [], pri: 3 });
         add('esc', 'back, the draft is kept', cancelReply);
         add('', 'sent mail cannot be undone', null, { note: true, keys: [], right: true, pri: 5 });
@@ -2361,6 +2653,7 @@
       } else {
         add(MOD + '+enter', 'send', function () { sendCompose(false); }, { keys: [] });
         if (!V.comp.showCc && !V.comp.cc.length) add(ALT + '+c', 'cc', showComposeCc, { keys: [], pri: 2 });
+        if (V.comp.mode === 'forward') add(MOD + '+g', 'gmail forward', function () { switchForwardToGmail(null); }, { keys: [], pri: 2 });
         add(ALT + '+f', 'attach', openAttachPicker, { keys: [], pri: 3 });
         if (V.comp.mode === 'new' && hasComposeContent(V.comp)) {
           add('esc', 'back, draft is kept', cancelCompose);
@@ -2413,6 +2706,7 @@
         pages(PG.arr.page === 0 ? 'read it' : '');
         sep();
         add('r', V.drafts[a.thread.id] ? 'reply (draft)' : 'reply', function () { arrReply(a); });
+        add('g', 'gmail reply', function () { openRichReply(a.thread.id, a.wait.id); }, { keys: ['g', 'mod+g'], pri: 4 });
         add('f', 'forward', function () { arrForward(a); }, { pri: 3 });
         if (a.thread.status === 'inbox') add('enter', 'sort it', function () { arrSort(a); });
         else if (a.thread.status === 'bucket') add('enter', 'open it', function () { arrOpen(a); });
@@ -2461,6 +2755,7 @@
         if (sbs.length) letters('file it', pickBucket, null, sbs, shk);
         sep();
         add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); });
+        add('g', 'gmail reply', function () { openRichReply(t.id, null); }, { keys: ['g', 'mod+g'], pri: 4 });
         add('f', 'forward', function () { openForward(t.id); }, { pri: 3 });
         add('t', 'to-do', function () { startEmailTodo(t.id, 'sort'); }, { pri: 2 });
         add('x', 'done', function () { sortOut('done'); });
@@ -2651,6 +2946,7 @@
         common(true, true);
       } else {
         add('r', V.drafts[t.id] ? 'reply (draft)' : 'reply', function () { startReply(t.id, null); });
+        add('g', 'gmail reply', function () { openRichReply(t.id, null); }, { keys: ['g', 'mod+g'], pri: 4 });
         add('f', 'forward', function () { openForward(t.id); }, { pri: 3 });
         add('t', 'to-do', function () { startEmailTodo(t.id, 'read'); }, { pri: 3 });
         if (t.status !== 'inbox') add('u', 'back to new', readUntriage, { pri: 1 });
@@ -3341,28 +3637,223 @@
       }, 8000);
     }
   }
-  // ───────── the email as it was sent ─────────
+  // ───────── the email as it was sent & Gmail-style reply ─────────
   var SPINNER = '<svg class="spin" viewBox="0 0 32 32" aria-hidden="true">' + [1, .15, .15, .15, .15, .3, .5, .75].map(function (o, i) {
     var a = (i * 45 - 90) * Math.PI / 180;
     return '<circle cx="' + (16 + 11 * Math.cos(a)).toFixed(2) + '" cy="' + (16 + 11 * Math.sin(a)).toFixed(2) + '" r="2.4" fill="currentColor" opacity="' + o + '"/>';
   }).join('') + '</svg>';
-  function openAsSent(msgId) { V.asSent = { id: msgId }; render(); }
-  function closeAsSent() { V.asSent = null; render(); }
-  /** Draws the modal when it opens, and only then: drawing it again would load the email again. */
+  function openAsSent(msgId, threadId) {
+    var mid = msgId, tid = threadId || null;
+    if (!tid && typeof msgId === 'string' && msgId.indexOf(':') !== -1) {
+      var parts = msgId.split(':');
+      mid = parts[0]; tid = parts[1];
+    }
+    var a = arrival();
+    var ack = a && a.thread && a.thread.id === tid ? a.wait.id : null;
+    V.asSent = { id: mid, threadId: tid, ackOnSend: ack };
+    render();
+  }
+  function closeAsSent() {
+    if (GmailReply.isSending()) return;
+    if (GmailReply.isOpen()) GmailReply.close(true);
+    V.asSent = null;
+    render();
+  }
+  function plainAsSentDoc(msg) {
+    var body = RE.plainText(msg.body || '');
+    var html = esc(body).replace(/\r\n?/g, '\n').replace(/\n/g, '<br>\n');
+    return '<!doctype html><html><head><meta charset="utf-8"><base target="_blank">' +
+      '<style>body{margin:0;padding:16px 20px;background:#fff;color:#222;font:14px/1.45 Arial,Helvetica,sans-serif;overflow-wrap:anywhere}a{color:#15c}</style>' +
+      '</head><body>' + html + '</body></html>';
+  }
+  function syncAsSentReplyLayout() {
+    var box = $('as-sent');
+    var inner = box && box.querySelector('.as-sent-in');
+    if (inner) {
+      inner.classList.toggle('has-reply', GmailReply.isOpen());
+      inner.classList.toggle('gm-is-exp', GmailReply.isExpanded());
+    }
+    renderLegend();
+  }
+  function openGmailReply(mode, seed) {
+    if (!V.asSent || !V.asSent.threadId) return;
+    var t = RE.threadOrNull(V.asSent.threadId);
+    if (!t) return;
+    var box = $('as-sent');
+    var host = box && box.querySelector('#gm-reply-host');
+    if (!host) return;
+    var ack = V.asSent.ackOnSend || null;
+    var backScreen = V.name === 'sent' ? 'home' : V.name;
+    GmailReply.open({
+      host: host,
+      thread: t,
+      mode: mode || 'reply',
+      seed: seed || null,
+      onStateChange: syncAsSentReplyLayout,
+      onClose: syncAsSentReplyLayout,
+      onSent: function (info) {
+        V.asSent = null;
+        if (!RE.ready()) return;
+        if (info.mode === 'forward') {
+          V.sentComp = {
+            mode: 'forward', to: info.to, subject: info.subject,
+            accountId: info.accountId, threadId: info.threadId, back: backScreen
+          };
+          V.name = 'sentcompose';
+          render();
+          return;
+        }
+        V.back = backScreen;
+        V.rid = info.threadId;
+        V.sentText = info.text;
+        V.sentAck = ack;
+        V.ackOnSend = null;
+        V.name = 'sent';
+        V.sendErr = null;
+        if (ack && RE.arrived().some(function (x) { return x.wait.id === ack; })) {
+          RE.at({ screen: 'waiting', waitId: ack });
+          RE.ackArrival(ack);
+        } else render();
+      }
+    });
+    syncAsSentReplyLayout();
+  }
+  /** Open view-as-sent and immediately launch the Gmail-style reply card for a thread. */
+  function openRichReply(threadId, ackOnSend) {
+    var t = RE.threadOrNull(threadId);
+    if (!t || t.status === 'spam') return;
+    var ld = lead(t);
+    if (!ld) return;
+    V.asSent = { id: ld.id, threadId: t.id, ackOnSend: ackOnSend || null };
+    render();
+    openGmailReply('reply');
+  }
+  /** Switch an in-progress plain Ink reply into the Gmail-style reply inside view-as-sent, carrying everything over. */
+  function switchReplyToGmail(pasteFiles) {
+    if (V.sending || V.name !== 'reply' || !V.rep) return;
+    var t = RE.threadOrNull(V.rid);
+    if (!t) return;
+    var ld = lead(t);
+    if (!ld) return;
+    var d = $('draft');
+    var text = d ? d.value : (V.drafts[V.rid] || '');
+    var r = V.rep;
+    if (r.editRecips) {
+      var rt = $('rep-to'), rc = $('rep-cc');
+      if (rt && rt.value.trim()) { var pt = parsePersonInput(rt.value); if (pt) addUniquePerson(r.to, pt); }
+      if (rc && rc.value.trim()) { var pc = parsePersonInput(rc.value); if (pc) addUniquePerson(r.cc, pc); }
+    }
+    var seed = {
+      html: RE.plainToHtml(text),
+      to: clonePeople(r.to),
+      cc: clonePeople(r.cc),
+      editedRecips: !!(r.edited || r.cc.length),
+      atts: (r.atts || []).slice(),
+      pasteFiles: pasteFiles || null
+    };
+    var mode = r.mode === 'all' ? 'all' : 'reply';
+    var ack = V.ackOnSend || null;
+    delete V.drafts[V.rid];
+    V.rep = null; V.sendErr = null; V.ackOnSend = null;
+    V.name = V.back;
+    V.asSent = { id: ld.id, threadId: t.id, ackOnSend: ack };
+    render();
+    openGmailReply(mode, seed);
+  }
+  /** Switch an in-progress plain Ink forward into the Gmail-style forward inside view-as-sent, carrying everything over. */
+  function switchForwardToGmail(pasteFiles) {
+    if (V.sending || V.name !== 'compose' || !V.comp || V.comp.mode !== 'forward') return;
+    var c = V.comp, t = RE.threadOrNull(c.threadId);
+    if (!t) return;
+    var ld = lead(t);
+    if (!ld) return;
+    var d = $('draft');
+    var text = d ? d.value : (c.text || '');
+    var cto = $('c-to'), ccc = $('c-cc');
+    if (cto && cto.value.trim()) { var pt = parsePersonInput(cto.value); if (pt) addUniquePerson(c.to, pt); }
+    if (ccc && ccc.value.trim()) { var pc = parsePersonInput(ccc.value); if (pc) addUniquePerson(c.cc, pc); }
+    var seed = {
+      html: RE.plainToHtml(text),
+      to: clonePeople(c.to),
+      cc: clonePeople(c.cc),
+      editedRecips: true,
+      atts: (c.atts || []).slice(),
+      pasteFiles: pasteFiles || null
+    };
+    V.comp = null; V.sendErr = null;
+    V.name = c.back || 'home';
+    V.asSent = { id: ld.id, threadId: t.id, ackOnSend: null };
+    render();
+    openGmailReply('forward', seed);
+  }
+  /** Draws the modal when it opens, and only then: drawing it again would load the email again or wipe a Gmail reply. */
   function drawAsSent() {
-    var box = $('as-sent'), url = V.asSent ? htmlUrl(V.asSent.id) : '';
-    document.body.classList.toggle('as-sent-open', url !== '');
-    if ((box.dataset.url || '') === url) return;
-    box.dataset.url = url;
-    if (url === '') { box.innerHTML = ''; return; }
-    // The server sends it sandboxed (no scripts, forms or plugins; links open a new tab); the frame says the same.
+    var box = $('as-sent'), key = V.asSent ? (V.asSent.id + '|' + (V.asSent.threadId || '')) : '';
+    document.body.classList.toggle('as-sent-open', key !== '');
+    if ((box.dataset.key || '') === key) return;
+    box.dataset.key = key;
+    if (key === '') {
+      if (GmailReply.isOpen()) GmailReply.close(true);
+      box.innerHTML = '';
+      return;
+    }
+    var t = V.asSent.threadId ? RE.threadOrNull(V.asSent.threadId) : null;
+    var msg = t && t.messages ? t.messages.filter(function (m) { return m.id === V.asSent.id; })[0] || lead(t) : null;
+    var from = msg ? msg.from : (t ? t.from : { name: '', email: '' });
+    var subj = t ? (t.subject || '(no subject)') : 'Email';
+    var toList = msg && msg.to && msg.to.length ? 'to ' + msg.to.map(function (p) { return p.name || p.email; }).join(', ') : '';
+    var when = msg && msg.date ? fmt.full(msg.date) : '';
+    var hasHtml = !msg || msg.hasHtml;
+    var ICO = GmailReply.ICO;
+    var headHtml =
+      '<div class="as-sent-top">' +
+        '<div class="as-sent-subj-row">' +
+          '<h2 class="as-sent-subj">' + esc(subj) + '</h2>' +
+          '<button type="button" class="gm-ib" data-act="as-sent-close" title="Close (Esc)" aria-label="Close">' + ICO.close + '</button>' +
+        '</div>' +
+        '<div class="as-sent-meta">' +
+          '<div class="as-sent-av" style="background:' + GmailReply.avatarColor(from.email || from.name) + '">' + esc(GmailReply.avatarInitial(from)) + '</div>' +
+          '<div class="as-sent-who">' +
+            '<div class="as-sent-from"><span class="as-sent-fn">' + esc(from.name || from.email || 'Unknown') + '</span>' +
+              (from.email ? '<span class="as-sent-fa">&lt;' + esc(from.email) + '&gt;</span>' : '') + '</div>' +
+            (toList ? '<div class="as-sent-to">' + esc(toList) + '</div>' : '') +
+          '</div>' +
+          '<div class="as-sent-rgt">' +
+            (when ? '<span class="as-sent-dt">' + esc(when) + '</span>' : '') +
+            (t ? '<button type="button" class="gm-ib" data-act="as-sent-reply" title="Reply (r)" aria-label="Reply">' + ICO.reply + '</button>' : '') +
+            (t ? '<button type="button" class="gm-ib" data-act="as-sent-forward" title="Forward (f)" aria-label="Forward">' + ICO.forward + '</button>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    var frameHtml = hasHtml
+      ? '<div class="as-sent-wait" role="status" aria-label="Getting the email from the mail server">' + SPINNER + '</div>' +
+        '<iframe src="' + esc(htmlUrl(V.asSent.id)) + '" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="The email as it was sent"></iframe>'
+      : '<iframe class="ready" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="The email as it was sent"></iframe>';
+
+    var hasOthers = !!(msg && (((msg.to || []).length > 1) || ((msg.cc || []).length > 0)));
+    var actionPills = t ? (
+      '<div class="as-sent-actions">' +
+        '<button type="button" class="gm-apill" data-act="as-sent-reply">' + ICO.reply + '<span>Reply</span></button>' +
+        (hasOthers ? '<button type="button" class="gm-apill" data-act="as-sent-reply-all">' + ICO.replyAll + '<span>Reply all</span></button>' : '') +
+        '<button type="button" class="gm-apill" data-act="as-sent-forward">' + ICO.forward + '<span>Forward</span></button>' +
+      '</div>'
+    ) : '';
+
     box.innerHTML = '<div class="as-sent" role="dialog" aria-modal="true" aria-label="The email as it was sent"><div class="as-sent-in">' +
-      '<div class="as-sent-hd"><span class="lbl">as it was sent</span><button class="mact" data-act="as-sent-close">close</button></div>' +
-      '<div class="as-sent-pg"><div class="as-sent-wait" role="status" aria-label="Getting the email from the mail server">' + SPINNER + '</div>' +
-      '<iframe src="' + esc(url) + '" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="The email as it was sent"></iframe></div></div></div>';
+      headHtml +
+      '<div class="as-sent-pg">' + frameHtml + '</div>' +
+      actionPills +
+      '<div class="gm-reply-host" id="gm-reply-host"></div>' +
+    '</div></div>';
+
     var frame = box.querySelector('iframe');
-    frame.addEventListener('load', function () { frame.classList.add('ready'); });
-    // A click on the paper around it closes it too.
+    if (hasHtml) {
+      frame.addEventListener('load', function () { frame.classList.add('ready'); });
+    } else if (msg) {
+      frame.srcdoc = plainAsSentDoc(msg);
+    }
+    // A click on the backdrop outside the modal closes it (when not sending).
     box.firstChild.addEventListener('click', function (e) { if (e.target === box.firstChild) closeAsSent(); });
   }
   function openAttLink(idx) {
@@ -4013,7 +4504,7 @@
     var id = V.rid, ack = V.ackOnSend;
     V.drafts[id] = d.value; V.sending = true; V.sendErr = null; r.tip = null;
     render();
-    RE.reply(id, { text: text, to: clonePeople(r.to), cc: clonePeople(r.cc), attachments: attCheck.ids }).then(function () {
+    RE.reply(id, { html: RE.plainToHtml(text), to: clonePeople(r.to), cc: clonePeople(r.cc), attachments: attCheck.ids }).then(function () {
       V.sending = false;
       delete V.drafts[id];
       V.rep = null;
@@ -4163,7 +4654,7 @@
       to: clonePeople(c.to),
       cc: clonePeople(c.cc),
       subject: c.subject.trim(),
-      text: c.text.trim(),
+      html: RE.plainToHtml(c.text.trim()),
       attachments: attCheck.ids
     };
     var req = c.mode === 'forward' ? RE.forward(c.threadId, payload) : RE.compose(payload);
@@ -5474,10 +5965,13 @@
     add: startAdd,
     home: goHome,
     'sent-wait': sentWait, 'sent-done': sentDone, 'sent-keep': sentKeep,
-    'as-sent': openAsSent, 'as-sent-close': closeAsSent
+    'as-sent': openAsSent, 'as-sent-close': closeAsSent,
+    'as-sent-reply': function () { openGmailReply('reply'); },
+    'as-sent-reply-all': function () { openGmailReply('all'); },
+    'as-sent-forward': function () { openGmailReply('forward'); }
   };
 
-  function isField(el) { return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'); }
+  function isField(el) { return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable); }
 
   // A click on a button does not move the caret out of a field or leave focus parked on the button,
   // so the letter keys keep going to the page. Tab still walks the buttons as it always does.
@@ -5503,6 +5997,7 @@
   });
 
   function promptField() {
+    if (V.asSent) return null;
     if (V.name === 'reply' && V.rep) return $(V.rep.focus) || $('draft');
     if (V.name === 'compose' && V.comp) return V.comp.confirmNoSubj ? null : ($(V.comp.focus) || $('c-to') || $('draft'));
     if (V.name === 'search' && V.search.focus) return $('q');
@@ -5589,6 +6084,10 @@
         if (V.name === 'compose') sendCompose(false); else send();
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') {
+        if (V.name === 'reply') { e.preventDefault(); switchReplyToGmail(null); return; }
+        if (V.name === 'compose' && V.comp.mode === 'forward') { e.preventDefault(); switchForwardToGmail(null); return; }
+      }
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
         if (e.code === 'KeyF') { e.preventDefault(); openAttachPicker(); return; }
         if (e.code === 'KeyC') {
@@ -5659,12 +6158,13 @@
 
   RE.keys(function (key, e) {
     var isHistoryKey = key === 'mod+z' || key === 'mod+shift+z' || (!MAC && key === 'mod+y');
-    if (/^(mod|alt)\+/.test(key) && !isHistoryKey) return;
+    if (/^(mod|alt)\+/.test(key) && !isHistoryKey && key !== 'mod+g') return;
     var k = key.length === 1 ? key.toLowerCase() : key;
     if (key === ' ' && e.shiftKey) k = 'shift+space';
     if (V.sending) return true;
     dismissErr();
     if (isField(e.target) && e.target !== datePick) {     // only Escape gets this far from a field
+      if (V.asSent && GmailReply.isOpen()) { GmailReply.handleEscape(); return true; }
       var ctx = chipCtx(e.target.id);
       if (ctx && currentSuggestions(ctx).length) {
         ctx.obj.sugClosed = true; renderSugs(); return true;
@@ -5689,6 +6189,27 @@
       return true;
     }
     if (V.help && k !== 'Tab') { closeHelp(); return true; }
+  });
+
+  // Pasting an image into Ink's plain reply/forward automatically switches to Gmail-style mode and embeds the image.
+  document.addEventListener('paste', function (e) {
+    if (V.sending || V.asSent || !e.target || e.target.id !== 'draft') return;
+    if (V.name !== 'reply' && !(V.name === 'compose' && V.comp && V.comp.mode === 'forward')) return;
+    var cd = e.clipboardData;
+    if (!cd || !cd.items) return;
+    var imgs = [];
+    for (var i = 0; i < cd.items.length; i++) {
+      var it = cd.items[i];
+      if (it.kind === 'file' && it.type && it.type.indexOf('image/') === 0) {
+        var f = it.getAsFile();
+        if (f) imgs.push(f);
+      }
+    }
+    if (!imgs.length) return;
+    if (cd.getData('text/plain').trim()) return;
+    e.preventDefault();
+    if (V.name === 'reply') switchReplyToGmail(imgs);
+    else switchForwardToGmail(imgs);
   });
 
   // File picker and drag-and-drop for attachments in compose & reply
@@ -5732,7 +6253,7 @@
     var d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     if (Math.abs(d) < 4) return;
     wheelLast = now;
-    if (!fresh || isField(e.target)) return;
+    if (!fresh || isField(e.target) || V.asSent) return;
     var dir = d > 0 ? 1 : -1;
     if (activePager()) turn(dir);
     else if (V.name === 'list' && $('lrows') && V.step === 'act' && !V.side) listTurn(dir);

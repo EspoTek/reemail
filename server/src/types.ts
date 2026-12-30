@@ -164,9 +164,9 @@ export interface ConnectionTest {
   smtp: { ok: true } | { ok: false; error: string };
 }
 
-/** What the user wrote, for a reply, a forward or a new email. attachments: upload ids. */
+/** What the user wrote, for a reply, a forward or a new email. html: formatted body (inline images reference /api/uploads/<id>); attachments: upload ids. */
 export interface Draft {
-  text: string;
+  html: string;
   to: Person[];
   cc: Person[];
   attachments: string[];

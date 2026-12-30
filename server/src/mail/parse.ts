@@ -309,8 +309,12 @@ const LINK = /\uE000([^\uE000-\uE002]*)\uE001([^\uE000-\uE002]*)\uE002/g;
 /** The body as plain text: from the HTML version when there is one, else the text version. Not cut or capped. */
 function bodyOf(text: string | undefined, html: string | null): string {
   // A message with neither (only attachments) has no body text.
-  const plain = html !== null ? htmlToPlain(html) : (text ?? '').replace(MARKERS, '');
-  return tidy(wholeLinks(stripInvisible(plain)));
+  return html !== null ? htmlToStoredText(html) : tidy(wholeLinks(stripInvisible((text ?? '').replace(MARKERS, ''))));
+}
+
+/** HTML turned into the plain text reemail stores (links as markers, invisible noise gone, tidy line breaks). */
+export function htmlToStoredText(html: string): string {
+  return tidy(wholeLinks(stripInvisible(htmlToPlain(html))));
 }
 
 interface StandIns { open: string; mid: string; close: string }

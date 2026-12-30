@@ -11,8 +11,8 @@ import { newId } from '../crypto.ts';
 import type { Draft, MessageView, Person, QuotingDraft } from '../types.ts';
 import { accountServers, describeError, loadAccount, smtpTransport } from './connect.ts';
 import type { AccountRow } from './connect.ts';
-import { forwardBody, plainBody, replyBody } from './format.ts';
-import type { Body, Original } from './format.ts';
+import { forwardBody, prepareWritten, replyBody, writtenBody } from './format.ts';
+import type { Body, Original, PreparedWritten } from './format.ts';
 import { insertMessage, ownAddresses, refreshSummary, sentToSelf } from './ingest.ts';
 import { capText, makeSnippet, parseFull } from './parse.ts';
 import type { AttachmentInfo, ParsedMessage } from './parse.ts';
@@ -22,6 +22,8 @@ import { attachmentViews } from '../state/views.ts';
 const SMTP_TIMEOUT_MS = 20_000;
 /** The most attachments one email may carry, in bytes before encoding (about 25 MB once encoded, a common server limit). */
 export const ATTACHMENTS_MAX_BYTES = 18 * 1024 * 1024;
+/** Raster image types allowed for inline uploaded pictures in outgoing mail. */
+export const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 /** An error the HTTP layer can pass on: Fastify uses `statusCode` for the response status. */
 export function httpError(statusCode: number, message: string, cause?: unknown): Error & { statusCode: number } {
@@ -153,9 +155,9 @@ export async function composeMessage(o: Outgoing, now: number): Promise<{ messag
   return { messageId, raw };
 }
 
-function checkDraft(draft: Draft, textRequired: boolean): void {
+function checkDraft(draft: Draft, written: PreparedWritten, contentRequired: boolean): void {
   if (draft.to.length === 0) throw httpError(400, 'Who is it to? Add at least one address.');
-  if (textRequired && draft.text.trim() === '') throw httpError(400, 'The email is empty.');
+  if (contentRequired && written.empty) throw httpError(400, 'The email is empty.');
 }
 
 function checkTimeZone(name: string): void {
@@ -170,12 +172,41 @@ function checkTimeZone(name: string): void {
 interface UploadRow { id: string; name: string; content_type: string; size: number; data: Uint8Array }
 
 /** The user's uploads with these ids, in that order. A missing one is a 404: it was sent already, or it expired. */
-function uploads(db: DB, userId: string, ids: string[]): UploadRow[] {
+function uploads(db: DB, userId: string, ids: string[], kind: 'attachment' | 'image' = 'attachment'): UploadRow[] {
+  const missing = kind === 'image' ? 'An image is no longer here; paste or add it again.' : 'An attachment is no longer here; add it again.';
   return ids.map(id => {
     const row = db.prepare('SELECT id, name, content_type, size, data FROM uploads WHERE id = ? AND user_id = ?').get(id, userId) as UploadRow | undefined;
-    if (!row) throw httpError(404, 'An attachment is no longer here; add it again.');
+    if (!row) throw httpError(404, missing);
     return row;
   });
+}
+
+function inlineUploads(db: DB, userId: string, ids: string[], domain: string): { parts: OutgoingAttachment[]; cidFor: (id: string) => string } {
+  const rows = uploads(db, userId, ids, 'image');
+  const map = new Map<string, string>();
+  const parts: OutgoingAttachment[] = rows.map(u => {
+    const baseType = u.content_type.split(';')[0]!.trim().toLowerCase();
+    if (!INLINE_IMAGE_TYPES.has(baseType)) {
+      throw httpError(400, `${u.name} cannot be embedded as an inline image; attach it as a file instead.`);
+    }
+    const cid = `inline-${randomUUID()}@${domain}`;
+    map.set(u.id, cid);
+    return { filename: u.name, contentType: baseType, content: Buffer.from(u.data), cid };
+  });
+  return {
+    parts,
+    cidFor: (id) => {
+      const cid = map.get(id);
+      if (cid === undefined) throw new Error(`reemail: no Content-ID for inline upload ${id}`);
+      return cid;
+    },
+  };
+}
+
+function accountDomain(email: string): string {
+  const domain = email.split('@')[1];
+  if (!domain) throw new Error(`reemail: account address ${email} has no domain`);
+  return domain;
 }
 
 function checkSize(attachments: OutgoingAttachment[]): void {
@@ -289,19 +320,22 @@ async function fetchOriginal(ctx: SendContext, userId: string, t: TargetRow): Pr
  */
 export async function sendReply(ctx: SendContext, userId: string, threadId: string, draft: QuotingDraft): Promise<Sent> {
   const thread = ownThread(ctx.db, userId, threadId);
-  checkDraft(draft, true);
+  const written = prepareWritten(draft.html);
+  checkDraft(draft, written, true);
   checkTimeZone(draft.timeZone);
   const t = target(ctx.db, threadId);
+  const account = loadAccount(ctx.db, thread.account_id);
   const added = uploaded(uploads(ctx.db, userId, draft.attachments));
+  const draftInline = inlineUploads(ctx.db, userId, written.inlineUploadIds, accountDomain(account.email));
   const { original, inline } = await fetchOriginal(ctx, userId, t);
-  const attachments = [...inline, ...added];
+  const attachments = [...inline, ...draftInline.parts, ...added];
   checkSize(attachments);
   const outgoing: Outgoing = {
-    account: loadAccount(ctx.db, thread.account_id), to: draft.to, cc: draft.cc, subject: replySubject(t.subject),
-    body: replyBody(draft.text, original, draft.timeZone), shown: draft.text,
+    account, to: draft.to, cc: draft.cc, subject: replySubject(t.subject),
+    body: replyBody(written, original, draft.timeZone, draftInline.cidFor), shown: written.shownText,
     inReplyTo: t.message_id, references: [...(JSON.parse(t.references_json) as string[]), t.message_id], attachments,
   };
-  return sendAndStore(ctx, outgoing, threadId, draft.attachments, 'reply');
+  return sendAndStore(ctx, outgoing, threadId, [...new Set([...draft.attachments, ...written.inlineUploadIds])], 'reply');
 }
 
 /**
@@ -311,33 +345,40 @@ export async function sendReply(ctx: SendContext, userId: string, threadId: stri
  */
 export async function forward(ctx: SendContext, userId: string, threadId: string, draft: QuotingDraft): Promise<Sent> {
   const thread = ownThread(ctx.db, userId, threadId);
-  checkDraft(draft, false);
+  const written = prepareWritten(draft.html);
+  checkDraft(draft, written, false);
   checkTimeZone(draft.timeZone);
   const t = target(ctx.db, threadId);
+  const account = loadAccount(ctx.db, thread.account_id);
   const added = uploaded(uploads(ctx.db, userId, draft.attachments));
+  const draftInline = inlineUploads(ctx.db, userId, written.inlineUploadIds, accountDomain(account.email));
   const { original, inline, attached } = await fetchOriginal(ctx, userId, t);
-  const attachments = [...inline, ...attached, ...added];
+  const attachments = [...inline, ...draftInline.parts, ...attached, ...added];
   checkSize(attachments);
-  const body = forwardBody(draft.text, original, draft.timeZone);
+  const body = forwardBody(written, original, draft.timeZone, draftInline.cidFor);
   const outgoing: Outgoing = {
-    account: loadAccount(ctx.db, thread.account_id), to: draft.to, cc: draft.cc,
+    account, to: draft.to, cc: draft.cc,
     subject: hasForwardPrefix(t.subject) ? t.subject : 'Fwd: ' + t.subject, body, shown: body.text,
     inReplyTo: null, references: [...(JSON.parse(t.references_json) as string[]), t.message_id], attachments,
   };
-  return sendAndStore(ctx, outgoing, threadId, draft.attachments, 'forward');
+  return sendAndStore(ctx, outgoing, threadId, [...new Set([...draft.attachments, ...written.inlineUploadIds])], 'forward');
 }
 
 /** A new email from one of the user's accounts, starting a thread of its own. */
 export async function compose(ctx: SendContext, userId: string, accountId: string, subject: string, draft: Draft): Promise<Sent> {
   const owned = ctx.db.prepare('SELECT id FROM mail_accounts WHERE id = ? AND user_id = ?').get(accountId, userId);
   if (owned === undefined) throw httpError(404, 'That mail account was not found.');
-  checkDraft(draft, true);
-  const attachments = uploaded(uploads(ctx.db, userId, draft.attachments));
+  const written = prepareWritten(draft.html);
+  checkDraft(draft, written, true);
+  const account = loadAccount(ctx.db, accountId);
+  const added = uploaded(uploads(ctx.db, userId, draft.attachments));
+  const draftInline = inlineUploads(ctx.db, userId, written.inlineUploadIds, accountDomain(account.email));
+  const attachments = [...draftInline.parts, ...added];
   checkSize(attachments);
   const outgoing: Outgoing = {
-    account: loadAccount(ctx.db, accountId), to: draft.to, cc: draft.cc, subject: subject.trim(),
-    body: plainBody(draft.text), shown: draft.text,
+    account, to: draft.to, cc: draft.cc, subject: subject.trim(),
+    body: writtenBody(written, draftInline.cidFor), shown: written.shownText,
     inReplyTo: null, references: [], attachments,
   };
-  return sendAndStore(ctx, outgoing, null, draft.attachments, 'email');
+  return sendAndStore(ctx, outgoing, null, [...new Set([...draft.attachments, ...written.inlineUploadIds])], 'email');
 }

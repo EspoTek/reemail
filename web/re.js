@@ -251,7 +251,11 @@
       // A modifier going down on its own is not a keystroke.
       if (key === 'Shift' || key === 'Meta' || key === 'Control' || key === 'Alt' || key === 'CapsLock') return;
       if (e.metaKey || e.ctrlKey) key = 'mod+' + (e.shiftKey ? 'shift+' : '') + key.toLowerCase();
-      else if (e.altKey) key = 'alt+' + (e.shiftKey ? 'shift+' : '') + key.toLowerCase();
+      else if (e.altKey) {
+        // On macOS Option+letter puts a symbol in e.key (Option+R is ®); use e.code for letter keys.
+        var ak = /^Key([A-Z])$/.test(e.code || '') ? e.code.slice(3).toLowerCase() : key.toLowerCase();
+        key = 'alt+' + (e.shiftKey ? 'shift+' : '') + ak;
+      }
       if (handler(key, e) === true) e.preventDefault();
     }
     document.addEventListener('keydown', onKey);
@@ -1299,15 +1303,25 @@
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
   }
 
+  /** Turn plain text from Ink's plain reply/compose sheet into Gmail's div-per-line HTML. */
+  RE.plainToHtml = function (text) {
+    var s = String(text || '').replace(/\r\n?/g, '\n').replace(/[ \t\n]+$/, '');
+    if (s === '') return '';
+    var lines = s.split('\n');
+    function enc(line) {
+      if (line === '') return '<br>';
+      return RE.esc(line).replace(/ {2}/g, ' &nbsp;').replace(/^ /, '&nbsp;');
+    }
+    return enc(lines[0]) + lines.slice(1).map(function (l) { return '<div>' + enc(l) + '</div>'; }).join('');
+  };
+
   /**
-   * Send a reply for real: { text, to, cc, attachments }. Resolves with the sent MessageView;
+   * Send a reply for real: { html, to, cc, attachments }. Resolves with the sent MessageView;
    * rejects with the server's reason (ApiError), and nothing is changed here then. Not undoable.
    */
   RE.reply = function (threadId, opts) {
     RE.thread(threadId);
-    var body = typeof opts === 'string'
-      ? { text: opts, to: [], cc: [], attachments: [], timeZone: timeZone() }
-      : { text: opts.text, to: opts.to || [], cc: opts.cc || [], attachments: opts.attachments || [], timeZone: timeZone() };
+    var body = { html: opts.html, to: opts.to || [], cc: opts.cc || [], attachments: opts.attachments || [], timeZone: timeZone() };
     return api('POST', '/api/threads/' + encodeURIComponent(threadId) + '/reply', body).then(function (message) {
       if (!S) return message;
       var t = threadById(threadId);
@@ -1320,10 +1334,10 @@
     });
   };
 
-  /** Forward the latest email from someone else in the thread (or your own, when there is none): { text, to, cc, attachments }. */
+  /** Forward the latest email from someone else in the thread (or your own, when there is none): { html, to, cc, attachments }. */
   RE.forward = function (threadId, opts) {
     RE.thread(threadId);
-    var body = { text: opts.text || '', to: opts.to || [], cc: opts.cc || [], attachments: opts.attachments || [], timeZone: timeZone() };
+    var body = { html: opts.html || '', to: opts.to || [], cc: opts.cc || [], attachments: opts.attachments || [], timeZone: timeZone() };
     return api('POST', '/api/threads/' + encodeURIComponent(threadId) + '/forward', body).then(function (message) {
       if (!S) return message;
       var t = threadById(threadId);
@@ -1335,14 +1349,14 @@
     });
   };
 
-  /** Send a new email: { accountId, to, cc, subject, text, attachments }. Resolves with { threadId, message }. */
+  /** Send a new email: { accountId, to, cc, subject, html, attachments }. Resolves with { threadId, message }. */
   RE.compose = function (opts) {
     var body = {
       accountId: opts.accountId,
       to: opts.to || [],
       cc: opts.cc || [],
       subject: opts.subject || '',
-      text: opts.text || '',
+      html: opts.html || '',
       attachments: opts.attachments || []
     };
     return api('POST', '/api/compose', body);

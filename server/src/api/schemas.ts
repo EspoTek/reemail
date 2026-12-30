@@ -23,7 +23,7 @@ export const PersonSchema = z.strictObject({
 
 /** What the user wrote, for a reply, a forward or a new email. */
 export const DraftFields = {
-  text: z.string().max(200_000).describe('The email as plain text.'),
+  html: z.string().max(400_000).describe('The email body as HTML (sanitized on the server; inline images reference /api/uploads/<id>).'),
   to: z.array(PersonSchema).max(100),
   cc: z.array(PersonSchema).max(100),
   attachments: z.array(Id).max(50).describe('Upload ids from POST /api/uploads.'),

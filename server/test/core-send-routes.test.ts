@@ -29,8 +29,26 @@ test('uploads: any file type is stored as it came, listed by id, and can be take
     assert.ok(Buffer.from(row.data).equals(body));
   }
   const id = (t.db.prepare('SELECT id FROM uploads LIMIT 1').get() as { id: string }).id;
+  // Non-image uploads download as octet-stream; safe images open inline with sandbox CSP.
+  const dl = await t.app.inject({ method: 'GET', url: `/api/uploads/${id}`, headers: { cookie } });
+  assert.equal(dl.statusCode, 200);
+  assert.equal(dl.headers['content-type'], 'application/octet-stream');
+  assert.match(String(dl.headers['content-disposition']), /^attachment;/);
+  const pngBytes = Buffer.from('89504e470d0a1a0a', 'hex');
+  const imgUp = await upload(t, cookie, 'shot.png', 'image/png', pngBytes);
+  const imgId = imgUp.json().id as string;
+  const imgGet = await t.app.inject({ method: 'GET', url: `/api/uploads/${imgId}`, headers: { cookie } });
+  assert.equal(imgGet.statusCode, 200);
+  assert.equal(imgGet.headers['content-type'], 'image/png');
+  assert.equal(imgGet.headers['content-security-policy'], 'sandbox');
+  assert.equal(imgGet.headers['x-content-type-options'], 'nosniff');
+  assert.match(String(imgGet.headers['content-disposition']), /^inline;/);
+  assert.ok(imgGet.rawPayload.equals(pngBytes));
+  assert.equal((await t.app.inject({ method: 'GET', url: `/api/uploads/${imgId}` })).statusCode, 401);
+
   assert.equal((await call(t, cookie, 'DELETE', `/api/uploads/${id}`)).statusCode, 200);
   assert.equal((await call(t, cookie, 'DELETE', `/api/uploads/${id}`)).statusCode, 404);
+  assert.equal((await t.app.inject({ method: 'GET', url: `/api/uploads/${id}`, headers: { cookie } })).statusCode, 404);
 });
 
 test('uploads: over 18 MB is a 413 with a sentence; a missing type, a missing name or another origin is refused', async () => {
@@ -68,15 +86,16 @@ test('recipients route, and the draft shape the send routes take', async () => {
   const res = await call(t, cookie, 'GET', `/api/threads/${threadId}/recipients`);
   assert.equal(res.statusCode, 200, res.body);
   assert.deepEqual(res.json().reply, { to: [{ name: 'Jules Vendor', email: 'jules@vendor.test' }], cc: [] });
-  // The old reply body ({ text } alone) and unknown fields are refused before reaching the engine.
+  // The old reply body ({ text } alone or { text, ... }) and unknown fields are refused before reaching the engine.
   assert.equal((await call(t, cookie, 'POST', `/api/threads/${threadId}/reply`, { text: 'hi' })).statusCode, 400);
-  const bad = await call(t, cookie, 'POST', `/api/threads/${threadId}/reply`, { text: 'hi', to: [{ name: '', email: 'not an address' }], cc: [], attachments: [], timeZone: 'Europe/Paris' });
+  assert.equal((await call(t, cookie, 'POST', `/api/threads/${threadId}/reply`, { text: 'hi', to: [{ name: '', email: 'jules@vendor.test' }], cc: [], attachments: [], timeZone: 'Europe/Paris' })).statusCode, 400);
+  const bad = await call(t, cookie, 'POST', `/api/threads/${threadId}/reply`, { html: 'hi', to: [{ name: '', email: 'not an address' }], cc: [], attachments: [], timeZone: 'Europe/Paris' });
   assert.equal(bad.statusCode, 400);
   // A reply or forward says the writer's time zone (the quoted email's date is written in it).
-  const valid = { text: 'hi', to: [{ name: '', email: 'jules@vendor.test' }], cc: [], attachments: [] };
+  const valid = { html: 'hi', to: [{ name: '', email: 'jules@vendor.test' }], cc: [], attachments: [] };
   assert.equal((await call(t, cookie, 'POST', `/api/threads/${threadId}/reply`, valid)).statusCode, 400);
   assert.equal((await call(t, cookie, 'POST', `/api/threads/${threadId}/forward`, valid)).statusCode, 400);
   assert.equal((await call(t, cookie, 'POST', '/api/compose', { accountId, subject: 'x', ...valid, timeZone: 'Europe/Paris' })).statusCode, 400, 'a new email quotes nothing');
-  const composeBad = await call(t, cookie, 'POST', '/api/compose', { accountId, subject: 'x', text: 'hi', to: [], cc: [], attachments: [], extra: 1 });
+  const composeBad = await call(t, cookie, 'POST', '/api/compose', { accountId, subject: 'x', html: 'hi', to: [], cc: [], attachments: [], extra: 1 });
   assert.equal(composeBad.statusCode, 400);
 });
