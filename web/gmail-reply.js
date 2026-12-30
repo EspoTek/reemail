@@ -263,6 +263,7 @@
       emojiQuery: '',
       sending: false,
       err: null,
+      waiting: false, // Send was pressed while files were still uploading
       el: null,
       draftEl: null,
       onSent: opts.onSent,
@@ -505,13 +506,28 @@
     menu.hidden = false;
   }
 
+  /** What Send has to wait for, or null when nothing is uploading. */
+  function uploadWait() {
+    if (S.draftEl.querySelector('img[data-uploading]')) return 'Wait for your images to finish uploading before sending.';
+    if (S.atts.some(function (a) { return a.state === 'uploading'; })) return 'Wait for your attachments to finish uploading before sending.';
+    return null;
+  }
+
+  /** Call when an upload ends or is taken out: the wait message goes away with what it was waiting for. */
+  function refreshWait() {
+    if (S && S.waiting) renderError();
+  }
+
   function renderError() {
     if (!S || !S.el) return;
     var box = S.el.querySelector('#gm-err');
     if (!box) return;
-    if (!S.err) { box.hidden = true; box.textContent = ''; return; }
+    var wait = S.waiting ? uploadWait() : null;
+    if (!wait) S.waiting = false;
+    var msg = S.err || wait;
+    if (!msg) { box.hidden = true; box.textContent = ''; return; }
     box.hidden = false;
-    box.innerHTML = '<span>' + esc(S.err) + '</span><button type="button" class="gm-err-x" data-gm-act="clear-err" aria-label="Dismiss">×</button>';
+    box.innerHTML = '<span>' + esc(msg) + '</span><button type="button" class="gm-err-x" data-gm-act="clear-err" aria-label="Dismiss">×</button>';
   }
 
   function renderAttachments() {
@@ -1249,6 +1265,7 @@
         img.src = '/api/uploads/' + encodeURIComponent(res.id);
         delete img.dataset.uploading;
         updatePlaceholder();
+        refreshWait();
       }, function (err) {
         var idx = curS.inFlightInline.indexOf(up);
         if (idx !== -1) curS.inFlightInline.splice(idx, 1);
@@ -1256,12 +1273,14 @@
         if (!curS.draftEl.contains(img)) return;
         replaceWithImgError(img, err && err.message ? err.message : 'Could not upload image.');
         updatePlaceholder();
+        refreshWait();
       });
     }, function (err) {
       URL.revokeObjectURL(blobUrl);
       if (curS.draftEl && curS.draftEl.contains(img)) {
         replaceWithImgError(img, err && err.message ? err.message : 'Unsupported image.');
         updatePlaceholder();
+        refreshWait();
       }
     });
   }
@@ -1339,11 +1358,11 @@
       up.promise.then(function (res) {
         item.id = res.id; item.name = res.name || item.name; item.size = res.size || item.size;
         item.state = 'ready'; item.abort = null;
-        if (S === curS) renderAttachments();
+        if (S === curS) { renderAttachments(); refreshWait(); }
       }, function (err) {
         if (item.state === 'removed') return;
         item.state = 'error'; item.err = err && err.message ? err.message : 'Upload failed'; item.abort = null;
-        if (S === curS) renderAttachments();
+        if (S === curS) { renderAttachments(); refreshWait(); }
       });
     });
     renderAttachments();
@@ -1356,6 +1375,7 @@
     if (item.abort) item.abort();
     else if (item.id) window.RE.deleteUpload(item.id).catch(function () {});
     renderAttachments();
+    refreshWait();
   }
 
   // ───────── paste handling ─────────
@@ -1539,9 +1559,8 @@
   // ───────── reading & sending ─────────
 
   function readDraftState() {
-    if (!S || !S.draftEl) return { html: '', text: '', empty: true, uploading: 0, failed: 0, usedInlineIds: [] };
+    if (!S || !S.draftEl) return { html: '', text: '', empty: true, failed: 0, usedInlineIds: [] };
     var el = S.draftEl;
-    var uploading = el.querySelectorAll('img[data-uploading]').length;
     var failed = el.querySelectorAll('.gm-img-err').length;
     var clone = el.cloneNode(true);
     var tr = clone.querySelectorAll('.gm-img-err, img[data-uploading]');
@@ -1559,7 +1578,7 @@
     }
     var text = (el.innerText || el.textContent || '').replace(/\u00A0/g, ' ').trim();
     var hasImg = clone.querySelector('img') !== null;
-    return { html: clone.innerHTML, text: text, empty: text === '' && !hasImg, uploading: uploading, failed: failed, usedInlineIds: usedInlineIds };
+    return { html: clone.innerHTML, text: text, empty: text === '' && !hasImg, failed: failed, usedInlineIds: usedInlineIds };
   }
 
   function setSendingUi(on) {
@@ -1576,11 +1595,11 @@
   function sendNow() {
     if (!S || S.sending) return;
     // Commit any typed text in To/Cc inputs first
-    ['gm-to', 'gm-cc'].forEach(function (id) {
+    var badRecipient = ['gm-to', 'gm-cc'].some(function (id) {
       var inp = S.el.querySelector('#' + id);
-      if (inp && inp.value.trim()) commitRecipientInput(recipInputCtx(id));
+      return !!(inp && inp.value.trim()) && commitRecipientInput(recipInputCtx(id)) === 'invalid';
     });
-    if (S.err) return;
+    if (badRecipient) return;
     if (!S.to.length) {
       S.err = 'Please specify at least one recipient.';
       renderError();
@@ -1589,9 +1608,8 @@
       return;
     }
     var st = readDraftState();
-    if (st.uploading) { S.err = 'Wait for your images to finish uploading before sending.'; renderError(); return; }
+    if (uploadWait()) { S.err = null; S.waiting = true; renderError(); return; }
     if (st.failed) { S.err = 'Remove the failed image before sending.'; renderError(); return; }
-    if (S.atts.some(function (a) { return a.state === 'uploading'; })) { S.err = 'Wait for your attachments to finish uploading before sending.'; renderError(); return; }
     if (S.atts.some(function (a) { return a.state === 'error'; })) { S.err = 'Remove the failed attachment before sending.'; renderError(); return; }
     if (S.mode !== 'forward' && st.empty) {
       S.err = 'Write your reply before sending.';
@@ -1700,7 +1718,7 @@
         else if (act === 'rm-link') removeLink();
         else if (act === 'rm-img') removeSelectedImage();
         else if (act === 'close-pop') { S.popover = null; renderPopover(); restoreRange(); }
-        else if (act === 'clear-err') { S.err = null; renderError(); }
+        else if (act === 'clear-err') { S.err = null; S.waiting = false; renderError(); }
         return;
       }
       if ((el = e.target.closest('[data-gm-chipbox]'))) {
@@ -1719,6 +1737,7 @@
     S.draftEl.addEventListener('input', function () {
       clearSelectedImage();
       updatePlaceholder();
+      refreshWait();
       syncToolbarState();
     });
     S.draftEl.addEventListener('keyup', syncToolbarState);
