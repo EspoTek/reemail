@@ -114,8 +114,8 @@ function setup(smtpPassword = TEST_PASSWORD): { db: DB; engine: MailEngine; call
 }
 
 const ROBIN_DESK = { name: 'Robin Desk', email: 'desk@example.org' };
-const draft = (text: string, extra: Partial<QuotingDraft> = {}): QuotingDraft =>
-  ({ text, to: [ROBIN_DESK], cc: [], attachments: [], timeZone: 'Europe/Paris', ...extra });
+const draft = (html: string, extra: Partial<QuotingDraft> = {}): QuotingDraft =>
+  ({ html, to: [ROBIN_DESK], cc: [], attachments: [], timeZone: 'Europe/Paris', ...extra });
 const statusIs = (code: number) => (err: Error & { statusCode?: number }) => err.statusCode === code;
 
 test('recipients: Reply-To wins over From, and reply all adds everyone else except your own addresses', () => {
@@ -151,7 +151,8 @@ test('sendReply sends a proper reply over STARTTLS, to and cc as drafted, and st
   const { db, ctx, fetched } = setup();
   received.length = 0;
   const text = 'Thursday is perfect — see you at 10.\nSam';
-  const { view } = await sendReply(ctx, 'u1', 't1', draft(text, { cc: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
+  const htmlInput = 'Thursday is perfect — see you at 10.<div>Sam</div>';
+  const { view } = await sendReply(ctx, 'u1', 't1', draft(htmlInput, { cc: [{ name: 'Jo Park', email: 'jo@example.net' }] }));
   assert.deepEqual(fetched, ['u1/m1'], 'the email it answers is fetched to be quoted');
 
   assert.equal(received.length, 1);
@@ -234,10 +235,46 @@ test('attachments: someone else\'s or a missing upload is refused, and so is mor
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM uploads WHERE user_id = 'u1'").get() as { n: number }).n, 2, 'nothing sent, so the uploads stay');
 });
 
-test('a reply needs someone to go to and some text', async () => {
+test('a reply needs someone to go to and some content (text or an image)', async () => {
   const { ctx } = setup();
   await assert.rejects(sendReply(ctx, 'u1', 't1', draft('hi', { to: [] })), (err: Error & { statusCode?: number }) => err.statusCode === 400);
   await assert.rejects(sendReply(ctx, 'u1', 't1', draft('  \n ')), (err: Error & { statusCode?: number }) => err.statusCode === 400);
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('<div><br></div>')), (err: Error & { statusCode?: number }) => err.statusCode === 400);
+});
+
+test('rich formatting and pasted inline images: formatted HTML goes out with cid: parts and matching plain text', async () => {
+  const { db, ctx, fetched } = setup();
+  received.length = 0;
+  const shot = Buffer.from('89504e470d0a1a0a0000000d4948445201020304', 'hex');
+  db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('img1', 'u1', 'screen.png', 'image/png', ?, ?, 0)").run(shot.length, shot);
+  const { view } = await sendReply(ctx, 'u1', 't1', draft(
+    '<span style="font-family:Georgia, serif;color:#c0392b"><b>Look at this:</b></span>' +
+    '<div><img src="/api/uploads/img1" alt="Screenshot" style="max-width:100%"></div>' +
+    '<div>See <a href="https://example.com/doc">the doc</a></div>',
+  ));
+  assert.equal(received.length, 1);
+  const mail = await simpleParser(received[0]!.raw, { keepCidLinks: true });
+  assert.match(mail.html || '', /^<div dir="ltr"><span style="font-family:Georgia, serif;color:#c0392b"><b>Look at this:<\/b><\/span><div><img src="cid:inline-[0-9a-f-]+@example\.com" alt="Screenshot" style="max-width:100%"><\/div><div>See <a href="https:\/\/example\.com\/doc">the doc<\/a><\/div><\/div><br>/);
+  assert.match(mail.text || '', /^Look at this:\n\nSee the doc <https:\/\/example\.com\/doc>\n\nOn Mon, 30 Nov 2026 at 09:41/);
+  // Inline image is sent as a related part (alongside the quoted logo), NOT listed as a file attachment, and deleted from uploads.
+  const sentImg = mail.attachments.find(a => a.filename === 'screen.png');
+  assert.ok(sentImg && sentImg.related === true && sentImg.contentDisposition === 'inline' && sentImg.content.equals(shot));
+  assert.deepEqual(view.attachments, []);
+  assert.equal(view.body, 'Look at this:\n\nSee \uE000the doc\uE001https://example.com/doc\uE002');
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM uploads').get() as { n: number }).n, 0);
+
+  // An image-only reply (no words) is valid too.
+  db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('img2', 'u1', 'only.png', 'image/png', ?, ?, 0)").run(shot.length, shot);
+  const imgOnly = await sendReply(ctx, 'u1', 't1', draft('<img src="/api/uploads/img2">'));
+  assert.equal(imgOnly.view.body, '');
+  assert.equal(received.length, 2);
+
+  // Missing or non-image inline upload is refused before fetching from IMAP or sending.
+  fetched.length = 0;
+  db.prepare("INSERT INTO uploads (id, user_id, name, content_type, size, data, created_at) VALUES ('pdf1', 'u1', 'x.pdf', 'application/pdf', 4, ?, 0)").run(Buffer.from('%PDF'));
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('<img src="/api/uploads/missing">')), statusIs(404));
+  await assert.rejects(sendReply(ctx, 'u1', 't1', draft('<img src="/api/uploads/pdf1">')), statusIs(400));
+  assert.deepEqual(fetched, []);
 });
 
 test('compose: a new email starts its own thread, filed as Done when it went only to others', async () => {

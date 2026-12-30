@@ -73,5 +73,5 @@ test('a page that loads a file that is not there fails loudly instead of going o
 
 test('the real web app versions cleanly: every file it loads is there', () => {
   const html = versionedPage(fileURLToPath(new URL('../../web', import.meta.url)));
-  for (const f of ['re.js', 'vendor/sortablejs/Sortable.min.js', '/favicon.svg']) assert.match(html, new RegExp(`"${f.replace('.', '\\.')}\\?v=[0-9a-f]{12}"`), f);
+  for (const f of ['re.js', 'gmail-reply.js', 'vendor/sortablejs/Sortable.min.js', '/favicon.svg']) assert.match(html, new RegExp(`"${f.replace('.', '\\.')}\\?v=[0-9a-f]{12}"`), f);
 });

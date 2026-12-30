@@ -7,7 +7,8 @@ import type { Draft, Person, QuotingDraft } from '../types.ts';
 import { authOf } from '../auth/guard.ts';
 import { newId } from '../crypto.ts';
 import { HttpError } from '../http/errors.ts';
-import { ATTACHMENTS_MAX_BYTES, recipients } from '../mail/send.ts';
+import { ATTACHMENTS_MAX_BYTES, INLINE_IMAGE_TYPES, recipients } from '../mail/send.ts';
+import { disposition } from './messages.ts';
 import { DraftFields, ErrorSchema, IdParam, QuotingDraftFields, jsonSchema } from './schemas.ts';
 
 const ReplyBody = z.strictObject(QuotingDraftFields);
@@ -28,8 +29,8 @@ function fileName(raw: string): string {
   return name;
 }
 
-function draftOf(body: { text: string; to: Person[]; cc: Person[]; attachments: string[] }): Draft {
-  return { text: body.text, to: body.to, cc: body.cc, attachments: body.attachments };
+function draftOf(body: { html: string; to: Person[]; cc: Person[]; attachments: string[] }): Draft {
+  return { html: body.html, to: body.to, cc: body.cc, attachments: body.attachments };
 }
 
 function quotingDraftOf(body: z.infer<typeof ReplyBody>): QuotingDraft {
@@ -68,6 +69,35 @@ export function sendRoutes(app: FastifyInstance, ctx: Ctx): void {
   }, async (request) => {
     const body = request.body as z.infer<typeof ComposeBody>;
     return ctx.engine.compose(authOf(request).userId, body.accountId, body.subject, draftOf(body));
+  });
+
+  app.get('/api/uploads/:id', {
+    config: { auth: 'full' },
+    schema: {
+      tags: ['mail'],
+      summary: 'Read an uploaded file before sending',
+      description: 'Shows an uploaded image inline (PNG, JPEG, GIF, WebP) while editing a draft; any other file downloads.',
+      params,
+      response: { '4xx': error },
+    },
+  }, async (request, reply) => {
+    const { userId } = authOf(request);
+    const { id } = request.params as { id: string };
+    const row = ctx.db.prepare('SELECT name, content_type, data FROM uploads WHERE id = ? AND user_id = ?').get(id, userId) as
+      { name: string; content_type: string; data: Uint8Array } | undefined;
+    if (row === undefined) throw new HttpError(404, 'That upload is not here.');
+    const baseType = row.content_type.split(';')[0]!.trim().toLowerCase();
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('cache-control', 'private, max-age=3600');
+    if (INLINE_IMAGE_TYPES.has(baseType)) {
+      reply.header('content-type', baseType);
+      reply.header('content-disposition', disposition('inline', row.name));
+      reply.header('content-security-policy', 'sandbox');
+    } else {
+      reply.header('content-type', 'application/octet-stream');
+      reply.header('content-disposition', disposition('attachment', row.name));
+    }
+    return reply.send(Buffer.from(row.data));
   });
 
   app.delete('/api/uploads/:id', {
