@@ -8,6 +8,15 @@
 # outside the repo and is never committed (deploy/site.env.example lists its settings). Needs passwordless sudo on the box. Safe to run again: it keeps the data and the secret key
 # (/etc/reemail/env is created once, on the box, and never sent anywhere).
 set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# Only what is committed and on GitHub's master goes live. A deploy from anything else leaves the running version
+# in one folder only, and the next deploy of master takes it away without a word.
+CHANGES="$(git -C "$ROOT" status --porcelain --untracked-files=all)"
+[ -z "$CHANGES" ] || { printf 'not deployed: these changes are not committed\n%s\n' "$CHANGES" >&2; exit 1; }
+git -C "$ROOT" fetch --quiet origin master
+git -C "$ROOT" merge-base --is-ancestor HEAD FETCH_HEAD \
+  || { echo "not deployed: $(git -C "$ROOT" log -1 --format='%h (%s)') is not on GitHub's master yet; push it first" >&2; exit 1; }
 
 SITE_ENV="$HOME/.config/reemail/site.env"
 [ -f "$SITE_ENV" ] || { echo "$SITE_ENV is missing: copy deploy/site.env.example there and fill it in" >&2; exit 1; }
@@ -20,7 +29,6 @@ FAILURE_UNIT="$REEMAIL_FAILURE_UNIT"
 BACKUP_CALENDAR="$REEMAIL_BACKUP_CALENDAR"
 NODE_VERSION="v26.14.0"
 PORT="8787"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PUBLIC_HOST="${PUBLIC_URL#https://}"
 case "$PUBLIC_HOST" in *:*) ;; *) PUBLIC_HOST="$PUBLIC_HOST:443" ;; esac   # tailscale names every address with its port
 

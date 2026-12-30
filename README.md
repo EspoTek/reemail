@@ -62,6 +62,8 @@ To try the web app on invented mail, see `server/scripts/seed-demo.ts`.
 deploy/deploy.sh
 ```
 
+It refuses to run unless everything is committed and already on `master` on GitHub.
+
 Where it deploys to comes from the site config, `~/.config/reemail/site.env`. It lives outside the
 repo and is never committed; copy `deploy/site.env.example` there and fill it in.
 
