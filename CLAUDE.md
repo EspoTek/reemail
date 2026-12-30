@@ -70,8 +70,8 @@ The real app is being built now:
 - `desktop/`: Electron apps for macOS, Windows and Linux. They talk to the same server, so
   sorting done on one machine shows on every other one.
 - `tools/import-mailspring.mjs`: imports accounts (and their passwords) from Mailspring.
-- Runs on a small box shared with other services (keep the server lean), behind a Cloudflare
-  tunnel. Where the owner's own copy runs is not in this repo: it is in the site config,
+- Runs on a small box shared with other services (keep the server lean), reached over
+  Tailscale only. Where the owner's own copy runs is not in this repo: it is in the site config,
   `~/.config/reemail/site.env`, with notes for agents in `~/.config/reemail/NOTES.md` (read both
   before deploying; see "This repo is public" below). Setting up through an agent is switched off for now.
 

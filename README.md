@@ -35,7 +35,7 @@ folder, the account says so and those moves wait until there is one.
 | `web/` | The web app (the "Ink" design). Plain HTML, CSS and JS served by the server. |
 | `desktop/` | Electron apps for macOS, Windows and Linux. See [`desktop/README.md`](desktop/README.md). |
 | `tools/import-mailspring.mjs` | Imports accounts and their passwords from Mailspring on macOS. |
-| `deploy/` | Deploys the server to a Linux box over SSH, behind its Cloudflare tunnel. |
+| `deploy/` | Deploys the server to a Linux box over SSH, reached over its tailnet. |
 | `mockups/` | The design mockups reemail started from. See [`mockups/README.md`](mockups/README.md). |
 
 ## Run the server locally
@@ -77,11 +77,11 @@ carry `/var/lib/reemail/backup` and `/etc/reemail/env` (the key to the stored pa
 box; that script is the box's, set up by hand, and the deploy checks it includes both. A failed
 copy starts the box's own failure notice (`REEMAIL_FAILURE_UNIT`).
 
-It is reached through the box's Cloudflare tunnel, set up once by hand: an ingress rule in
-`/etc/cloudflared/config.yml` (`hostname:` the host in `REEMAIL_PUBLIC_URL`, `service:
-http://127.0.0.1:8787`, above the catch-all) and a proxied CNAME for that host pointing at the
-tunnel (`<tunnel id>.cfargotunnel.com`). The deploy checks both. `REEMAIL_PUBLIC_URL` is also
-written to the server's own config: the server only accepts sign-ins from that address.
+It is reached over Tailscale only, by the machines on the box's tailnet. That is set up once by
+hand on the box: `tailscale serve --bg --https=443 http://127.0.0.1:8787`, or another port in
+place of 443, which then goes in `REEMAIL_PUBLIC_URL` too (`https://<box>.example.ts.net:<port>`).
+The deploy checks it, so run it from a machine on the tailnet. `REEMAIL_PUBLIC_URL` is also written
+to the server's own config: the server only accepts sign-ins from that address.
 
 ## Set up accounts
 

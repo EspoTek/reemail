@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy reemail to a Linux box over SSH: build here, copy the bundle, run it under systemd on
-# 127.0.0.1:8787 behind the box's Cloudflare tunnel, with a nightly copy of its database for the box's backup.
+# 127.0.0.1:8787, reached over the box's tailnet, with a nightly copy of its database for the box's backup.
 #
 #   deploy/deploy.sh
 #
@@ -22,6 +22,7 @@ NODE_VERSION="v26.14.0"
 PORT="8787"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PUBLIC_HOST="${PUBLIC_URL#https://}"
+case "$PUBLIC_HOST" in *:*) ;; *) PUBLIC_HOST="$PUBLIC_HOST:443" ;; esac   # tailscale names every address with its port
 
 echo "[1/6] building the server bundle"
 (cd "$ROOT/server" && npm run build --silent)
@@ -97,12 +98,15 @@ REMOTE
 echo "[4/6] waiting for reemail to answer on $HOST"
 ssh "$HOST" 'for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:'"$PORT"'/api/openapi.json && { echo "  up"; exit 0; }; sleep 1; done; echo "  reemail did not start; last log lines:" >&2; sudo journalctl -u reemail -n 40 --no-pager >&2; exit 1'
 
-echo "[5/6] checking the Cloudflare tunnel sends $PUBLIC_URL to reemail"
-# The tunnel (cloudflared on the box, /etc/cloudflared/config.yml) is set up once by hand: an ingress rule
-# "hostname: $PUBLIC_HOST, service: http://127.0.0.1:$PORT" and a proxied CNAME to the tunnel. See README.
-ssh "$HOST" "sudo cloudflared tunnel --config /etc/cloudflared/config.yml ingress rule $PUBLIC_URL/" | grep -q "service: http://127.0.0.1:$PORT" \
-  || { echo "cloudflared does not route $PUBLIC_HOST to 127.0.0.1:$PORT; add the ingress rule (see README)" >&2; exit 1; }
-curl -fsS -o /dev/null "$PUBLIC_URL/api/openapi.json" || { echo "$PUBLIC_URL does not answer yet (DNS or tunnel)" >&2; exit 1; }
+echo "[5/6] checking tailscale serve sends $PUBLIC_URL to reemail"
+# It is set up once by hand on the box: tailscale serve --bg --https=<the port in $PUBLIC_URL> http://127.0.0.1:$PORT. See README.
+ssh "$HOST" "tailscale serve status --json" | node -e '
+  const [host, proxy] = process.argv.slice(1);
+  const web = JSON.parse(require("node:fs").readFileSync(0, "utf8")).Web ?? {};   // absent when nothing is served
+  const found = web[host]?.Handlers["/"]?.Proxy;
+  if (found !== proxy) { console.error(`tailscale serve sends ${host} to ${found ?? "nothing"}, not ${proxy} (see README)`); process.exit(1); }
+' "$PUBLIC_HOST" "http://127.0.0.1:$PORT"
+curl -fsS -o /dev/null "$PUBLIC_URL/api/openapi.json" || { echo "$PUBLIC_URL does not answer (is this machine on the tailnet?)" >&2; exit 1; }
 echo "  live at $PUBLIC_URL"
 
 echo "[6/6] checking the box's backup carries reemail's database copies and key off the box"
